@@ -3,7 +3,7 @@ import { createAsyncRouter } from '../lib/async-handler';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { badRequest, isoDateSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
+import { badRequest, isoDateSchema, nonNegativePaiseSchema, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import {
     BUDGET_TEMPLATES,
     budgetOverview,
@@ -26,7 +26,7 @@ const itemSchema = z.object({
     name: z.string().trim().min(1).max(80).nullish(),
     accountId: z.coerce.number().int().positive().nullish(),
     tag: z.string().trim().min(1).max(40).nullish(),
-    amountPaise: paiseSchema.optional(),
+    amountPaise: nonNegativePaiseSchema.optional(),
     percent: z.number().min(0).max(100).nullish(),
     parentId: z.string().uuid().nullish(),
     alertAt: z.array(z.number().int().min(1).max(200)).max(6).optional(),
@@ -39,7 +39,7 @@ const budgetFields = {
     startDate: isoDateSchema,
     endDate: isoDateSchema.nullish(),
     rollover: z.boolean().optional(),
-    rolloverCapPaise: paiseSchema.nullish(),
+    rolloverCapPaise: nonNegativePaiseSchema.nullish(),
     notes: z.string().trim().max(500).nullish(),
     items: z.array(itemSchema).max(100).optional(),
 };
@@ -57,7 +57,7 @@ const updateBudgetSchema = z
         startDate: isoDateSchema.optional(),
         endDate: isoDateSchema.nullish(),
         rollover: z.boolean().optional(),
-        rolloverCapPaise: paiseSchema.nullish(),
+        rolloverCapPaise: nonNegativePaiseSchema.nullish(),
         notes: z.string().trim().max(500).nullish(),
     })
     .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
@@ -184,6 +184,11 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(createBudgetSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
     if (!(await assertAccountsOwned(req.user!.id, parsed.data.items))) return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
+    // L6: items created with a new budget get fresh ids, so a parentId here can
+    // only point at another budget's item — reject instead of persisting a corrupt tree.
+    if ((parsed.data.items ?? []).some((item) => item.parentId)) {
+        return badRequest(res, 'Parent categories must belong to the same budget; add the parent first, then nest items under it', 'PARENT_NOT_FOUND');
+    }
 
     const created = await prisma.budget.create({
         data: {
@@ -315,6 +320,17 @@ router.patch('/:id/items/:itemId', writeLimiter, async (req: AuthRequest, res) =
     }
     if (parsed.data.parentId && (parsed.data.parentId === item.id || !budget.items.some((entry) => entry.id === parsed.data.parentId))) {
         return badRequest(res, 'Parent category must belong to the same budget', 'PARENT_NOT_FOUND');
+    }
+    // L6: reject cycles of any length, not just self-parenting.
+    if (parsed.data.parentId) {
+        const byId = new Map(budget.items.map((entry) => [entry.id, entry]));
+        let cursor: string | null = parsed.data.parentId;
+        const seen = new Set<string>();
+        while (cursor) {
+            if (cursor === item.id || seen.has(cursor)) return badRequest(res, 'Parent categories cannot form a cycle', 'PARENT_CYCLE');
+            seen.add(cursor);
+            cursor = byId.get(cursor)?.parentId ?? null;
+        }
     }
 
     await prisma.budgetItem.update({

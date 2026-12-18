@@ -1338,8 +1338,13 @@ const handleResetData: express.RequestHandler = async (req: AuthRequest, res) =>
             return res.status(verification.statusCode).json({ error: verification.error, code: verification.code });
         }
 
-        await resetUserFinancialData(req.user!.id);
-        res.json({ message: 'All data reset successfully' });
+        const reset = await resetUserFinancialData(req.user!.id);
+        res.json({
+            message: 'All data reset successfully',
+            removedAttachmentFiles: reset.removedFiles,
+            retained: reset.retained,
+            note: 'A reset clears your ledger and workspace data. It keeps: ' + reset.retained.join('; ') + '.',
+        });
     } catch (error) {
         console.error('Reset error:', error);
         res.status(500).json({ error: 'Failed to reset user data' });

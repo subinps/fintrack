@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { canonicalSubType, CATEGORY_TYPES, isSystemCategory, subTypeLabel, systemFeature } from '../../lib/categories';
-import { investmentAnalytics } from '../../services/investments';
+import { investmentAnalytics, unitsFromLegs } from '../../services/investments';
+import { decimalProductToPaise } from '../../lib/money';
 import { postTransaction, LedgerError } from '../../services/ledger';
 import { ACCOUNT_TYPES, accountBalance, createAccount, transferBetweenAccounts, updateAccount, type AccountType } from '../../services/accounts';
-import { assertAccountWritable, assertMoneyOutAllowed, isDraftToken, postingStatus, accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
+import { assertAccountWritable, assertMoneyOutAllowed, isDraftToken, postingStatus, accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, idempotencyKeyInput, isoDay, moneyInput, parseDate, rupees, rupeesToPaise, type ToolContext } from '../lib';
 import { openingBalanceAccount } from '../../lib/opening-balance';
 
 const accountType = z.enum(ACCOUNT_TYPES).describe('ASSET, LIABILITY, INCOME, EXPENSE or EQUITY');
@@ -195,10 +196,13 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
             amount: moneyInput,
             date: isoDay.optional().describe('Defaults to today'),
             description: z.string().trim().max(120).optional(),
+            confirm_large_amount: z.boolean().optional().describe('Set true only after the user confirms an amount of ₹10 lakh or more'),
+            confirm_overdraft: z.boolean().optional().describe('Set true only after the user confirms posting into a negative balance'),
+            idempotency_key: idempotencyKeyInput,
         },
         async (input: any) => {
-            const from = await accountFromRef(userId, input.from);
-            const to = await accountFromRef(userId, input.to);
+            const from = await accountFromRef(userId, input.from, undefined, { write: true });
+            const to = await accountFromRef(userId, input.to, undefined, { write: true });
             const amountPaise = rupeesToPaise(input.amount);
             assertAccountWritable(token, from.id, from.name);
             if (amountPaise <= 0n) throw new Error('A transfer must be more than zero');
@@ -212,6 +216,9 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                       timeZone: await getUserTimeZone(userId),
                       source: 'MCP',
                       status: 'DRAFT',
+                      confirmLargeAmount: input.confirm_large_amount === true,
+                      confirmOverdraft: input.confirm_overdraft === true,
+                      idempotencyKey: input.idempotency_key ? `mcp:${input.idempotency_key}` : null,
                       lines: [
                           { accountId: from.id, amount: -amountPaise },
                           { accountId: to.id, amount: amountPaise },
@@ -223,6 +230,8 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                       amountPaise,
                       date: input.date ?? undefined,
                       description: input.description,
+                      confirmLargeAmount: input.confirm_large_amount === true,
+                      confirmOverdraft: input.confirm_overdraft === true,
                   });
             return {
                 id: transaction.id,
@@ -254,10 +263,13 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
             side: z.enum(['BUY', 'SELL']).describe('BUY moves money into the holding; SELL takes it out'),
             cash_account: accountRef.optional().describe('Bank or cash account; the first one is used when omitted'),
             date: isoDay.optional().describe('Trade date, defaults to today'),
+            confirmLargeAmount: z.boolean().optional().describe('Set true to confirm a trade of ₹10 lakh or more'),
+            confirmOverdraft: z.boolean().optional().describe('Set true to confirm posting into a negative cash balance'),
+            idempotency_key: idempotencyKeyInput,
         },
         async (input: any) => {
-            const holding = await accountFromRef(userId, input.account, 'ASSET');
-            let cash = input.cash_account !== undefined ? await accountFromRef(userId, input.cash_account, 'ASSET') : await defaultCashAccount(userId);
+            const holding = await accountFromRef(userId, input.account, 'ASSET', { write: true });
+            let cash = input.cash_account !== undefined ? await accountFromRef(userId, input.cash_account, 'ASSET', { write: true }) : await defaultCashAccount(userId);
             if (cash.id === holding.id) {
                 const other = await prisma.account.findFirst({
                     where: { userId, type: 'ASSET', id: { not: holding.id } },
@@ -267,7 +279,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 cash = other;
             }
 
-            const amount = BigInt(Math.round(input.units * input.price * 100));
+            const amount = decimalProductToPaise(String(input.units), String(input.price));
             if (amount <= 0n) throw new Error('Trade value must be more than zero');
             const buy = input.side === 'BUY';
             const unitsDelta = buy ? input.units : -input.units;
@@ -276,22 +288,24 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 { accountId: holding.id, amount: buy ? amount : -amount, name: holding.name },
                 { accountId: cash.id, amount: buy ? -amount : amount, name: cash.name },
             ]);
-            const legsBefore = await prisma.transactionSplit.findMany({
-                where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
-                select: { units: true },
-            });
-            const unitsBefore = Number(holding.units ?? 0) + legsBefore.reduce((sum: number, leg: { units: unknown }) => sum + Number(leg.units ?? 0), 0);
-            if (!buy && input.units > unitsBefore + 1e-9) {
-                throw new Error(`Cannot sell ${input.units} units of ${holding.name}: only ${unitsBefore} held.`);
+            if (!buy) {
+                const heldLegs = await prisma.transactionSplit.findMany({
+                    where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
+                    select: { units: true },
+                });
+                const held = unitsFromLegs(heldLegs.map((l: { units: unknown }) => ({ units: l.units })), holding.units);
+                if (input.units > held + 1e-9) throw new Error(`Cannot sell ${input.units} units; only ${held} held`);
             }
-
             const transaction = await postTransaction({
                 userId,
                 description: `${buy ? 'Buy' : 'Sell'} ${holding.name}`,
                 date: input.date ?? undefined,
                 timeZone: await getUserTimeZone(userId),
-                source: 'MCP',
+                source: 'INVESTMENT',
                 status: postingStatus(token),
+                confirmLargeAmount: input.confirmLargeAmount === true,
+                confirmOverdraft: input.confirmOverdraft === true,
+                idempotencyKey: input.idempotency_key ? `mcp:${input.idempotency_key}` : null,
                 lines: [
                     { accountId: holding.id, amount: buy ? amount : -amount, units: unitsDelta },
                     { accountId: cash.id, amount: buy ? -amount : amount },
@@ -301,8 +315,8 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
                 select: { units: true },
             });
-            // The account row holds the opening units; each completed trade records its delta on a split.
-            const unitsAfter = Number(holding.units ?? 0) + legs.reduce((sum: number, leg: { units: unknown }) => sum + Number(leg.units ?? 0), 0);
+            // H8: leg-derived units via the shared helper (opening leg carries opening units).
+            const unitsAfter = unitsFromLegs(legs.map((leg: { units: unknown }) => ({ units: leg.units })), holding.units);
             return {
                 id: transaction.id,
                 date: transaction.date.toISOString().slice(0, 10),
@@ -324,7 +338,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
         'Set the last known price of a holding so its market value and gain update.',
         { account: accountRef, price: z.number().positive().describe('Price per unit in rupees') },
         async (input: any) => {
-            const holding = await accountFromRef(userId, input.account, 'ASSET');
+            const holding = await accountFromRef(userId, input.account, 'ASSET', { write: true });
             const updated = await prisma.account.update({
                 where: { id: holding.id },
                 data: { lastMarketPrice: input.price, lastMarketUpdate: new Date() },

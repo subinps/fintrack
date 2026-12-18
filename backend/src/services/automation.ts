@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { DEFAULT_USER_TIMEZONE, normalizeTimeZone, zonedDayKey } from '../lib/dates';
 import { logger } from '../lib/logger';
 import { onLedgerEvent, type LedgerEventType } from '../lib/events';
+import { parseDecimalToPaise } from '../lib/money';
 import { postTransaction, type TransactionStatusValue } from './ledger';
 import { resolveAccountsOrThrow } from './account-resolver';
 import { budgetOverview } from './budgets';
@@ -56,6 +57,12 @@ export interface RunResult {
     durationMs: number;
     /** What a dry run would have posted. */
     planned: PlannedPost[];
+    /** True when every post already existed under this run's idempotency keys. */
+    deduplicated?: boolean;
+    /** True when some entries posted before a later one failed. */
+    partial?: boolean;
+    /** Entries newly posted by this run (excludes deduplicated ones). */
+    postedCount?: number;
 }
 
 const HKDF_INFO = Buffer.from('fynd-secrets-aes256gcm-v1', 'utf8');
@@ -201,7 +208,7 @@ export function decryptSecretValue(encrypted: string, iv: string | null, context
 
 async function accountSnapshot(userId: string) {
     const accounts = await prisma.account.findMany({
-        where: { userId },
+        where: { userId, deletedAt: null },
         select: { id: true, name: true, type: true, subType: true },
         orderBy: [{ type: 'asc' }, { name: 'asc' }],
     });
@@ -251,6 +258,20 @@ export interface WealthSnapshot {
 const dayIso = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null);
 
 /**
+ * Loan/card/investment summaries carry rupee decimal strings (formatPaise output).
+ * FinScript *Paise fields must be true paise, so convert exactly instead of
+ * Number()-ing the rupee text (which understated every amount 100x).
+ */
+export function paiseFromRupeeString(value: string | null | undefined): number {
+    if (value == null || value === '') return 0;
+    try {
+        return Number(parseDecimalToPaise(value));
+    } catch {
+        return 0;
+    }
+}
+
+/**
  * Everything a script can read about wealth beyond the ledger itself: goals,
  * loans, cards, holdings, recurring rules and net worth. A failing domain query
  * must not fail the run, so each one falls back to an empty list.
@@ -270,7 +291,7 @@ async function wealthSnapshot(userId: string, now: Date): Promise<WealthSnapshot
                 take: 100,
             })
             .catch(() => []),
-        prisma.account.findMany({ where: { userId }, select: { id: true, name: true, type: true } }).catch(() => []),
+        prisma.account.findMany({ where: { userId, deletedAt: null }, select: { id: true, name: true, type: true } }).catch(() => []),
     ]);
 
     const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
@@ -318,10 +339,10 @@ async function wealthSnapshot(userId: string, now: Date): Promise<WealthSnapshot
         })),
         loans: loans.map((loan) => ({
             name: loan.name,
-            principalPaise: Number(loan.principal),
-            outstandingPaise: Number(loan.outstanding),
+            principalPaise: paiseFromRupeeString(loan.principal),
+            outstandingPaise: paiseFromRupeeString(loan.outstanding),
             interestRate: loan.interestRate ?? 0,
-            emiPaise: Number(loan.emi),
+            emiPaise: paiseFromRupeeString(loan.emi),
             monthsRemaining: loan.monthsRemaining ?? 0,
             nextDue: loan.nextDue,
             daysToDue: loan.daysToDue,
@@ -329,11 +350,11 @@ async function wealthSnapshot(userId: string, now: Date): Promise<WealthSnapshot
         })),
         cards: cards.map((card) => ({
             name: card.name,
-            outstandingPaise: Number(card.outstanding),
-            creditLimitPaise: Number(card.creditLimit ?? 0),
-            availablePaise: Number(card.available ?? 0),
+            outstandingPaise: paiseFromRupeeString(card.outstanding),
+            creditLimitPaise: paiseFromRupeeString(card.creditLimit),
+            availablePaise: paiseFromRupeeString(card.available),
             utilisationPercent: card.utilisationPercent ?? 0,
-            minimumDuePaise: Number(card.minimumDue ?? 0),
+            minimumDuePaise: paiseFromRupeeString(card.minimumDue),
             nextDue: card.nextDue,
             daysToDue: card.daysToDue,
         })),
@@ -341,9 +362,9 @@ async function wealthSnapshot(userId: string, now: Date): Promise<WealthSnapshot
             name: holding.name,
             symbol: holding.symbol ?? '',
             units: holding.units,
-            investedPaise: Number(holding.invested),
-            valuePaise: Number(holding.marketValue),
-            gainPaise: Number(holding.unrealised),
+            investedPaise: paiseFromRupeeString(holding.invested),
+            valuePaise: paiseFromRupeeString(holding.marketValue),
+            gainPaise: paiseFromRupeeString(holding.unrealised),
             gainPercent: holding.unrealisedPercent ?? 0,
             weightPercent: holding.weightPercent,
         })),
@@ -409,6 +430,8 @@ export interface RunOptions {
     now?: Date;
     /** Present for EVENT triggered runs, so a script can react to the entry that fired it. */
     event?: { type: string; transactionId?: number };
+    /** For SCHEDULE runs: the cron minute this run is for (catch-up safe). */
+    scheduledFor?: Date;
 }
 
 interface AutomationForRun {
@@ -504,13 +527,22 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
     const logs: string[] = [];
     const pending: PendingPost[] = [];
     const notifications: { title: string; message: string }[] = [];
-    // Scope EVENT runs per event + transactionId so multiple expenses in the same hour each run.
+    // Idempotency scope per trigger kind:
+    // - EVENT: one run per (automation, event type, transaction) so a create+complete
+    //   flow cannot double-post, while distinct events still each run.
+    // - SCHEDULE: one run per scheduled minute, so sweep retries dedupe but a
+    //   minutely cron still posts every minute.
+    // - MANUAL/WEBHOOK: a fresh nonce per invocation, so two runs in the same hour
+    //   both post instead of the second silently deduplicating.
+    const trigger = options.trigger ?? (options.event ? `EVENT:${options.event.type}` : 'MANUAL');
+    const minuteKey = (date: Date) => date.toISOString().slice(0, 16);
     const runKey = options.event
-        ? options.event.transactionId != null
-            ? `${automation.id}:tx:${options.event.transactionId}`
-            : `${automation.id}:${options.event.type}:${now.getTime()}`
-        : `${automation.id}:${now.toISOString().slice(0, 13)}`;
+        ? `${automation.id}:event:${options.event.type}:tx:${options.event.transactionId ?? 'none'}`
+        : trigger === 'SCHEDULE'
+          ? `${automation.id}:schedule:${minuteKey(options.scheduledFor ?? now)}`
+          : `${automation.id}:${trigger.toLowerCase()}:${crypto.randomUUID()}`;
     let failure: string | null = null;
+    let truncatedPosts = 0;
 
     if (!isFinScript(automation.script)) {
         failure = 'Start the script with #finScript on the first line - finScript is the only automation language now.';
@@ -534,7 +566,10 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                         if (logs.length < MAX_LOGS_PER_RUN) logs.push(message);
                     },
                     post: (entry) => {
-                        if (pending.length >= MAX_POSTS_PER_RUN) return;
+                        if (pending.length >= MAX_POSTS_PER_RUN) {
+                            truncatedPosts += 1;
+                            return;
+                        }
                         pending.push({
                             description: entry.description,
                             date: entry.date,
@@ -550,13 +585,33 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         );
         if (result.error) failure = result.error;
     }
+    if (!failure && truncatedPosts > 0) {
+        failure = `Script tried to post ${pending.length + truncatedPosts} entries; the limit is ${MAX_POSTS_PER_RUN} per run. Nothing was posted.`;
+    }
+    if (!failure) {
+        failure = validatePendingPosts(pending);
+    }
 
     const transactionIds: number[] = [];
+    let dedupedPosts = 0;
     if (!failure && !dryRun) {
         try {
             const selectors = [...new Set(pending.flatMap((entry) => entry.lines.map((line) => line.account)))];
-            const accounts = await resolveAccountsOrThrow(options.userId, selectors);
+            const accounts = await resolveAccountsOrThrow(options.userId, selectors, { write: true });
+            // Posts that already exist under this run's keys (sweep retry, duplicate
+            // event delivery) are reported as deduplicated instead of re-posted.
+            const existing = await prisma.transaction.findMany({
+                where: { userId: options.userId, idempotencyKey: { in: pending.map((_, index) => `automation:${runKey}:${index}`) } },
+                select: { id: true, idempotencyKey: true },
+            });
+            const existingByKey = new Map(existing.map((row) => [row.idempotencyKey, row.id]));
             for (const [index, entry] of pending.entries()) {
+                const priorId = existingByKey.get(`automation:${runKey}:${index}`);
+                if (priorId != null) {
+                    dedupedPosts += 1;
+                    transactionIds.push(priorId);
+                    continue;
+                }
                 const lineInputs = entry.lines.map((line) => {
                     const account = accounts.get(line.account);
                     if (!account) throw new Error(`No account matches "${line.account}".`);
@@ -581,7 +636,9 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         }
     }
 
-    if (!failure) {
+    const deduplicated = pending.length > 0 && dedupedPosts === pending.length;
+    const partial = failure !== null && transactionIds.length > dedupedPosts;
+    if (!failure && !deduplicated) {
         for (const entry of notifications) {
             await createNotification({
                 userId: options.userId,
@@ -595,6 +652,18 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         }
     }
 
+    if (partial && !dryRun) {
+        await createNotification({
+            userId: options.userId,
+            type: 'AUTOMATION_FAILED',
+            title: `Automation "${automation.name}" partially completed`,
+            body: `${transactionIds.length - dedupedPosts} of ${pending.length} entries posted before an error: ${failure}`,
+            href: '/?tab=automations',
+        }).catch((error: unknown) => {
+            logger.warn({ err: error }, 'could not store automation partial-failure notification');
+        });
+    }
+
     const durationMs = Date.now() - started;
     const status: RunResult['status'] = dryRun && !failure ? 'DRY_RUN' : failure ? 'FAILED' : 'OK';
 
@@ -604,9 +673,14 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                 automationId: automation.id,
                 runDate: new Date(now.toISOString().slice(0, 10)),
                 isDryRun: dryRun,
-                trigger: options.trigger ?? 'MANUAL',
+                trigger,
                 status,
-                logs: [...logs, ...(dryRun ? pending.map((entry) => `would post: ${entry.description}`) : [])],
+                logs: [
+                    ...(trigger === 'SCHEDULE' ? [`scheduledFor=${(options.scheduledFor ?? now).toISOString()}`] : []),
+                    ...(deduplicated ? ['deduplicated: posts already existed for this run'] : []),
+                    ...logs,
+                    ...(dryRun ? pending.map((entry) => `would post: ${entry.description}`) : []),
+                ],
                 error: failure,
                 transactionIds,
                 durationMs,
@@ -618,14 +692,27 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         });
 
     if (!dryRun) {
+        const newFailCount = failure ? await failCountOf(automation.id) : 0;
+        const disabling = failure !== null && newFailCount >= 3;
         await prisma.automation.update({
             where: { id: automation.id },
             data: {
                 lastRunAt: now,
                 failCount: failure ? { increment: 1 } : 0,
-                ...(failure && (await failCountOf(automation.id)) >= 3 ? { isActive: false } : {}),
+                ...(disabling ? { isActive: false } : {}),
             },
         });
+        if (disabling) {
+            await createNotification({
+                userId: options.userId,
+                type: 'AUTOMATION_DISABLED',
+                title: `Automation "${automation.name}" was switched off`,
+                body: `It failed ${newFailCount} runs in a row. Last error: ${failure}`,
+                href: '/?tab=automations',
+            }).catch((error: unknown) => {
+                logger.warn({ err: error }, 'could not store automation disabled notification');
+            });
+        }
     }
 
     const planned = pending.map((entry) => ({
@@ -641,6 +728,9 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
         transactionIds,
         durationMs,
         planned,
+        deduplicated,
+        partial,
+        postedCount: transactionIds.length - dedupedPosts,
     };
 }
 
@@ -649,35 +739,90 @@ async function failCountOf(automationId: string) {
     return (row?.failCount ?? 0) + 1;
 }
 
-export function shouldRunCron(expression: string, date: Date): boolean {
+/**
+ * Parses one cron field into the set of matching values, or null when the field
+ * is unrestricted (`*`). Supports lists, ranges, steps (`*\/n`, `a-b/n`, `a/n`)
+ * and the day-of-week 7 = Sunday alias. Returns an empty set for garbage.
+ */
+export function parseCronField(field: string, min: number, max: number): Set<number> | null {
+    if (field === '*') return null;
+    const values = new Set<number>();
+    for (const chunk of field.split(',')) {
+        const [base, stepText] = chunk.split('/');
+        const step = stepText === undefined ? 1 : Number(stepText);
+        if (!Number.isInteger(step) || step <= 0) return new Set();
+        let lo: number;
+        let hi: number;
+        if (base === '*') {
+            lo = min;
+            hi = max;
+        } else if (/^\d+-\d+$/.test(base)) {
+            const [a, b] = base.split('-').map(Number);
+            lo = a;
+            hi = b;
+        } else if (/^\d+$/.test(base)) {
+            lo = Number(base);
+            hi = stepText === undefined ? lo : max;
+        } else {
+            return new Set();
+        }
+        if (lo < min || hi > max || lo > hi) return new Set();
+        for (let value = lo; value <= hi; value += step) values.add(value);
+    }
+    return values;
+}
+
+const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+const cronFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function zonedCronParts(date: Date, timeZone: string): { minute: number; hour: number; dayOfMonth: number; month: number; dayOfWeek: number } {
+    let formatter = cronFormatters.get(timeZone);
+    if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone,
+            hourCycle: 'h23',
+            minute: '2-digit',
+            hour: '2-digit',
+            day: '2-digit',
+            month: '2-digit',
+            weekday: 'short',
+        });
+        cronFormatters.set(timeZone, formatter);
+    }
+    const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+    return {
+        minute: Number(parts.minute),
+        hour: Number(parts.hour) % 24,
+        dayOfMonth: Number(parts.day),
+        month: Number(parts.month),
+        dayOfWeek: WEEKDAY_INDEX[parts.weekday] ?? 0,
+    };
+}
+
+/**
+ * Standard cron semantics in the given time zone: minute/hour/month must match;
+ * when both day-of-month and day-of-week are restricted, either one matching is
+ * enough (the POSIX OR rule); otherwise both must match.
+ */
+export function shouldRunCron(expression: string, date: Date, timeZone: string = 'UTC'): boolean {
     const parts = expression.trim().split(/\s+/);
     if (parts.length !== 5) return false;
-    const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
-    const match = (field: string, value: number, max: number) => {
-        if (field === '*') return true;
-        for (const chunk of field.split(',')) {
-            const stepMatch = chunk.match(/^(?:\*|(\d+))\/(\d+)$/);
-            if (stepMatch) {
-                const start = stepMatch[1] ? Number(stepMatch[1]) : 0;
-                if (value >= start && (value - start) % Number(stepMatch[2]) === 0) return true;
-                continue;
-            }
-            const rangeMatch = chunk.match(/^(\d+)-(\d+)$/);
-            if (rangeMatch) {
-                if (value >= Number(rangeMatch[1]) && value <= Number(rangeMatch[2])) return true;
-                continue;
-            }
-            if (Number(chunk) === value) return true;
-        }
-        return value >= 0 && value <= max ? false : false;
-    };
-    return (
-        match(minute, date.getUTCMinutes(), 59) &&
-        match(hour, date.getUTCHours(), 23) &&
-        match(dayOfMonth, date.getUTCDate(), 31) &&
-        match(month, date.getUTCMonth() + 1, 12) &&
-        match(dayOfWeek, date.getUTCDay(), 6)
-    );
+    const [minuteField, hourField, domField, monthField, dowField] = parts;
+    const minutes = parseCronField(minuteField, 0, 59);
+    const hours = parseCronField(hourField, 0, 23);
+    const dom = parseCronField(domField, 1, 31);
+    const months = parseCronField(monthField, 1, 12);
+    const dowRaw = parseCronField(dowField, 0, 7);
+    const dow = dowRaw === null ? null : new Set([...dowRaw].map((value) => (value === 7 ? 0 : value)));
+    if ([minutes, hours, dom, months, dow].some((set) => set !== null && set.size === 0)) return false;
+
+    const zoned = zonedCronParts(date, timeZone);
+    const inSet = (set: Set<number> | null, value: number) => set === null || set.has(value);
+    if (!inSet(minutes, zoned.minute) || !inSet(hours, zoned.hour) || !inSet(months, zoned.month)) return false;
+    const domMatch = inSet(dom, zoned.dayOfMonth);
+    const dowMatch = inSet(dow, zoned.dayOfWeek);
+    if (dom !== null && dow !== null) return domMatch || dowMatch;
+    return domMatch && dowMatch;
 }
 
 export function isCronExpression(expression: string): boolean {
@@ -795,21 +940,92 @@ export async function runAutomationSweep(
     }
     if (automations.length === 0) return { ran: 0, failed: 0 };
 
+    const owners = await prisma.user.findMany({
+        where: { id: { in: [...new Set(automations.map((automation) => automation.userId))] } },
+        select: { id: true, timezone: true },
+    });
+    const timeZoneByUser = new Map(owners.map((owner) => [owner.id, normalizeTimeZone(owner.timezone)]));
+
+    // Catch-up: a sweep that was delayed (deploy, restart) still runs minutes it
+    // missed. Each scheduled minute is its own idempotency scope, and run records
+    // carry a scheduledFor marker so a minute never runs twice.
+    const CATCH_UP_MINUTES = 5;
+    const floorMinute = (date: Date) => new Date(Math.floor(date.getTime() / 60_000) * 60_000);
+    const recentRuns = await prisma.automationRun.findMany({
+        where: {
+            automationId: { in: automations.map((automation) => automation.id) },
+            trigger: 'SCHEDULE',
+            createdAt: { gte: new Date(now.getTime() - (CATCH_UP_MINUTES + 1) * 60_000) },
+        },
+        select: { automationId: true, logs: true },
+    });
+    const alreadyRan = new Set<string>();
+    for (const run of recentRuns) {
+        const logs = Array.isArray(run.logs) ? run.logs : [];
+        for (const line of logs) {
+            if (typeof line === 'string' && line.startsWith('scheduledFor=')) {
+                alreadyRan.add(`${run.automationId}:${line.slice('scheduledFor='.length)}`);
+            }
+        }
+    }
+
     let ran = 0;
     let failed = 0;
     for (const automation of automations) {
         const config = (automation.triggerConfig ?? {}) as { cron?: string };
-        if (!config.cron || !shouldRunCron(config.cron, now)) continue;
-        try {
-            const result = await runAutomation({ automationId: automation.id, userId: automation.userId, trigger: 'SCHEDULE', now });
-            ran += 1;
-            if (result.status === 'FAILED') failed += 1;
-        } catch (error) {
-            failed += 1;
-            logger.error({ err: error, automationId: automation.id }, 'automation run failed');
+        if (!config.cron) continue;
+        const timeZone = timeZoneByUser.get(automation.userId) ?? DEFAULT_USER_TIMEZONE;
+        for (let offset = CATCH_UP_MINUTES - 1; offset >= 0; offset -= 1) {
+            const scheduledFor = floorMinute(new Date(now.getTime() - offset * 60_000));
+            if (!shouldRunCron(config.cron, scheduledFor, timeZone)) continue;
+            if (alreadyRan.has(`${automation.id}:${scheduledFor.toISOString()}`)) continue;
+            try {
+                const result = await runAutomation({
+                    automationId: automation.id,
+                    userId: automation.userId,
+                    trigger: 'SCHEDULE',
+                    now,
+                    scheduledFor,
+                });
+                ran += 1;
+                if (result.status === 'FAILED') failed += 1;
+            } catch (error) {
+                failed += 1;
+                logger.error({ err: error, automationId: automation.id }, 'automation run failed');
+            }
         }
     }
     return { ran, failed };
+}
+
+/** Statuses a script may post with; anything else fails the run before posting. */
+export const SCRIPT_POST_STATUSES = ['COMPLETED', 'DRAFT'] as const;
+
+/**
+ * Pre-flight check over everything a script queued, so common failures (bad
+ * status, unbalanced or all-zero lines) abort the run before any entry posts
+ * instead of leaving a half-applied batch behind.
+ */
+export function validatePendingPosts(pending: PendingPost[]): string | null {
+    for (const entry of pending) {
+        if (entry.status !== undefined && !(SCRIPT_POST_STATUSES as readonly string[]).includes(entry.status)) {
+            return `Script post "${entry.description}" used unsupported status "${String(entry.status)}". Use COMPLETED or DRAFT.`;
+        }
+        if (entry.lines.length < 2) {
+            return `Script post "${entry.description}" has fewer than two lines; a balanced entry needs at least two.`;
+        }
+        if (entry.lines.length > 100) {
+            return `Script post "${entry.description}" has ${entry.lines.length} lines; the limit is 100.`;
+        }
+        const total = entry.lines.reduce((sum, line) => sum + line.amountPaise, 0n);
+        if (total !== 0n) {
+            return `Script post "${entry.description}" does not balance (lines sum to ${total} paise).`;
+        }
+        if (entry.lines.every((line) => line.amountPaise === 0n)) {
+            return `Script post "${entry.description}" is all zeros; nothing would move.`;
+        }
+    }
+    return null;
 }
 
 /** Ledger-event triggered automations, called from the ledger event bus. */
@@ -821,6 +1037,19 @@ export async function runEventAutomations(userId: string, event: { type: LedgerE
     for (const automation of automations) {
         const config = (automation.triggerConfig ?? {}) as { events?: string[] };
         if (!config.events?.includes(event.type)) continue;
+        // Duplicate event delivery (create+complete emits, retries) must not re-run
+        // the script: the run's idempotency keys would dedupe posts, but the script
+        // itself (logs, notifications) would repeat.
+        if (event.transactionId != null) {
+            const prior = await prisma.transaction.findFirst({
+                where: {
+                    userId,
+                    idempotencyKey: { startsWith: `automation:${automation.id}:event:${event.type}:tx:${event.transactionId}:` },
+                },
+                select: { id: true },
+            });
+            if (prior) continue;
+        }
         await runAutomation({
             automationId: automation.id,
             userId,

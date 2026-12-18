@@ -249,7 +249,7 @@ export async function capitalGainsStatement(userId: string, from: Date, toInput:
             type: 'ASSET',
             OR: [{ id: { in: unitLegAccounts.map((row: { accountId: number }) => row.accountId) } }, { units: { not: null } }],
         },
-        select: { id: true, name: true, subType: true },
+        select: { id: true, name: true, subType: true, units: true },
         orderBy: { name: 'asc' },
     });
 
@@ -271,20 +271,30 @@ export async function capitalGainsStatement(userId: string, from: Date, toInput:
                 transactionId: true,
                 amount: true,
                 units: true,
-                transaction: { select: { date: true } },
+                transaction: { select: { date: true, description: true } },
             },
             orderBy: { transaction: { date: 'asc' } },
         });
 
         for (const account of accounts) {
-            const accountLegs: GainLeg[] = legs
-                .filter((leg) => leg.accountId === account.id)
-                .map((leg) => ({
+            const rawLegs = legs.filter((leg) => leg.accountId === account.id);
+            // H8 opening fallback: a legacy opening-balance leg without units
+            // carries Account.units, so its lot exists for FIFO matching.
+            const openingIdx = rawLegs.findIndex((leg) => leg.transaction.description.toLowerCase().includes('opening balance'));
+            const allZero = rawLegs.every((leg) => leg.units === null || Number(leg.units) === 0);
+            const accountLegs: GainLeg[] = rawLegs.map((leg, i) => {
+                let units = leg.units === null ? null : Number(leg.units);
+                if ((units === null || units === 0) && account.units) {
+                    if (i === openingIdx) units = Number(account.units);
+                    else if (openingIdx === -1 && allZero && leg.amount > 0n && rawLegs.findIndex((l) => l.amount > 0n) === i) units = Number(account.units);
+                }
+                return {
                     transactionId: leg.transactionId,
                     date: leg.transaction.date,
                     amount: leg.amount,
-                    units: leg.units === null ? null : Number(leg.units),
-                }));
+                    units,
+                };
+            });
             if (accountLegs.length === 0) continue;
             const assetClass = assetClassFor(account.subType, account.name);
             const matched = fifoCapitalGains(account.id, account.name, accountLegs);

@@ -28,6 +28,7 @@ import {
     setMemberAccount,
     removeMember,
     respondToExpense,
+    restoreGroup,
     respondToInvite,
     setPostAccount,
     updateGroup,
@@ -119,7 +120,11 @@ router.use(authenticateToken);
 
 function handleError(res: any, error: unknown) {
     if (error instanceof LedgerError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        return res.status(error.statusCode).json({
+            error: error.message,
+            code: error.code,
+            ...(error.details ? { details: error.details } : {}),
+        });
     }
     console.error('[splits]', error);
     return res.status(500).json({ error: 'Server error', code: 'SERVER_ERROR' });
@@ -165,7 +170,10 @@ const inviteSchema = z.object({ email: z.string().trim().email().max(160) });
 
 const inviteResponseSchema = z.object({ accept: z.boolean() });
 
-const approvalSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']) });
+const approvalSchema = z.object({
+    decision: z.enum(['APPROVE', 'REJECT']),
+    confirmLargeAmount: z.boolean().optional(),
+});
 
 const entryTypeSchema = z.enum(['EXPENSE', 'ASSET', 'LIABILITY', 'INCOME']);
 
@@ -185,6 +193,9 @@ const expenseSchema = z.object({
     categoryAccountId: z.coerce.number().int().positive().nullish(),
     postMine: z.boolean().optional(),
     attachmentIds: z.array(z.string().uuid()).max(10).optional(),
+    clientRequestId: z.string().trim().min(1).max(120).optional(),
+    confirmLargeAmount: z.boolean().optional(),
+    confirmOverdraft: z.boolean().optional(),
 });
 
 const expenseReceiptsSchema = z.object({
@@ -199,6 +210,8 @@ const settlementSchema = z.object({
     post: z.boolean().optional(),
     accountId: z.coerce.number().int().positive().nullish(),
     applyCrossNet: z.boolean().optional(),
+    confirmLargeAmount: z.boolean().optional(),
+    confirmOverdraft: z.boolean().optional(),
 });
 
 const postAccountSchema = z.object({ accountId: z.coerce.number().int().positive() });
@@ -209,6 +222,8 @@ const postShareSchema = z.object({
     counterAccountId: z.coerce.number().int().positive().optional(),
     description: z.string().trim().min(1).max(160).optional(),
     date: isoDateSchema.optional(),
+    confirmLargeAmount: z.boolean().optional(),
+    confirmOverdraft: z.boolean().optional(),
 });
 
 router.get('/groups', readLimiter, async (req: AuthRequest, res) => {
@@ -255,6 +270,14 @@ router.delete('/groups/:id', writeLimiter, async (req: AuthRequest, res) => {
     try {
         await deleteGroup(req.user!.id, req.params.id);
         res.status(204).send();
+    } catch (error) {
+        handleError(res, error);
+    }
+});
+
+router.post('/groups/:id/restore', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        res.json({ data: await restoreGroup(req.user!.id, req.params.id) });
     } catch (error) {
         handleError(res, error);
     }
@@ -344,9 +367,12 @@ router.post('/groups/:id/expenses', writeLimiter, async (req: AuthRequest, res) 
             categoryAccountId: parsed.data.categoryAccountId ?? null,
             postMine: parsed.data.postMine ?? false,
             attachmentIds: parsed.data.attachmentIds,
+            clientRequestId: parsed.data.clientRequestId ?? null,
+            confirmLargeAmount: parsed.data.confirmLargeAmount,
+            confirmOverdraft: parsed.data.confirmOverdraft,
         });
         const detail = await groupDetail(req.user!.id, req.params.id);
-        res.status(201).json({ data: detail, expenseId: expense.id });
+        res.status(201).json({ data: detail, expenseId: expense.id, autoPostFailures: expense.autoPostFailures ?? [] });
     } catch (error) {
         handleError(res, error);
     }
@@ -405,6 +431,8 @@ router.post('/groups/:id/settlements', writeLimiter, async (req: AuthRequest, re
                 post: parsed.data.post ?? false,
                 accountId: parsed.data.accountId ?? null,
                 applyCrossNet: parsed.data.applyCrossNet,
+                confirmLargeAmount: parsed.data.confirmLargeAmount,
+                confirmOverdraft: parsed.data.confirmOverdraft,
             }),
         });
     } catch (error) {
@@ -414,13 +442,20 @@ router.post('/groups/:id/settlements', writeLimiter, async (req: AuthRequest, re
 
 router.post('/groups/:id/settlements/:settlementId/post', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(
-        z.object({ accountId: z.coerce.number().int().positive().optional() }),
+        z.object({
+            accountId: z.coerce.number().int().positive().optional(),
+            confirmLargeAmount: z.boolean().optional(),
+            confirmOverdraft: z.boolean().optional(),
+        }),
         req.body ?? {}
     );
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         res.status(201).json({
-            data: await postSettlementToBooks(req.user!.id, req.params.id, req.params.settlementId, parsed.data.accountId),
+            data: await postSettlementToBooks(req.user!.id, req.params.id, req.params.settlementId, parsed.data.accountId, {
+                confirmLargeAmount: parsed.data.confirmLargeAmount,
+                confirmOverdraft: parsed.data.confirmOverdraft,
+            }),
         });
     } catch (error) {
         handleError(res, error);
@@ -428,12 +463,21 @@ router.post('/groups/:id/settlements/:settlementId/post', writeLimiter, async (r
 });
 
 router.post('/groups/:id/cross-net/apply', writeLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(z.object({ postToBooks: z.boolean().optional() }), req.body ?? {});
+    const parsed = parseBody(
+        z.object({
+            postToBooks: z.boolean().optional(),
+            confirmLargeAmount: z.boolean().optional(),
+            confirmOverdraft: z.boolean().optional(),
+        }),
+        req.body ?? {}
+    );
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         res.status(201).json({
             data: await applyCrossNetSettlement(req.user!.id, req.params.id, {
                 postToBooks: parsed.data.postToBooks,
+                confirmLargeAmount: parsed.data.confirmLargeAmount,
+                confirmOverdraft: parsed.data.confirmOverdraft,
             }),
         });
     } catch (error) {
@@ -442,9 +486,17 @@ router.post('/groups/:id/cross-net/apply', writeLimiter, async (req: AuthRequest
 });
 
 router.post('/groups/:id/adjustments/:adjustmentId/post', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(
+        z.object({ confirmLargeAmount: z.boolean().optional(), confirmOverdraft: z.boolean().optional() }),
+        req.body ?? {}
+    );
+    if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         res.status(201).json({
-            data: await postAdjustmentToBooks(req.user!.id, req.params.id, req.params.adjustmentId),
+            data: await postAdjustmentToBooks(req.user!.id, req.params.id, req.params.adjustmentId, {
+                confirmLargeAmount: parsed.data.confirmLargeAmount,
+                confirmOverdraft: parsed.data.confirmOverdraft,
+            }),
         });
     } catch (error) {
         handleError(res, error);
@@ -461,6 +513,8 @@ router.post('/groups/:id/expenses/:expenseId/post', writeLimiter, async (req: Au
             counterAccountId: parsed.data.counterAccountId,
             description: parsed.data.description,
             date: parsed.data.date ? new Date(parsed.data.date) : undefined,
+            confirmLargeAmount: parsed.data.confirmLargeAmount,
+            confirmOverdraft: parsed.data.confirmOverdraft,
         });
         res.status(201).json({ data: result });
     } catch (error) {
@@ -513,7 +567,9 @@ router.post('/groups/:id/expenses/:expenseId/respond', writeLimiter, async (req:
     if (!parsed.ok) return badRequest(res, parsed.error.error, parsed.error.code, parsed.error.details);
     try {
         res.json({
-            data: await respondToExpense(req.user!.id, req.params.id, req.params.expenseId, parsed.data.decision),
+            data: await respondToExpense(req.user!.id, req.params.id, req.params.expenseId, parsed.data.decision, {
+                confirmLargeAmount: parsed.data.confirmLargeAmount,
+            }),
         });
     } catch (error) {
         handleError(res, error);

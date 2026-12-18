@@ -6,8 +6,8 @@ import { RRule } from 'rrule';
 import { Prisma, RecurringRule } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { badRequest, parseBody, readLimiter, writeLimiter } from '../lib/validation';
-import { LedgerError, assertOwnedAccounts } from '../services/ledger';
+import { badRequest, paiseSchema, parseBody, readLimiter, writeLimiter } from '../lib/validation';
+import { LedgerError, assertOwnedAccounts, LARGE_AMOUNT_THRESHOLD_PAISE } from '../services/ledger';
 import { formulaIssue } from '../services/formula';
 import {
     accrueDays,
@@ -19,8 +19,11 @@ import {
     naturalBalancePaise,
     nextDueAfter,
     parseDay,
+    firstDueOnOrAfter,
+    monthEndClampDay,
     processRecurringRule,
     resolveTemplate,
+    retryOccurrence,
     suggestRecurring,
     templateFromTransaction,
     todayInZone,
@@ -37,7 +40,7 @@ const templateSchema = z.object({
         .array(
             z.object({
                 accountId: z.coerce.number().int().positive(),
-                amountPaise: z.union([z.string(), z.number()]).transform((value) => String(value)),
+                amountPaise: paiseSchema,
                 units: z.union([z.string(), z.number()]).nullish(),
             })
         )
@@ -111,6 +114,7 @@ const ruleBody = z.object({
     formula: formulaSchema,
     allocation: allocationSchema,
     remindDaysBefore: z.coerce.number().int().min(0).max(60).default(0),
+    confirmLargeAmount: z.boolean().optional(),
 });
 
 const validateAllocation = (
@@ -343,15 +347,20 @@ router.post('/preview', readLimiter, (req: AuthRequest, res) => {
     const parsed = parseBody(ruleBody.partial().required({ rrule: true, startDate: true }), req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
     const start = parseDay(parsed.data.startDate);
-    const from = addDays(start, -1);
+    const today = todayInZone(parsed.data.timezone ?? 'Asia/Kolkata');
+    const from = start.getTime() > today.getTime() ? start : today;
     const dates = dueDatesForRule(
         { rrule: parsed.data.rrule, startDate: start, endDate: parsed.data.endDate ? parseDay(parsed.data.endDate) : null },
-        new Date(Math.max(from.getTime(), Date.now())),
-        addDays(new Date(), 400),
+        from,
+        addDays(from, 400),
         8
     );
     const policy = (parsed.data.weekendPolicy ?? 'SAME') as WeekendPolicy;
-    res.json({ data: dates.map((date) => dayKey(applyWeekendPolicy(date, policy))) });
+    const clampDay = monthEndClampDay(parsed.data.rrule);
+    const warnings = clampDay
+        ? [`Monthly on the ${clampDay}th: shorter months run on their last day instead of being skipped.`]
+        : [];
+    res.json({ data: dates.map((date) => dayKey(applyWeekendPolicy(date, policy))), warnings });
 });
 
 router.post('/', writeLimiter, async (req: AuthRequest, res) => {
@@ -370,9 +379,15 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { timezone: true } });
     const timezone = parsed.data.timezone ?? user?.timezone ?? 'Asia/Kolkata';
 
+    // H1: capture large-amount confirmation at template creation.
+    const maxLine = parsed.data.template.lines.reduce((m, l) => { const v = BigInt(l.amountPaise); const a = v < 0n ? -v : v; return a > m ? a : m; }, 0n);
+    if (maxLine >= LARGE_AMOUNT_THRESHOLD_PAISE && parsed.data.confirmLargeAmount !== true) {
+        return res.status(409).json({ error: 'This recurring amount is ₹10 lakh or more. Confirm the amount to save the rule.', code: 'LARGE_AMOUNT_CONFIRMATION_REQUIRED', details: { amountPaise: maxLine.toString(), confirmField: 'confirmLargeAmount' } });
+    }
+
     const base = { rrule: parsed.data.rrule.replace(/^RRULE:/i, ''), startDate, endDate };
     const today = todayInZone(timezone);
-    const nextRunAt = dueDatesForRule(base, today, addDays(today, 366 * 3), 1)[0] ?? startDate;
+    const nextRunAt = firstDueOnOrAfter(base, today) ?? startDate;
 
     const rule = await prisma.recurringRule.create({
         data: {
@@ -391,6 +406,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
             formula: parsed.data.formula ? JSON.stringify(parsed.data.formula) : null,
             allocation: parsed.data.allocation ? (parsed.data.allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
             nextRunAt,
+            confirmLargeAmount: parsed.data.confirmLargeAmount === true,
             remindDaysBefore: parsed.data.remindDaysBefore,
         },
     });
@@ -487,6 +503,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
             allocation: allocationSchema,
             remindDaysBefore: z.coerce.number().int().min(0).max(60).optional(),
             applyTo: z.enum(['FUTURE', 'ALL']).default('FUTURE'),
+            confirmLargeAmount: z.boolean().optional(),
         }),
         req.body
     );
@@ -521,6 +538,12 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         const allocationError = validateAllocation(effectiveTemplate, parsed.data.allocation);
         if (allocationError) return badRequest(res, allocationError);
     }
+    if (parsed.data.template) {
+        const maxLine = parsed.data.template.lines.reduce((m, l) => { const v = BigInt(l.amountPaise); const a = v < 0n ? -v : v; return a > m ? a : m; }, 0n);
+        if (maxLine >= LARGE_AMOUNT_THRESHOLD_PAISE && parsed.data.confirmLargeAmount !== true && !existing.confirmLargeAmount) {
+            return res.status(409).json({ error: 'This recurring amount is ₹10 lakh or more. Confirm the amount to save the rule.', code: 'LARGE_AMOUNT_CONFIRMATION_REQUIRED', details: { amountPaise: maxLine.toString(), confirmField: 'confirmLargeAmount' } });
+        }
+    }
     const startDate = parsed.data.startDate ? parseDay(parsed.data.startDate) : existing.startDate;
     const endDate = parsed.data.endDate === undefined ? existing.endDate : parsed.data.endDate ? parseDay(parsed.data.endDate) : null;
     const today = todayInZone(parsed.data.timezone ?? existing.timezone);
@@ -529,7 +552,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         startDate.getTime() !== existing.startDate.getTime() ||
         (endDate?.getTime() ?? null) !== (existing.endDate?.getTime() ?? null);
     const nextRunAt = scheduleChanged
-        ? dueDatesForRule({ rrule, startDate, endDate }, today, addDays(today, 366 * 3), 1)[0] ?? addDays(today, 1)
+        ? firstDueOnOrAfter({ rrule, startDate, endDate }, today) ?? addDays(today, 1)
         : existing.nextRunAt;
 
     const rule = await prisma.recurringRule.update({
@@ -554,6 +577,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
                       ? (parsed.data.allocation as unknown as Prisma.InputJsonValue)
                       : Prisma.DbNull,
             remindDaysBefore: parsed.data.remindDaysBefore ?? undefined,
+            confirmLargeAmount: parsed.data.confirmLargeAmount ?? undefined,
             nextRunAt,
         },
     });
@@ -637,7 +661,7 @@ router.patch('/occurrences/:occurrenceId', writeLimiter, async (req: AuthRequest
                 .array(
                     z.object({
                         accountId: z.coerce.number().int().positive(),
-                        amountPaise: z.union([z.string(), z.number()]).transform((value) => String(value)),
+                        amountPaise: paiseSchema,
                         units: z.union([z.string(), z.number()]).nullish(),
                     })
                 )
@@ -666,6 +690,16 @@ router.patch('/occurrences/:occurrenceId', writeLimiter, async (req: AuthRequest
             date: parsed.data.date ? parseDay(parsed.data.date) : undefined,
             skip: parsed.data.skip,
         });
+        res.json({ data: result });
+    } catch (error) {
+        if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        throw error;
+    }
+});
+
+router.post('/occurrences/:occurrenceId/retry', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        const result = await retryOccurrence(req.user!.id, req.params.occurrenceId);
         res.json({ data: result });
     } catch (error) {
         if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });

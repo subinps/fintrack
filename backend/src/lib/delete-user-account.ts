@@ -65,14 +65,25 @@ export async function deleteUserAccount(
         });
 
         for (const group of ownedGroups) {
-            const nextOwner =
-                group.members.find(
-                    (m) => m.userId && m.userId !== userId && m.status === 'ACTIVE'
-                ) ??
-                group.members.find((m) => m.userId && m.userId !== userId);
+            // M13: ownership transfers only to a consenting ACTIVE linked member.
+            // A DECLINED/INVITED member must never be force-activated into ownership.
+            const nextOwner = group.members.find(
+                (m: { userId: string | null; status: string }) => m.userId && m.userId !== userId && m.status === 'ACTIVE'
+            );
 
             if (!nextOwner || !nextOwner.userId) {
-                // Only this user (and possibly unlinked names) used the group -> allow cascade delete.
+                // No ACTIVE successor: archive the group (soft-delete, M60) so no
+                // non-consenting member gains access; remaining members are notified
+                // via the group disappearing from active lists, history stays intact
+                // for the retention window instead of cascading away silently.
+                await tx.splitGroup.update({ where: { id: group.id }, data: { deletedAt: now } }).catch(() => undefined);
+                // Detach the deleting user's memberships so the archived group is
+                // not resurrected under their (deleted) account.
+                for (const member of group.members) {
+                    if (member.userId === userId || member.isMe) {
+                        await tx.splitMember.update({ where: { id: member.id }, data: { userId: null, isMe: false, postAccountId: null, accountId: null } });
+                    }
+                }
                 continue;
             }
 
@@ -86,15 +97,10 @@ export async function deleteUserAccount(
                 data: { userId: nextOwner.userId },
             });
 
-            // Promote the new owner's member row so they can access and manage the group cleanly.
+            // Promote the (already ACTIVE) new owner's member row.
             await tx.splitMember.update({
                 where: { id: nextOwner.id },
-                data: {
-                    isMe: true,
-                    ...(nextOwner.status !== 'ACTIVE'
-                        ? { status: 'ACTIVE', respondedAt: now }
-                        : {}),
-                },
+                data: { isMe: true },
             });
 
             // Disconnect the deleted user's member row(s) while preserving their name for group history.

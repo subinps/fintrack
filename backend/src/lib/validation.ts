@@ -92,10 +92,15 @@ export function badRequest(res: Response, message: string, code = 'VALIDATION_ER
 }
 
 /** Paise are integers everywhere; accept a string or number, reject anything fractional. */
+const INT8_MAX = 9223372036854775807n;
 export const paiseSchema = z
     .union([z.string(), z.number()])
-    .refine((value) => /^-?\d+$/.test(String(value)), { message: 'Amounts must be integer paise' })
-    .transform((value) => String(value));
+    .refine((value) => /^-?\d{1,19}$/.test(String(value).trim()), { message: 'Amounts must be integer paise' })
+    .refine((value) => { try { const v = BigInt(String(value).trim()); return v <= INT8_MAX && v >= -INT8_MAX; } catch { return false; } }, { message: 'Amount is too large' })
+    .transform((value) => String(value).trim());
+
+/** Non-negative paise (budget amounts/caps, L6). */
+export const nonNegativePaiseSchema = paiseSchema.refine((v) => BigInt(v) >= 0n, { message: 'Amount cannot be negative' });
 
 export const isoDateSchema = z
     .string()

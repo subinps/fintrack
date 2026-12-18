@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import { formatPaise, rupeesToPaise } from '../lib/money';
+import { decimalProductToPaise, formatPaise, rupeesToPaise } from '../lib/money';
 import { canonicalSubType, featureKeys, matchesAnyKey } from '../lib/categories';
 
 /** Phase 7: investment analytics over the existing Account/TransactionSplit data. */
@@ -18,6 +18,40 @@ const CLASS_LABELS: Record<string, string> = {
 
 export const investmentClassLabel = (subType: string | null | undefined) =>
     CLASS_LABELS[canonicalSubType('ASSET', subType) ?? 'other-investment'] || 'Other';
+
+export interface UnitLeg { units: unknown; description?: string | null }
+
+/**
+ * H8 single source of truth for units: derive from ledger legs, never from the
+ * stale Account.units column. The opening-balance leg carries the opening units
+ * (createAccount posts them); legacy opening legs without units fall back to
+ * Account.units exactly once. Accounts with no unit legs at all fall back to
+ * Account.units (pre-leg legacy rows).
+ */
+export function unitsFromLegs(legs: UnitLeg[], accountUnits?: number | null): number {
+    const toNum = (v: unknown): number => (v === null || v === undefined ? 0 : Number(String(v)));
+    const openingIdx = legs.findIndex((l) => (l.description ?? '').toLowerCase().includes('opening balance'));
+    let total = 0;
+    legs.forEach((leg, i) => {
+        let u = toNum(leg.units);
+        if (i === openingIdx && u === 0 && accountUnits) u = Number(accountUnits);
+        total += u;
+    });
+    if (legs.length === 0) return Number(accountUnits ?? 0);
+    if (openingIdx === -1 && legs.every((l) => toNum(l.units) === 0) && accountUnits) return Number(accountUnits);
+    return Math.round(total * 1e6) / 1e6;
+}
+
+export async function unitsForAccount(userId: string, accountId: number): Promise<number> {
+    const account = await prisma.account.findFirst({ where: { id: accountId, userId }, select: { units: true } });
+    if (!account) return 0;
+    const legs = await prisma.transactionSplit.findMany({
+        where: { accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+        select: { units: true, transaction: { select: { description: true } } },
+        orderBy: [{ transaction: { date: 'asc' } }, { id: 'asc' }],
+    });
+    return unitsFromLegs(legs.map((l: { units: unknown; transaction: { description: string } }) => ({ units: l.units, description: l.transaction.description })), account.units);
+}
 
 export interface Holding {
     accountId: number;
@@ -138,6 +172,8 @@ export interface HoldingLeg {
     date: Date;
     amount: bigint;
     units: number | null;
+    /** Transaction description; used to spot the opening-balance leg (H8 fallback). */
+    description?: string | null;
     /** True when the leg's transaction carries an INCOME counterpart (interest/dividend credited into the holding). */
     hasIncomeCounterpart?: boolean;
 }
@@ -157,14 +193,26 @@ export interface HoldingComputation {
  * not the Account.units column. A fully-sold position keeps its realised result
  * and its cash flows; `closed` flags it instead of dropping it.
  */
-export function computeUnitHolding(legs: HoldingLeg[], lastPriceRupees: number, asOf: Date): HoldingComputation {
+export function computeUnitHolding(legs: HoldingLeg[], lastPriceRupees: number, asOf: Date, accountUnits?: number | null): HoldingComputation {
+    // Effective unit deltas via the shared H8 derivation: a legacy opening leg
+    // without units falls back to Account.units exactly once.
+    const openingIdx = legs.findIndex((l) => (l.description ?? '').toLowerCase().includes('opening balance'));
+    const allZero = legs.every((l) => (l.units ?? 0) === 0);
+    const deltas = legs.map((leg, i) => {
+        let delta = leg.units ?? 0;
+        if (delta === 0 && accountUnits) {
+            if (i === openingIdx) delta = Number(accountUnits);
+            else if (openingIdx === -1 && allZero && leg.amount > 0n && legs.findIndex((l) => l.amount > 0n) === i) delta = Number(accountUnits);
+        }
+        return delta;
+    });
     let units = 0;
     let invested = 0n;
     let realised = 0n;
     let firstBuy: Date | null = null;
     const flows: Flow[] = [];
-    for (const leg of legs) {
-        const unitsDelta = leg.units ?? 0;
+    legs.forEach((leg, i) => {
+        const unitsDelta = deltas[i];
         if (unitsDelta > 0) {
             units += unitsDelta;
             invested += leg.amount;
@@ -176,12 +224,12 @@ export function computeUnitHolding(legs: HoldingLeg[], lastPriceRupees: number, 
             invested = BigInt(Math.round(Number(invested) + unitsDelta * averageCost));
         }
         flows.push({ date: leg.date, amount: -Number(leg.amount) / 100 });
-    }
+    });
     if (Math.abs(units) < 1e-9) {
         units = 0;
         invested = 0n;
     }
-    const marketPaise = BigInt(Math.round(units * lastPriceRupees * 100));
+    const marketPaise = decimalProductToPaise(String(units), String(lastPriceRupees));
     const closed = units === 0 && legs.length > 0;
     if (!closed && marketPaise !== 0n) flows.push({ date: asOf, amount: Number(marketPaise) / 100 });
     return { units, invested, realised, marketPaise, firstBuy, flows, closed };
@@ -278,12 +326,20 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
             transaction: {
                 select: {
                     date: true,
+                    description: true,
                     splits: { select: { accountId: true, account: { select: { type: true } } } },
                 },
             },
         },
         orderBy: { transaction: { date: 'asc' } },
     });
+
+    // H8: single price source — MarketPrice first, account snapshot as fallback.
+    const symbols = [...new Set(accounts.map((a) => a.symbol?.toUpperCase()).filter(Boolean))] as string[];
+    const marketPrices = symbols.length ? await prisma.marketPrice.findMany({ where: { symbol: { in: symbols } } }) : [];
+    const priceBySymbol = new Map<string, { symbol: string; price: unknown; lastUpdated: Date }>(
+        marketPrices.map((mp: { symbol: string; price: unknown; lastUpdated: Date }) => [mp.symbol.toUpperCase(), mp] as [string, { symbol: string; price: unknown; lastUpdated: Date }]),
+    );
 
     const holdings: Holding[] = [];
     let totalInvested = 0n;
@@ -300,6 +356,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
             date: leg.transaction.date,
             amount: leg.amount,
             units: leg.units === null ? null : Number(leg.units),
+            description: leg.transaction.description,
             hasIncomeCounterpart: leg.transaction.splits.some(
                 (split: { accountId: number; account: { type: string } }) => split.accountId !== account.id && split.account.type === 'INCOME',
             ),
@@ -307,24 +364,27 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
 
         let computed: HoldingComputation;
         let lastPrice = 0;
+        const mp = account.symbol ? priceBySymbol.get(account.symbol.toUpperCase()) : undefined;
         if (tracksUnits) {
-            // Fall back to average cost when no market price is stored.
-            const provisional = computeUnitHolding(holdingLegs, 0, asOf);
-            lastPrice = account.lastMarketPrice
-                ? Number(account.lastMarketPrice)
-                : provisional.units > 0
-                    ? Number(provisional.invested) / provisional.units / 100
-                    : 0;
-            computed = computeUnitHolding(holdingLegs, lastPrice, asOf);
+            // Price priority: MarketPrice (single source) → account snapshot → average cost.
+            const provisional = computeUnitHolding(holdingLegs, 0, asOf, account.units);
+            lastPrice = mp
+                ? Number(mp.price)
+                : account.lastMarketPrice
+                    ? Number(account.lastMarketPrice)
+                    : provisional.units > 0
+                        ? Number(provisional.invested) / provisional.units / 100
+                        : 0;
+            computed = computeUnitHolding(holdingLegs, lastPrice, asOf, account.units);
             if (holdingLegs.length === 0) {
                 const opening = Number(account.units ?? 0);
-                if (opening > 0 && account.lastMarketPrice) {
-                    lastPrice = Number(account.lastMarketPrice);
+                if (opening > 0 && (mp || account.lastMarketPrice)) {
+                    lastPrice = mp ? Number(mp.price) : Number(account.lastMarketPrice);
                     computed = {
                         units: opening,
-                        invested: BigInt(Math.round(opening * lastPrice * 100)),
+                        invested: decimalProductToPaise(String(opening), String(lastPrice)),
                         realised: 0n,
-                        marketPaise: BigInt(Math.round(opening * lastPrice * 100)),
+                        marketPaise: decimalProductToPaise(String(opening), String(lastPrice)),
                         firstBuy: null,
                         flows: [],
                         closed: false,
@@ -349,7 +409,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
         totalValue += marketPaise;
         totalRealised += realised;
 
-        const priceAsOf = tracksUnits ? account.lastMarketUpdate : null;
+        const priceAsOf = tracksUnits ? (mp ? mp.lastUpdated : account.lastMarketUpdate) : null;
         holdings.push({
             accountId: account.id,
             name: account.name,

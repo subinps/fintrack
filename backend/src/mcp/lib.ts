@@ -81,34 +81,85 @@ export async function getUserTimeZone(userId: string): Promise<string> {
     return normalizeTimeZone(user?.timezone);
 }
 
-export function resolveRange(input: { month?: string; from?: string; to?: string }, timeZone: string = DEFAULT_USER_TIMEZONE): DateRange {
-    if (input.month) return rangeForMonth(input.month);
-    const currentMonth = zonedMonthKey(new Date(), timeZone);
-    const from = parseDate(input.from) ?? rangeForMonth(currentMonth).from;
-    const to = parseDate(input.to);
-    if (to) return { from, to: new Date(to.getTime() + 86_400_000) };
-    return rangeForMonth(currentMonth);
+export interface ResolvedRange {
+    range: DateRange;
+    /** Inclusive YYYY-MM-DD bounds actually used, echoed back to callers. */
+    from: string;
+    to: string;
+    /** True when the caller gave no bounds and the current month was assumed. */
+    defaulted: boolean;
 }
 
-export async function resolveOrThrow(userId: string, query: string, type?: string | string[]) {
-    const result = await resolveAccount(userId, query, type ? { type } : {});
+const dayText = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * Resolves report bounds without silently discarding a lone `from`/`to`:
+ * one-sided bounds expand to that month, and the resolved bounds are echoed so
+ * callers (and users) can see exactly what was queried.
+ */
+export function resolveRangeBounds(
+    input: { month?: string; from?: string; to?: string },
+    timeZone: string = DEFAULT_USER_TIMEZONE
+): ResolvedRange {
+    const wrap = (range: DateRange, defaulted: boolean): ResolvedRange => ({
+        range,
+        from: dayText(range.from),
+        to: dayText(new Date(range.to.getTime() - 86_400_000)),
+        defaulted,
+    });
+    if (input.month) return wrap(rangeForMonth(input.month), false);
+    const from = parseDate(input.from);
+    const to = parseDate(input.to);
+    if (from && to) {
+        if (to.getTime() < from.getTime()) throw new Error('`to` must be on or after `from`');
+        return wrap({ from, to: new Date(to.getTime() + 86_400_000) }, false);
+    }
+    if (from) return wrap({ from, to: rangeForMonth(zonedMonthKey(from, timeZone)).to }, false);
+    if (to) return wrap({ from: rangeForMonth(zonedMonthKey(to, timeZone)).from, to: new Date(to.getTime() + 86_400_000) }, false);
+    return wrap(rangeForMonth(zonedMonthKey(new Date(), timeZone)), true);
+}
+
+export function resolveRange(input: { month?: string; from?: string; to?: string }, timeZone: string = DEFAULT_USER_TIMEZONE): DateRange {
+    return resolveRangeBounds(input, timeZone).range;
+}
+
+export async function resolveOrThrow(
+    userId: string,
+    query: string,
+    type?: string | string[],
+    options: { write?: boolean; includeArchived?: boolean } = {}
+) {
+    const result = await resolveAccount(userId, query, { ...(type ? { type } : {}), ...options });
     if (result.kind === 'found') return result.account;
     if (result.kind === 'ambiguous') {
         throw new Error(
             `"${query}" matches several accounts: ${result.candidates.map((candidate) => candidate.name).join(', ')}. Use a more specific name.`
         );
     }
-    throw new Error(
-        `No account matches "${query}".${
-            result.candidates.length ? ` Known accounts include ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}.` : ''
-        }`
-    );
+    const known = result.candidates.length
+        ? options.write
+            ? ` Closest accounts: ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}. Writes need the exact account name.`
+            : ` Known accounts include ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}.`
+        : '';
+    throw new Error(`No account matches "${query}".${known}`);
+}
+
+/** Write-path resolution: exact/alias names only, never a fuzzy guess (L21). */
+export async function resolveForWriteOrThrow(userId: string, query: string, type?: string | string[]) {
+    return resolveOrThrow(userId, query, type, { write: true });
 }
 
 /** Accepts an account id or a name; either way the row is checked against the token's user. */
-export async function accountFromRef(userId: string, ref: number | string, type?: string | string[]) {
-    const id = typeof ref === 'number' ? ref : (await resolveOrThrow(userId, ref, type)).id;
-    const account = await prisma.account.findFirst({ where: { id, userId } });
+export async function accountFromRef(
+    userId: string,
+    ref: number | string,
+    type?: string | string[],
+    options: { write?: boolean } = {}
+) {
+    const id = typeof ref === 'number' ? ref : (await resolveOrThrow(userId, ref, type, options)).id;
+    const account = await prisma.account.findFirst({
+        where: { id, userId, ...(options.write ? { deletedAt: null } : {}) },
+    });
     if (!account) throw new Error(`Account ${String(ref)} was not found`);
     if (type) {
         const allowed = Array.isArray(type) ? type : [type];
@@ -125,6 +176,24 @@ export async function defaultCashAccount(userId: string) {
     if (!account) throw new Error('No bank or cash account exists yet. Create one in fynd.money first.');
     return account;
 }
+
+export const idempotencyKeyInput = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Retry-safe key: repeating the same call with the same key returns the original result instead of posting twice');
+
+export const confirmLargeAmountInput = z
+    .boolean()
+    .optional()
+    .describe('Set true to confirm an amount of Rs 10 lakh or more after a LARGE_AMOUNT_CONFIRMATION_REQUIRED error');
+
+export const confirmOverdraftInput = z
+    .boolean()
+    .optional()
+    .describe('Set true to confirm posting even though a cash/wallet account goes negative (OVERDRAFT_CONFIRMATION_REQUIRED)');
 
 export type ToolHandler = (args: any) => Promise<unknown>;
 export type Register = (name: string, description: string, inputSchema: Record<string, z.ZodType>, handler: ToolHandler) => void;

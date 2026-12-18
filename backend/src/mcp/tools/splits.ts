@@ -142,6 +142,9 @@ export function registerSplitTools({ userId, token, read, write }: ToolContext) 
             account: accountRef.optional().describe('Account the bill was paid from'),
             date: isoDay.optional(),
             category: z.string().trim().max(60).optional().describe('Expense category label'),
+            confirm_large_amount: z.boolean().optional().describe('Set true only after the user confirms an amount of ₹10 lakh or more'),
+            confirm_overdraft: z.boolean().optional().describe('Set true only after the user confirms an entry that drives a cash/wallet account negative'),
+            idempotency_key: z.string().trim().min(1).max(120).optional().describe('Retry-safe key: the same key returns the same expense instead of duplicating it'),
         },
         async (input: any) => {
             const summary = await resolveGroup(userId, input.group);
@@ -172,6 +175,9 @@ export function registerSplitTools({ userId, token, read, write }: ToolContext) 
                 memberIds,
                 shares,
                 accountId: payingAccount.id,
+                confirmLargeAmount: input.confirm_large_amount,
+                confirmOverdraft: input.confirm_overdraft,
+                clientRequestId: input.idempotency_key ?? null,
             });
 
             const perHead = shares
@@ -188,6 +194,7 @@ export function registerSplitTools({ userId, token, read, write }: ToolContext) 
                 paidBy: payer.name,
                 split: perHead,
                 status: expense.status,
+                ...(expense.autoPostFailures?.length ? { autoPostFailures: expense.autoPostFailures } : {}),
                 _summary: `added ${formatPaise(amount)} to ${summary.name}`,
             };
         }
@@ -202,6 +209,8 @@ export function registerSplitTools({ userId, token, read, write }: ToolContext) 
             to: z.string().trim().min(1).describe('Who received it'),
             amount: moneyInput,
             note: z.string().trim().max(200).optional(),
+            confirm_large_amount: z.boolean().optional().describe('Set true only after the user confirms an amount of ₹10 lakh or more'),
+            confirm_overdraft: z.boolean().optional().describe('Set true only after the user confirms an entry that drives a cash/wallet account negative'),
         },
         async (input: any) => {
             const summary = await resolveGroup(userId, input.group);
@@ -213,6 +222,8 @@ export function registerSplitTools({ userId, token, read, write }: ToolContext) 
                 toId: to.id,
                 amountPaise: rupeesToPaise(input.amount),
                 note: input.note ?? null,
+                confirmLargeAmount: input.confirm_large_amount,
+                confirmOverdraft: input.confirm_overdraft,
             });
             const recorded = settlement.settlements[0];
             return {

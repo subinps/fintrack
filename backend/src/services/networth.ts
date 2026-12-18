@@ -1,7 +1,9 @@
 import { prisma } from '../lib/prisma';
 import { zonedDayStart, zonedMonthKey } from '../lib/dates';
+import { canonicalSubType, featureKeys } from '../lib/categories';
+import { unitsFromLegs } from './investments';
 
-const INVESTMENT_SUBTYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'];
+const INVESTMENT_SUBTYPES = featureKeys('Investments');
 
 export interface NetWorthTotals {
     /** All values are integer paise. */
@@ -82,28 +84,44 @@ export async function computeNetWorthAccounts(userId: string, asOf?: Date): Prom
         }),
     ]);
 
-    const balances = new Map(balanceRows.map((row) => [row.accountId, Number(row._sum.amount ?? BigInt(0))]));
+    const balances = new Map<number, number>(balanceRows.map((row: { accountId: number; _sum: { amount: bigint | null } }) => [row.accountId, Number(row._sum.amount ?? BigInt(0))] as [number, number]));
 
     if (!asOf) {
         const symbols = [...new Set(accounts.map((account) => account.symbol?.toUpperCase()).filter(Boolean))] as string[];
         const prices = symbols.length
             ? await prisma.marketPrice.findMany({ where: { symbol: { in: symbols } } })
             : [];
-        const priceMap = new Map(prices.map((price) => [price.symbol.toUpperCase(), Number(price.price)]));
+        const priceMap = new Map<string, number>(prices.map((price: { symbol: string; price: unknown }) => [price.symbol.toUpperCase(), Number(price.price)] as [string, number]));
 
-        for (const account of accounts) {
-            if (
+        // H8: units come from ledger legs via the shared helper, subtypes canonicalised.
+        const investmentAccounts = accounts.filter(
+            (account: { type: string; subType: string | null; symbol: string | null; units: number | null }) =>
                 account.type === 'ASSET' &&
-                INVESTMENT_SUBTYPES.includes(account.subType || '') &&
-                account.units
-            ) {
-                const symbol = account.symbol?.toUpperCase();
-                const price = symbol ? priceMap.get(symbol) : undefined;
-                if (price !== undefined) {
-                    balances.set(account.id, price * account.units * 100);
-                } else if (account.lastMarketPrice) {
-                    balances.set(account.id, Number(account.lastMarketPrice) * account.units * 100);
-                }
+                (INVESTMENT_SUBTYPES.includes(canonicalSubType('ASSET', account.subType) ?? '') || account.symbol || account.units != null),
+        );
+        const unitLegs = investmentAccounts.length
+            ? await prisma.transactionSplit.findMany({
+                  where: { accountId: { in: investmentAccounts.map((a: { id: number }) => a.id) }, transaction: { status: 'COMPLETED', deletedAt: null } },
+                  select: { accountId: true, units: true, transaction: { select: { description: true } } },
+                  orderBy: [{ transaction: { date: 'asc' } }, { id: 'asc' }],
+              })
+            : [];
+        const legsByAccount = new Map<number, { units: unknown; description: string }[]>();
+        for (const leg of unitLegs) {
+            const bucket = legsByAccount.get(leg.accountId) ?? [];
+            bucket.push({ units: leg.units, description: leg.transaction.description });
+            legsByAccount.set(leg.accountId, bucket);
+        }
+
+        for (const account of investmentAccounts) {
+            const units = unitsFromLegs(legsByAccount.get(account.id) ?? [], account.units);
+            if (!units) continue;
+            const symbol = account.symbol?.toUpperCase();
+            const price = symbol ? priceMap.get(symbol) : undefined;
+            if (price !== undefined) {
+                balances.set(account.id, price * units * 100);
+            } else if (account.lastMarketPrice) {
+                balances.set(account.id, Number(account.lastMarketPrice) * units * 100);
             }
         }
     }
@@ -284,7 +302,9 @@ export async function computeNetWorthTimeline(userId: string, months: number): P
     }
 
     const liveValuation = accounts.some(
-        (account) => account.type === 'ASSET' && INVESTMENT_SUBTYPES.includes(account.subType || '') && Boolean(account.units)
+        (account) =>
+            account.type === 'ASSET' &&
+            (INVESTMENT_SUBTYPES.includes(canonicalSubType('ASSET', account.subType) ?? '') || account.symbol || account.units != null)
     );
 
     return { points, liveValuation, firstMonth };

@@ -12,14 +12,17 @@ const isKnownType = (type: string) => CATEGORY_TYPES.includes(type);
 
 /** Seed the default categories once per user; later renames/deletes are respected. */
 async function seedDefaultsOnce(userId: string) {
-    const claimed = await prisma.user.updateMany({
-        where: { id: userId, categoriesSeeded: false },
-        data: { categoriesSeeded: true },
+    // Claim + insert in one transaction: a crash between them must not leave
+    // the user marked seeded with no categories.
+    await prisma.$transaction(async (tx) => {
+        const claimed = await tx.user.updateMany({
+            where: { id: userId, categoriesSeeded: false },
+            data: { categoriesSeeded: true },
+        });
+        if (claimed.count === 0) return;
+        const rows = defaultCategoryRows().map((row) => ({ ...row, userId }));
+        await tx.category.createMany({ data: rows, skipDuplicates: true });
     });
-    if (claimed.count === 0) return;
-
-    const rows = defaultCategoryRows().map((row) => ({ ...row, userId }));
-    await prisma.category.createMany({ data: rows, skipDuplicates: true });
 }
 
 const locked = (type: string, key: string) => isSystemCategory(type, key);
@@ -109,6 +112,22 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
             const retyping = nextType !== existing.type;
             if (renaming || retyping) {
                 return res.status(409).json({ error: lockMessage(existing.type, existing.key), code: 'CATEGORY_LOCKED' });
+            }
+        }
+
+        // Retyping a category that accounts already use changes how those
+        // accounts classify (feature mapping, reports); require explicit
+        // confirmation naming the impact.
+        if (nextType !== existing.type && req.body?.confirmTypeChange !== true) {
+            const accountCount = await prisma.account.count({
+                where: { userId, type: existing.type, subType: existing.key, deletedAt: null },
+            });
+            if (accountCount > 0) {
+                return res.status(409).json({
+                    error: `${accountCount} account(s) use this category. Changing its type reclassifies them; re-send with confirmTypeChange true to proceed.`,
+                    code: 'CATEGORY_TYPE_CHANGE_CONFIRMATION_REQUIRED',
+                    details: { accountCount, confirmField: 'confirmTypeChange' },
+                });
             }
         }
 

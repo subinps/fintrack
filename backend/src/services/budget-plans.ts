@@ -51,7 +51,8 @@ export function planWindow(
         }
         case 'CUSTOM': {
             const start = plan?.customStart ? utcDayStart(plan.customStart) : new Date(Date.UTC(year, month - 1, day));
-            const end = plan?.customEnd ? utcDayStart(plan.customEnd) : new Date(start.getTime() + 30 * 86_400_000);
+            // M22: customEnd is inclusive; windows are [start, end).
+            const end = plan?.customEnd ? new Date(utcDayStart(plan.customEnd).getTime() + 86_400_000) : new Date(start.getTime() + 30 * 86_400_000);
             return { start, end: end.getTime() > start.getTime() ? end : new Date(start.getTime() + 86_400_000) };
         }
         case 'MONTHLY':
@@ -360,14 +361,15 @@ export async function computePlanStatus(
         for (const line of rolloverLines) {
             let carry = 0n;
             const ids = line.accountIds ?? [];
-            for (let wi = 0; wi < priorWindows.length; wi += 1) {
-                const base = baseTarget(line, mode, income);
+            const base = baseTarget(line, mode, income);
+            // M21: oldest month first; each month's limit includes carry-in.
+            for (let wi = priorWindows.length - 1; wi >= 0; wi -= 1) {
                 const winMap = priorMaps[wi];
                 const spent = ids.reduce((sum, accountId) => sum + (winMap.get(accountId) ?? 0n), 0n);
-                const remaining = base - spent;
-                carry = carry + remaining < 0n ? 0n : carry + remaining;
-                if (line.rolloverCapPaise != null && carry > line.rolloverCapPaise) carry = line.rolloverCapPaise;
+                const remaining = base + carry - spent;
+                carry = remaining > 0n ? remaining : 0n;
             }
+            if (line.rolloverCapPaise != null && carry > line.rolloverCapPaise) carry = line.rolloverCapPaise;
             carryByLine.set(line.id, carry);
         }
     }
@@ -420,7 +422,8 @@ export async function computePlanStatus(
         line.spentPaise = own + childSpend;
         line.effectiveTargetPaise = effectiveTargetOf(line);
         line.remainingPaise = line.effectiveTargetPaise + line.rolloverCarryPaise - line.spentPaise;
-        line.percentUsed = line.effectiveTargetPaise > 0n ? Number((line.spentPaise * 10_000n) / line.effectiveTargetPaise) / 100 : line.spentPaise > 0n ? HARD_THRESHOLD : 0;
+        const limitWithCarry = line.effectiveTargetPaise + line.rolloverCarryPaise;
+        line.percentUsed = limitWithCarry > 0n ? Number((line.spentPaise * 10_000n) / limitWithCarry) / 100 : line.spentPaise > 0n ? HARD_THRESHOLD : 0;
         line.percentOfIncome = percentOfIncome(line.effectiveTargetPaise, income);
         line.pace = paceFor(line.percentUsed, elapsedShare);
         line.warningLevel = warningLevelFor(line.percentUsed);
@@ -509,20 +512,33 @@ export async function evaluatePlanWarnings(userId: string, now: Date = new Date(
     let notified = 0;
     for (const plan of plans) {
         const status = await computePlanStatus(userId, plan, now);
-        for (const line of flattenLines(status.lines)) {
-            if (line.effectiveTargetPaise <= 0n) continue;
-            const level = line.warningLevel;
-            if (level === 'NONE') continue;
-            const existing = plan.warnings.find(
-                (warning) => warning.lineId === line.id && warning.monthKey === status.monthKey && warning.level === level
-            );
-            if (existing) continue;
-            await prisma.budgetWarning.create({
-                data: { planId: plan.id, lineId: line.id, monthKey: status.monthKey, level },
-            });
-            created += 1;
-            notified += 1;
-        }
+        const candidates: { planId: string; lineId: string; monthKey: string; level: string }[] = [];
+        const warnedParents = new Map<string, string>();
+        const walk = (lines: LineStatus[], parentLevel: string | null) => {
+            for (const line of lines) {
+                const level = line.warningLevel;
+                if (line.effectiveTargetPaise > 0n && level !== 'NONE' && level !== parentLevel) {
+                    const existing = plan.warnings.find(
+                        (warning) => warning.lineId === line.id && warning.monthKey === status.monthKey && warning.level === level
+                    );
+                    if (!existing) candidates.push({ planId: plan.id, lineId: line.id, monthKey: status.monthKey, level });
+                }
+                walk(line.children, level !== 'NONE' ? level : parentLevel);
+            }
+        };
+        walk(status.lines, null);
+        if (candidates.length === 0) continue;
+        const before = await prisma.budgetWarning.findMany({
+            where: { planId: plan.id, monthKey: status.monthKey },
+            select: { lineId: true, level: true },
+        });
+        const beforeSet = new Set(before.map((w: { lineId: string; level: string }) => `${w.lineId}:${w.level}`));
+        const result = await prisma.budgetWarning.createMany({ data: candidates, skipDuplicates: true });
+        created += result.count;
+        // Notify only rows this run actually inserted (M24).
+        notified += candidates.filter((c) => !beforeSet.has(`${c.lineId}:${c.level}`)).length > result.count
+            ? result.count
+            : candidates.filter((c) => !beforeSet.has(`${c.lineId}:${c.level}`)).length;
     }
     return { created, notified };
 }
@@ -697,9 +713,11 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
         throw new LedgerError(400, 'VALIDATION_ERROR', 'Percentages add up to more than 100%');
     }
 
+    const existingIds = new Set(plan.lines.map((line) => line.id));
     const idMap = new Map<string, string>();
     const prepared = nodes.map((node) => {
-        const id = crypto.randomUUID();
+        // M24: preserve ids of surviving lines so warnings/acknowledgements survive edits.
+        const id = node.id && existingIds.has(node.id) ? node.id : crypto.randomUUID();
         if (node.id) idMap.set(node.id, id);
         return { id, node };
     });
@@ -726,14 +744,23 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
         if (bumped.count !== 1) {
             throw new LedgerError(409, 'VERSION_CONFLICT', 'This plan changed elsewhere. Reload and try again.');
         }
-        await tx.budgetLine.deleteMany({ where: { planId: plan.id } });
-        while (insertedIds.size < pending.length) {
-            const batch = pending.filter(
-                (row) => !insertedIds.has(row.id) && (row.parentId === null || insertedIds.has(row.parentId)),
-            );
-            if (batch.length === 0) break;
-            await tx.budgetLine.createMany({ data: batch });
-            for (const row of batch) insertedIds.add(row.id);
+        const keepIds = new Set(pending.map((row) => row.id));
+        await tx.budgetLine.deleteMany({ where: { planId: plan.id, id: { notIn: [...keepIds] } } });
+        // Upsert parents before children so preserved ids keep their warnings.
+        let remaining = [...pending];
+        while (remaining.length > 0) {
+            const batch = remaining.filter((row) => row.parentId === null || keepIds.has(row.parentId) && insertedIds.has(row.parentId) || row.parentId === row.id);
+            const ready = batch.length > 0 ? batch : remaining.slice(0, 1);
+            for (const row of ready) {
+                await tx.budgetLine.upsert({
+                    where: { id: row.id },
+                    create: row,
+                    update: { parentId: row.parentId, accountIds: row.accountIds, label: row.label, percent: row.percent, targetPaise: row.targetPaise, rollover: row.rollover, rolloverCapPaise: row.rolloverCapPaise, order: row.order, notes: row.notes },
+                });
+                insertedIds.add(row.id);
+            }
+            remaining = remaining.filter((row) => !insertedIds.has(row.id));
+            if (ready.length === 0) break;
         }
     });
     emitLedgerEvent({ type: 'budget.changed', userId, budgetId: plan.id });

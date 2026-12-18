@@ -180,11 +180,7 @@ export async function getLiabilityCycles(userId: string, now = new Date()): Prom
         `,
     ]);
 
-    // Signed: an overpaid liability has nothing outstanding.
-    const balanceMap = new Map(balances.map((b) => {
-        const value = Number(b._sum.amount ?? 0n);
-        return [b.accountId, value < 0 ? -value : 0] as const;
-    }));
+    const balanceMap = new Map(balances.map((b: { accountId: number; _sum: { amount: bigint | null } }) => [b.accountId, Math.max(0, -Number(b._sum.amount ?? 0n))]));
     const paymentsByAccount = new Map<number, { time: number; amount: number }[]>();
     for (const row of payRows) {
         const list = paymentsByAccount.get(row.accountId) ?? [];
@@ -309,14 +305,14 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
     const zone = await getUserZone(userId);
     const buckets = buildMonthBuckets(months, zone);
     const first = buckets[0];
-    const cutoffStart = zonedMidnight(first.year, first.month, 1, zone);
+    const cutoffStart = new Date(Date.UTC(first.year, first.month - 1, 1)); // M28: stored-date cutoff, not a real instant
     const currentKey = buckets[buckets.length - 1].key;
     const prevKey = buckets[buckets.length - 2].key;
     const recurringCutoff = new Date(Date.now() - 210 * 86_400_000);
 
     const [monthlyRows, categoryRows, recentExpenseSplits, recentTx, liabilityCycles] = await Promise.all([
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -330,7 +326,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
             GROUP BY "monthKey", a."type"
         `,
         prisma.$queryRaw<{ monthKey: string; accountName: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."name" AS "accountName",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
@@ -340,7 +336,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
             WHERE t."userId" = ${userId}
               AND t."status" = 'COMPLETED'
               AND t."deletedAt" IS NULL
-              AND to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') IN (${prevKey}, ${currentKey})
+              AND to_char(t."date", 'YYYY-MM') IN (${prevKey}, ${currentKey})
               AND a."type" IN ('INCOME', 'EXPENSE')
             GROUP BY "monthKey", a."id", a."name", a."type"
         `,
@@ -485,14 +481,14 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     const currentKey = windowBuckets[windowBuckets.length - 1].key;
     const prevKey = windowBuckets.length >= 2 ? windowBuckets[windowBuckets.length - 2].key : buildMonthBuckets(2, zone)[0].key;
     const windowCutoff =
-        months > 0 ? zonedMidnight(windowBuckets[0].year, windowBuckets[0].month, 1, zone) : new Date(0);
-    const chartCutoff = zonedMidnight(windowBuckets[0].year, windowBuckets[0].month, 1, zone);
+        months > 0 ? new Date(Date.UTC(windowBuckets[0].year, windowBuckets[0].month - 1, 1)) : new Date(0);
+    const chartCutoff = new Date(Date.UTC(windowBuckets[0].year, windowBuckets[0].month - 1, 1));
     const twoMonthBuckets = buildMonthBuckets(2, zone);
-    const momCutoff = zonedMidnight(twoMonthBuckets[0].year, twoMonthBuckets[0].month, 1, zone);
+    const momCutoff = new Date(Date.UTC(twoMonthBuckets[0].year, twoMonthBuckets[0].month - 1, 1));
 
     const [monthlyRows, categoryAggRows, momRows, largestIncome, largestExpense, moverRows] = await Promise.all([
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -529,7 +525,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
                    )::bigint AS "posCount",
                    COUNT(*)::bigint AS "totalCount",
                    MAX(t."date") AS "lastDate",
-                   COUNT(DISTINCT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM')) FILTER (
+                   COUNT(DISTINCT to_char(t."date", 'YYYY-MM')) FILTER (
                        WHERE (a."type" = 'INCOME' AND s."amount" < 0) OR (a."type" = 'EXPENSE' AND s."amount" > 0)
                    )::bigint AS "monthsCount"
             FROM "TransactionSplit" s
@@ -543,7 +539,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             GROUP BY a."id", a."name", a."type"
         `,
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -597,7 +593,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             },
         }),
         prisma.$queryRaw<{ monthKey: string; accountName: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."name" AS "accountName",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -606,7 +602,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             WHERE t."userId" = ${userId}
               AND t."status" = 'COMPLETED'
               AND t."deletedAt" IS NULL
-              AND to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') IN (${twoMonthBuckets[0].key}, ${twoMonthBuckets[1].key})
+              AND to_char(t."date", 'YYYY-MM') IN (${twoMonthBuckets[0].key}, ${twoMonthBuckets[1].key})
               AND a."type" = 'EXPENSE'
             GROUP BY "monthKey", a."id", a."name"
         `,
@@ -744,7 +740,7 @@ export async function getBankCashflow(userId: string, monthsInput = 6) {
     const months = Math.min(Math.max(Math.trunc(monthsInput) || 6, 1), 36);
     const zone = await getUserZone(userId);
     const buckets = buildMonthBuckets(months, zone);
-    const cutoffStart = zonedMidnight(buckets[0].year, buckets[0].month, 1, zone);
+    const cutoffStart = new Date(Date.UTC(buckets[0].year, buckets[0].month - 1, 1));
 
     // Liquid accounts only (savings/current/wallet/cash, no unit-tracked
     // holdings), and each transaction contributes its net liquid movement, so
@@ -754,7 +750,7 @@ export async function getBankCashflow(userId: string, monthsInput = 6) {
         return buckets.map((b) => ({ key: b.key, label: SHORT_MONTHS[b.month - 1], inflow: 0, outflow: 0 }));
     }
     const rows = await prisma.$queryRaw<{ monthKey: string; netPaise: bigint }[]>`
-        SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+        SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                COALESCE(SUM(s."amount"), 0)::bigint AS "netPaise"
         FROM "TransactionSplit" s
         JOIN "Transaction" t ON t."id" = s."transactionId"

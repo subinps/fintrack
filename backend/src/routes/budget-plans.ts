@@ -178,6 +178,140 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
     });
 });
 
+// --- Webhooks ---
+
+function isDisallowedWebhookUrl(url: string): boolean {
+    try {
+        validateSafeExternalUrl(url, { allowLoopback: false, allowHttp: false });
+        return false;
+    } catch {
+        return true;
+    }
+}
+
+function sign(secret: string, timestamp: string, body: string): string {
+    return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+}
+
+async function deliverWebhook(endpoint: { id: string; url: string; secretEncrypted: string; secretIv?: string | null }, event: string, payload: unknown): Promise<number> {
+    // The signing secret is stored AES-256-GCM encrypted (M8); legacy rows
+    // with no iv hold plaintext and are re-encrypted on first delivery.
+    let secret: string;
+    try {
+        secret = decryptSecretValue(endpoint.secretEncrypted, endpoint.secretIv ?? null, `webhook:${endpoint.id}`);
+    } catch {
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { lastStatus: 0, lastErrorAt: new Date() },
+        }).catch(() => undefined);
+        return 0;
+    }
+    if (!endpoint.secretIv) {
+        const upgraded = encryptSecretValue(secret, `webhook:${endpoint.id}`);
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { secretEncrypted: upgraded.encrypted, secretIv: upgraded.iv } as never,
+        }).catch(() => undefined);
+    }
+    const body = JSON.stringify({ event, payload });
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    try {
+        const response = await safeExternalFetch(endpoint.url, {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                'x-fynd-event': event,
+                'x-fynd-event-id': `${endpoint.id}:${timestamp}`,
+                'x-fynd-timestamp': timestamp,
+                'x-fynd-signature': sign(secret, timestamp, body),
+            },
+            body,
+            timeoutMs: 5000,
+            allowLoopback: false,
+            allowHttp: false,
+        });
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { lastStatus: response.status, lastErrorAt: response.ok ? null : new Date() },
+        });
+        return response.status;
+    } catch (error) {
+        await prisma.webhookEndpoint.update({
+            where: { id: endpoint.id },
+            data: { lastStatus: 0, lastErrorAt: new Date() },
+        });
+        console.error('Webhook delivery failed', error instanceof Error ? error.message : error);
+        return 0;
+    }
+}
+
+router.get('/webhooks', readLimiter, async (req: AuthRequest, res) => {
+    const endpoints = await prisma.webhookEndpoint.findMany({
+        where: { userId: req.user!.id },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, url: true, events: true, enabled: true, lastStatus: true, lastErrorAt: true, createdAt: true },
+    });
+    res.json({ webhooks: endpoints });
+});
+
+router.post('/webhooks', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(webhookCreateSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    if (isDisallowedWebhookUrl(parsed.data.url)) return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
+    const secret = randomBytes(24).toString('hex');
+    const existing = await prisma.webhookEndpoint.findUnique({
+        where: { userId_url: { userId: req.user!.id, url: parsed.data.url } },
+    });
+    if (existing) return badRequest(res, 'This URL is already registered', 'VALIDATION_ERROR');
+    const endpoint = await prisma.webhookEndpoint.create({
+        data: {
+            userId: req.user!.id,
+            url: parsed.data.url,
+            // Encrypted at rest (M8); the raw secret is returned once below.
+            secretEncrypted: '',
+            secretIv: null,
+            events: parsed.data.events,
+        } as never,
+    });
+    const encryptedSecret = encryptSecretValue(secret, `webhook:${endpoint.id}`);
+    await prisma.webhookEndpoint.update({
+        where: { id: endpoint.id },
+        data: { secretEncrypted: encryptedSecret.encrypted, secretIv: encryptedSecret.iv } as never,
+    });
+    // The secret is returned once; only its HMAC use lives on the server.
+    res.status(201).json({ webhook: { id: endpoint.id, url: endpoint.url, events: endpoint.events, secret } });
+});
+
+router.patch('/webhooks/:id', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(webhookUpdateSchema, req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
+    if (parsed.data.url && isDisallowedWebhookUrl(parsed.data.url)) {
+        return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
+    }
+    const updated = await prisma.webhookEndpoint.update({
+        where: { id: endpoint.id },
+        data: { url: parsed.data.url, events: parsed.data.events, enabled: parsed.data.enabled },
+        select: { id: true, url: true, events: true, enabled: true, lastStatus: true, lastErrorAt: true },
+    });
+    res.json({ webhook: updated });
+});
+
+router.delete('/webhooks/:id', writeLimiter, async (req: AuthRequest, res) => {
+    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
+    await prisma.webhookEndpoint.delete({ where: { id: endpoint.id } });
+    res.json({ ok: true });
+});
+
+router.post('/webhooks/:id/test', writeLimiter, async (req: AuthRequest, res) => {
+    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
+    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
+    const status = await deliverWebhook(endpoint, 'budget.threshold', { test: true });
+    res.json({ status });
+});
+
 router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
     const plan = await findPlan(req.user!.id, req.params.id);
     if (!plan) return res.status(404).json({ error: 'Plan not found', code: 'PLAN_NOT_FOUND' });
@@ -348,140 +482,6 @@ router.post('/:id/check-warnings', writeLimiter, async (req: AuthRequest, res) =
     if (!plan) return res.status(404).json({ error: 'Plan not found', code: 'PLAN_NOT_FOUND' });
     const result = await evaluatePlanWarnings(req.user!.id);
     res.json(result);
-});
-
-// --- Webhooks ---
-
-function isDisallowedWebhookUrl(url: string): boolean {
-    try {
-        validateSafeExternalUrl(url, { allowLoopback: false, allowHttp: false });
-        return false;
-    } catch {
-        return true;
-    }
-}
-
-function sign(secret: string, timestamp: string, body: string): string {
-    return createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
-}
-
-async function deliverWebhook(endpoint: { id: string; url: string; secretEncrypted: string; secretIv?: string | null }, event: string, payload: unknown): Promise<number> {
-    // The signing secret is stored AES-256-GCM encrypted (M8); legacy rows
-    // with no iv hold plaintext and are re-encrypted on first delivery.
-    let secret: string;
-    try {
-        secret = decryptSecretValue(endpoint.secretEncrypted, endpoint.secretIv ?? null, `webhook:${endpoint.id}`);
-    } catch {
-        await prisma.webhookEndpoint.update({
-            where: { id: endpoint.id },
-            data: { lastStatus: 0, lastErrorAt: new Date() },
-        }).catch(() => undefined);
-        return 0;
-    }
-    if (!endpoint.secretIv) {
-        const upgraded = encryptSecretValue(secret, `webhook:${endpoint.id}`);
-        await prisma.webhookEndpoint.update({
-            where: { id: endpoint.id },
-            data: { secretEncrypted: upgraded.encrypted, secretIv: upgraded.iv } as never,
-        }).catch(() => undefined);
-    }
-    const body = JSON.stringify({ event, payload });
-    const timestamp = Math.floor(Date.now() / 1000).toString();
-    try {
-        const response = await safeExternalFetch(endpoint.url, {
-            method: 'POST',
-            headers: {
-                'content-type': 'application/json',
-                'x-fynd-event': event,
-                'x-fynd-event-id': `${endpoint.id}:${timestamp}`,
-                'x-fynd-timestamp': timestamp,
-                'x-fynd-signature': sign(secret, timestamp, body),
-            },
-            body,
-            timeoutMs: 5000,
-            allowLoopback: false,
-            allowHttp: false,
-        });
-        await prisma.webhookEndpoint.update({
-            where: { id: endpoint.id },
-            data: { lastStatus: response.status, lastErrorAt: response.ok ? null : new Date() },
-        });
-        return response.status;
-    } catch (error) {
-        await prisma.webhookEndpoint.update({
-            where: { id: endpoint.id },
-            data: { lastStatus: 0, lastErrorAt: new Date() },
-        });
-        console.error('Webhook delivery failed', error instanceof Error ? error.message : error);
-        return 0;
-    }
-}
-
-router.get('/webhooks', readLimiter, async (req: AuthRequest, res) => {
-    const endpoints = await prisma.webhookEndpoint.findMany({
-        where: { userId: req.user!.id },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, url: true, events: true, enabled: true, lastStatus: true, lastErrorAt: true, createdAt: true },
-    });
-    res.json({ webhooks: endpoints });
-});
-
-router.post('/webhooks', writeLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(webhookCreateSchema, req.body);
-    if (!parsed.ok) return res.status(400).json(parsed.error);
-    if (isDisallowedWebhookUrl(parsed.data.url)) return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
-    const secret = randomBytes(24).toString('hex');
-    const existing = await prisma.webhookEndpoint.findUnique({
-        where: { userId_url: { userId: req.user!.id, url: parsed.data.url } },
-    });
-    if (existing) return badRequest(res, 'This URL is already registered', 'VALIDATION_ERROR');
-    const endpoint = await prisma.webhookEndpoint.create({
-        data: {
-            userId: req.user!.id,
-            url: parsed.data.url,
-            // Encrypted at rest (M8); the raw secret is returned once below.
-            secretEncrypted: '',
-            secretIv: null,
-            events: parsed.data.events,
-        } as never,
-    });
-    const encryptedSecret = encryptSecretValue(secret, `webhook:${endpoint.id}`);
-    await prisma.webhookEndpoint.update({
-        where: { id: endpoint.id },
-        data: { secretEncrypted: encryptedSecret.encrypted, secretIv: encryptedSecret.iv } as never,
-    });
-    // The secret is returned once; only its HMAC use lives on the server.
-    res.status(201).json({ webhook: { id: endpoint.id, url: endpoint.url, events: endpoint.events, secret } });
-});
-
-router.patch('/webhooks/:id', writeLimiter, async (req: AuthRequest, res) => {
-    const parsed = parseBody(webhookUpdateSchema, req.body);
-    if (!parsed.ok) return res.status(400).json(parsed.error);
-    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
-    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
-    if (parsed.data.url && isDisallowedWebhookUrl(parsed.data.url)) {
-        return badRequest(res, 'Webhook URLs must use https:// and cannot target private addresses', 'VALIDATION_ERROR');
-    }
-    const updated = await prisma.webhookEndpoint.update({
-        where: { id: endpoint.id },
-        data: { url: parsed.data.url, events: parsed.data.events, enabled: parsed.data.enabled },
-        select: { id: true, url: true, events: true, enabled: true, lastStatus: true, lastErrorAt: true },
-    });
-    res.json({ webhook: updated });
-});
-
-router.delete('/webhooks/:id', writeLimiter, async (req: AuthRequest, res) => {
-    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
-    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
-    await prisma.webhookEndpoint.delete({ where: { id: endpoint.id } });
-    res.json({ ok: true });
-});
-
-router.post('/webhooks/:id/test', writeLimiter, async (req: AuthRequest, res) => {
-    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id: req.params.id, userId: req.user!.id } });
-    if (!endpoint) return res.status(404).json({ error: 'Webhook not found', code: 'WEBHOOK_NOT_FOUND' });
-    const status = await deliverWebhook(endpoint, 'budget.threshold', { test: true });
-    res.json({ status });
 });
 
 // --- Billing overview (shared by Overview block and Budgets page) ---
