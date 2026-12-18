@@ -5,7 +5,8 @@ import { logger } from '../lib/logger';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { createNotification } from './notifications';
 import { emitLedgerEvent } from '../lib/events';
-import { postTransaction, updateTransaction, LedgerError, type LedgerLine } from './ledger';
+import { postTransaction, updateTransaction, voidTransaction, LedgerError, LARGE_AMOUNT_THRESHOLD_PAISE, type LedgerLine } from './ledger';
+import { liquidSubTypes, matchesAnyKey } from '../lib/categories';
 import { compileFormula } from './formula';
 
 /**
@@ -278,8 +279,52 @@ export function interestPaise(balancePaise: bigint, annualRatePercent: number, d
     return balancePaise < 0n ? -rounded : rounded;
 }
 
+/** True when the rule is a monthly anchor on day 29-31 that needs month-end clamping (M47). */
+export function monthEndClampDay(rruleText: string): number | null {
+    try {
+        const options = RRule.parseString(rruleText.trim().replace(/^RRULE:/i, ''));
+        if (options.freq !== RRule.MONTHLY) return null;
+        const days = (options.bymonthday ?? []).filter((d): d is number => typeof d === 'number');
+        if (days.length === 1 && days[0] >= 29 && days[0] <= 31) return days[0];
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function clampedMonthlyDates(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, anchorDay: number, from: Date, until: Date, limit: number): Date[] {
+    let options: Partial<import('rrule').Options>;
+    try { options = RRule.parseString(rule.rrule.trim().replace(/^RRULE:/i, '')); } catch { return []; }
+    const interval = Math.max(1, Number(options.interval ?? 1) || 1);
+    const count = typeof options.count === 'number' ? options.count : null;
+    const start = startOfUtcDay(rule.startDate);
+    const dates: Date[] = [];
+    let year = start.getUTCFullYear();
+    let month = start.getUTCMonth();
+    let produced = 0;
+    for (let guard = 0; guard < 1200; guard += 1) {
+        const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        const date = new Date(Date.UTC(year, month, Math.min(anchorDay, lastDay)));
+        if (date.getTime() > until.getTime()) break;
+        if (date.getTime() >= start.getTime()) {
+            produced += 1;
+            if (count !== null && produced > count) break;
+            if (date.getTime() >= from.getTime() && (!rule.endDate || date.getTime() <= startOfUtcDay(rule.endDate).getTime())) {
+                dates.push(date);
+                if (dates.length >= limit) break;
+            }
+        }
+        month += interval;
+        year += Math.floor(month / 12);
+        month = month % 12;
+    }
+    return dates;
+}
+
 /** rrule instances are built from the stored rule string anchored at startDate (floating UTC days). */
 export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, from: Date, until: Date, limit = 400): Date[] {
+    const clampDay = monthEndClampDay(rule.rrule);
+    if (clampDay !== null) return clampedMonthlyDates(rule, clampDay, startOfUtcDay(from), until, limit);
     const stored = rule.rrule.trim().replace(/^RRULE:/i, '');
     let options: Partial<import('rrule').Options>;
     try {
@@ -289,12 +334,18 @@ export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' 
     }
     options.dtstart = startOfUtcDay(rule.startDate);
     const rrule = new RRule(options);
-    const dates = rrule.between(addDays(from, 0), until, true).map(startOfUtcDay);
-    const lowerBound = from.getTime();
+    const dates = rrule.between(startOfUtcDay(from), until, true).map(startOfUtcDay);
+    const lowerBound = startOfUtcDay(from).getTime();
     return dates
         .filter((date) => date.getTime() >= lowerBound)
         .filter((date) => !rule.endDate || date.getTime() <= startOfUtcDay(rule.endDate).getTime())
         .slice(0, limit);
+}
+
+/** First occurrence on/after `date` (inclusive — a rule starting today runs today, P2-12). */
+export function firstDueOnOrAfter(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, date: Date): Date | null {
+    const from = startOfUtcDay(date);
+    return dueDatesForRule(rule, from, addDays(from, 366 * 4), 1)[0] ?? null;
 }
 
 export function nextDueAfter(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, after: Date): Date | null {
@@ -338,22 +389,9 @@ export function scaleLinesToTotal(lines: LedgerLine[], targetPaise: bigint): Led
     if (debits.length === 0 || credits.length === 0) return lines;
 
     const allocate = (group: LedgerLine[], total: bigint, sign: 1n | -1n) => {
-        const weights = group.map((line) => Number(line.amount < 0n ? -line.amount : line.amount));
-        const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
-        const raw = weights.map((weight) => (Number(total) * weight) / weightSum);
-        const floored = raw.map((value) => BigInt(Math.trunc(value)));
-        let remainder = total - floored.reduce((sum, value) => sum + value, 0n);
-        const order = raw
-            .map((value, index) => ({ index, fraction: value - Math.trunc(value) }))
-            .sort((a, b) => b.fraction - a.fraction);
-        const result = [...floored];
-        let cursor = 0;
-        while (remainder > 0n && order.length > 0) {
-            result[order[cursor % order.length].index] += 1n;
-            remainder -= 1n;
-            cursor += 1;
-        }
-        return group.map((line, index) => ({ ...line, amount: result[index] * sign }));
+        const weights = group.map((line) => (line.amount < 0n ? -line.amount : line.amount));
+        const shares = distribute(total, weights);
+        return group.map((line, index) => ({ ...line, amount: shares[index] * sign }));
     };
 
     return [...allocate(debits, targetPaise, 1n), ...allocate(credits, targetPaise, -1n)];
@@ -396,7 +434,7 @@ export async function resolveTemplate(
             const days = options.days ?? (options.dueDate ? accrueDays(rule, options.dueDate) : 1);
             const balancePaise = formula.accountId ? await naturalBalancePaise(client, userId, formula.accountId, asOf) : 0n;
             const rupees = compileFormula(formula.expression).evaluate({ balance: Number(balancePaise) / 100, days });
-            const paise = BigInt(Math.round(rupees * 100));
+            const paise = rupeesToPaise(String(rupees));
             const magnitude = clampToBounds(paise < 0n ? -paise : paise, formula.minPaise, formula.maxPaise);
             signedTotal = paise < 0n ? -magnitude : magnitude;
             if (magnitude > 0n) {
@@ -405,7 +443,7 @@ export async function resolveTemplate(
                 lines = paise < 0n ? spread.map((line) => ({ ...line, amount: -line.amount })) : spread;
             }
         } else {
-            const balance = await naturalBalancePaise(client, userId, formula.accountId, today);
+            const balance = await naturalBalancePaise(client, userId, formula.accountId, options.dueDate ?? today);
             let target = (balance * BigInt(Math.round(formula.percent * 100))) / 10_000n;
             if (target < 0n) target = -target;
             target = clampToBounds(target, formula.minPaise, formula.maxPaise);
@@ -441,7 +479,12 @@ export type ProcessResult = {
     failed: number;
     nextRunAt: Date | null;
     locked?: boolean;
+    /** P2-12: distinct run outcome so callers never toast success on a no-op. */
+    status: 'processed' | 'no-occurrences-due' | 'inactive' | 'locked' | 'not-found';
+    message: string;
 };
+
+export const MAX_OCCURRENCE_RETRIES = 5;
 
 /**
  * Processes one rule inside its own transaction, holding a row lock so two workers (or a
@@ -453,8 +496,9 @@ export async function processRecurringRule(
     options: { now?: Date } = {}
 ): Promise<ProcessResult> {
     const now = options.now ?? new Date();
-    const outcome: ProcessResult = { ruleId, posted: 0, pending: 0, skipped: 0, failed: 0, nextRunAt: null };
+    const outcome: ProcessResult = { ruleId, posted: 0, pending: 0, skipped: 0, failed: 0, nextRunAt: null, status: 'processed', message: 'Rule processed' };
     const notifications: { userId: string; ruleName: string; date: Date; transactionId: number; draft: boolean }[] = [];
+    const failureNotifications: { userId: string; ruleName: string; date: Date; occurrenceId: string; error: string; exhausted: boolean }[] = [];
     const postedTransactions: { userId: string; transactionId: number; status: string }[] = [];
 
     await prisma.$transaction(async (client) => {
@@ -463,15 +507,20 @@ export async function processRecurringRule(
         `;
         if (locked.length === 0) {
             outcome.locked = true;
+            outcome.status = 'locked';
+            outcome.message = 'Rule is already being processed';
             return;
         }
 
         const rule = await client.recurringRule.findUnique({ where: { id: ruleId } });
-        if (!rule || rule.deletedAt || !rule.isActive) return;
+        if (!rule || rule.deletedAt) { outcome.status = 'not-found'; outcome.message = 'Rule not found'; return; }
+        if (!rule.isActive) { outcome.status = 'inactive'; outcome.message = 'Rule is paused; nothing was posted'; outcome.nextRunAt = rule.nextRunAt; return; }
 
         const today = todayInZone(rule.timezone, now);
         const dueDates = dueDatesForRule(rule, rule.nextRunAt, today);
         if (dueDates.length === 0) {
+            outcome.status = 'no-occurrences-due';
+            outcome.message = 'No occurrences are due yet';
             const next = nextDueAfter(rule, today);
             outcome.nextRunAt = next;
             await client.recurringRule.update({
@@ -486,13 +535,16 @@ export async function processRecurringRule(
 
         const existingOccurrences = await client.recurringOccurrence.findMany({
             where: { ruleId: rule.id, dueDate: { in: work.map((d) => applyWeekendPolicy(d, rule.weekendPolicy as WeekendPolicy)) } },
-            select: { dueDate: true },
+            select: { id: true, dueDate: true, status: true, retryCount: true, lines: true },
         });
-        const seenDates = new Set(existingOccurrences.map((o) => o.dueDate.getTime()));
+        // Terminal occurrences block reposting; FAILED ones are retried (M27).
+        const seenDates = new Set(existingOccurrences.filter((o) => o.status !== 'FAILED').map((o) => o.dueDate.getTime()));
+        const failedByDate = new Map(existingOccurrences.filter((o) => o.status === 'FAILED').map((o) => [o.dueDate.getTime(), o]));
 
         const skip: Date[] = [];
         if (rule.catchUp === 'SKIP') {
-            skip.push(...work);
+            // H5: SKIP skips missed (past) occurrences only — today's still posts.
+            skip.push(...work.filter((d) => startOfUtcDay(d).getTime() < today.getTime()));
         } else if (rule.catchUp === 'LATEST' && work.length > 1) {
             skip.push(...work.slice(0, -1));
         }
@@ -526,18 +578,43 @@ export async function processRecurringRule(
         const toPost = work.filter((date) => !skip.includes(date));
         const supportsSavepoints = typeof (client as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function';
         let triggeredCount = 0;
+        let deferredNext: Date | null = null;
+        const retryableFailures: Date[] = [];
         for (let occIdx = 0; occIdx < toPost.length; occIdx += 1) {
             const rawDate = toPost[occIdx];
             const adjusted = applyWeekendPolicy(rawDate, rule.weekendPolicy as WeekendPolicy);
-            const dueDate = adjusted.getTime() > today.getTime() ? today : adjusted;
-            if (seenDates.has(dueDate.getTime())) continue;
+            // M26: a future adjusted date defers the occurrence; never clamp it back to today.
+            if (adjusted.getTime() > today.getTime()) {
+                if (!deferredNext || adjusted.getTime() < deferredNext.getTime()) deferredNext = adjusted;
+                continue;
+            }
+            const dueDate = adjusted;
+            if (seenDates.has(dueDate.getTime())) {
+                // M26: two raw dates collapsed onto one adjusted date — the second
+                // is SKIPPED (recorded on its raw date), never FAILED.
+                if (rawDate.getTime() !== dueDate.getTime()) {
+                    await client.recurringOccurrence.upsert({
+                        where: { ruleId_dueDate: { ruleId: rule.id, dueDate: rawDate } },
+                        create: { ruleId: rule.id, dueDate: rawDate, status: 'SKIPPED', note: `Weekend policy moved this to ${dayKey(dueDate)}, which was already posted` },
+                        update: { status: 'SKIPPED', note: `Weekend policy moved this to ${dayKey(dueDate)}, which was already posted` },
+                    });
+                    outcome.skipped += 1;
+                }
+                continue;
+            }
+            const priorFailure = failedByDate.get(dueDate.getTime());
+            if (priorFailure && priorFailure.retryCount >= MAX_OCCURRENCE_RETRIES) continue;
 
             const savepoint = `recurring_occ_${occIdx}`;
             if (supportsSavepoints) await client.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
             try {
-                const { template, lines, requiresAmount, totalPaise } = await resolveTemplate(rule, rule.userId, client, today, {
-                    dueDate,
-                });
+                const resolved = await resolveTemplate(rule, rule.userId, client, today, { dueDate });
+                const { template, requiresAmount, totalPaise } = resolved;
+                // M27: edited lines stored on a FAILED occurrence win on retry.
+                const storedLines = priorFailure?.lines as TemplateLine[] | null | undefined;
+                const lines: LedgerLine[] = storedLines?.length
+                    ? storedLines.map((l) => ({ accountId: Number(l.accountId), amount: BigInt(l.amountPaise), units: l.units ?? undefined }))
+                    : resolved.lines;
                 if (rule.amountMode === 'FORMULA' && !requiresAmount && totalPaise === 0n) {
                     await client.recurringOccurrence.upsert({
                         where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
@@ -561,9 +638,14 @@ export async function processRecurringRule(
                     idempotencyKey: `rule:${rule.id}:${dayKey(dueDate)}`,
                     actor: 'RECURRING',
                     client,
+                    // H1: confirmation captured at template creation; scheduled
+                    // posters are not blocked by the interactive overdraft prompt.
+                    confirmLargeAmount: rule.confirmLargeAmount === true,
+                    confirmOverdraft: true,
                 });
-                await client.recurringOccurrence.create({
-                    data: {
+                await client.recurringOccurrence.upsert({
+                    where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
+                    create: {
                         ruleId: rule.id,
                         dueDate,
                         status: draft ? 'PENDING' : 'POSTED',
@@ -572,7 +654,16 @@ export async function processRecurringRule(
                         postedAt: new Date(),
                         note: requiresAmount ? 'Amount to be confirmed' : null,
                     },
+                    update: {
+                        status: draft ? 'PENDING' : 'POSTED',
+                        transactionId: transaction.id,
+                        amountPaise: totalPaise,
+                        postedAt: new Date(),
+                        error: null,
+                        note: requiresAmount ? 'Amount to be confirmed' : null,
+                    },
                 });
+                seenDates.add(dueDate.getTime());
                 if (supportsSavepoints) await client.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
                 postedTransactions.push({ userId: rule.userId, transactionId: transaction.id, status });
                 triggeredCount += 1;
@@ -587,16 +678,28 @@ export async function processRecurringRule(
                 if (supportsSavepoints) await client.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`);
                 outcome.failed += 1;
                 logger.error({ err: error, ruleId: rule.id, dueDate }, 'recurring occurrence failed');
-                await client.recurringOccurrence.upsert({
+                // M26/M27: never overwrite a POSTED row; count retries and notify.
+                const existing = await client.recurringOccurrence.findUnique({
                     where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
-                    create: { ruleId: rule.id, dueDate, status: 'FAILED', error: String((error as Error).message ?? error) },
-                    update: { status: 'FAILED', error: String((error as Error).message ?? error) },
+                    select: { id: true, status: true, retryCount: true },
                 });
+                if (existing?.status === 'POSTED' || existing?.status === 'PENDING') continue;
+                const retryCount = (existing?.retryCount ?? 0) + 1;
+                const failed = await client.recurringOccurrence.upsert({
+                    where: { ruleId_dueDate: { ruleId: rule.id, dueDate } },
+                    create: { ruleId: rule.id, dueDate, status: 'FAILED', error: String((error as Error).message ?? error), retryCount, lastAttemptAt: new Date() },
+                    update: { status: 'FAILED', error: String((error as Error).message ?? error), retryCount, lastAttemptAt: new Date() },
+                });
+                const exhausted = retryCount >= MAX_OCCURRENCE_RETRIES;
+                if (!exhausted) retryableFailures.push(rawDate);
+                failureNotifications.push({ userId: rule.userId, ruleName: rule.name, date: dueDate, occurrenceId: failed.id, error: String((error as Error).message ?? error), exhausted });
             }
         }
 
         const lastProcessed = work[work.length - 1];
-        const next = nextDueAfter(rule, lastProcessed);
+        // M27: keep retryable failures due so the next sweep retries them.
+        const earliestRetry = retryableFailures.length ? retryableFailures.reduce((a, b) => (a.getTime() < b.getTime() ? a : b)) : null;
+        const next = earliestRetry ?? deferredNext ?? nextDueAfter(rule, lastProcessed);
         const exhausted = rule.maxRuns !== null && rule.runCount + triggeredCount >= rule.maxRuns;
         const active = Boolean(next) && !exhausted && (!rule.endDate || next!.getTime() <= startOfUtcDay(rule.endDate).getTime());
         await client.recurringRule.update({
@@ -616,6 +719,18 @@ export async function processRecurringRule(
         if (posted.status === 'COMPLETED') {
             emitLedgerEvent({ type: 'transaction.completed', userId: posted.userId, transactionId: posted.transactionId });
         }
+    }
+
+    for (const failure of failureNotifications) {
+        await createNotification({
+            userId: failure.userId,
+            type: 'RECURRING_FAILED',
+            title: `${failure.ruleName} could not post`,
+            body: failure.exhausted
+                ? `The occurrence for ${dayKey(failure.date)} failed repeatedly (${failure.error}). Fix the rule, then retry it.`
+                : `The occurrence for ${dayKey(failure.date)} failed (${failure.error}). It will be retried automatically; you can also retry it now.`,
+            href: `/?tab=recurring&retry=${failure.occurrenceId}`,
+        }).catch((error) => logger.error({ err: error }, 'recurring failure notification failed'));
     }
 
     for (const notification of notifications) {
@@ -717,11 +832,12 @@ export async function cashFlowForecast(userId: string, days: number, now: Date =
     const timeZone = user?.timezone ?? 'Asia/Kolkata';
     const today = todayInZone(timeZone, now);
 
-    const liquidAccounts = await prisma.account.findMany({
-        where: { userId, type: 'ASSET', symbol: null },
-        select: { id: true },
+    const assetAccounts = await prisma.account.findMany({
+        where: { userId, type: 'ASSET', deletedAt: null },
+        select: { id: true, subType: true },
     });
-    const liquidIds = new Set(liquidAccounts.map((account) => account.id));
+    // M46: spendable cash is the liquid subtypes only — receivables/property are not cash.
+    const liquidIds = new Set(assetAccounts.filter((a) => matchesAnyKey('ASSET', a.subType, ['savings', 'current', 'wallet', 'cash'])).map((account) => account.id));
 
     const balance = liquidIds.size
         ? await prisma.transactionSplit.aggregate({
@@ -922,11 +1038,16 @@ export async function updateOccurrence(
     if (!occurrence) throw new LedgerError(404, 'OCCURRENCE_NOT_FOUND', 'Occurrence not found');
 
     if (input.skip && occurrence.status !== 'SKIPPED') {
+        // M27: skipping a POSTED occurrence voids its transaction; skipping a
+        // PENDING one voids its draft so it can no longer be approved.
+        if (occurrence.transactionId) {
+            await voidTransaction(occurrence.transactionId, userId, 'Recurring occurrence skipped', 'RECURRING');
+        }
         await prisma.recurringOccurrence.update({
             where: { id: occurrence.id },
-            data: { status: 'SKIPPED', note: 'Skipped by user' },
+            data: { status: 'SKIPPED', note: occurrence.transactionId ? 'Skipped by user; transaction voided' : 'Skipped by user', transactionId: null },
         });
-        return { occurrenceId: occurrence.id, transactionId: occurrence.transactionId };
+        return { occurrenceId: occurrence.id, transactionId: null };
     }
 
     if (occurrence.transactionId) {
@@ -936,9 +1057,17 @@ export async function updateOccurrence(
             lines: input.lines,
             date: input.date,
             actor: 'RECURRING',
+            confirmLargeAmount: occurrence.rule.confirmLargeAmount === true,
+            confirmOverdraft: true,
         });
         const total = updated.splits.filter((split) => split.amount > 0n).reduce((sum, split) => sum + split.amount, 0n);
-        await prisma.recurringOccurrence.update({ where: { id: occurrence.id }, data: { amountPaise: total } });
+        await prisma.recurringOccurrence.update({
+            where: { id: occurrence.id },
+            data: {
+                amountPaise: total,
+                ...(input.lines ? { lines: input.lines.map((l) => ({ accountId: l.accountId, amountPaise: l.amount.toString(), units: l.units == null ? null : String(l.units) })) } : {}),
+            },
+        });
         return { occurrenceId: occurrence.id, transactionId: updated.id };
     }
 
@@ -949,6 +1078,8 @@ export async function updateOccurrence(
             data: {
                 amountPaise: total,
                 dueDate: input.date ?? occurrence.dueDate,
+                // M27: persist edited lines so posting/retry uses them, not the template.
+                lines: input.lines.map((l) => ({ accountId: l.accountId, amountPaise: l.amount.toString(), units: l.units == null ? null : String(l.units) })),
             },
         });
     }
@@ -956,3 +1087,22 @@ export async function updateOccurrence(
 }
 
 export { rupeesToPaise, formatPaise };
+
+/** M27: manual retry of a FAILED occurrence — rewinds the rule clock and reprocesses. */
+export async function retryOccurrence(userId: string, occurrenceId: string): Promise<ProcessResult> {
+    const occurrence = await prisma.recurringOccurrence.findFirst({
+        where: { id: occurrenceId, rule: { userId } },
+        include: { rule: true },
+    });
+    if (!occurrence) throw new LedgerError(404, 'OCCURRENCE_NOT_FOUND', 'Occurrence not found');
+    if (occurrence.status !== 'FAILED') {
+        throw new LedgerError(409, 'OCCURRENCE_NOT_FAILED', 'Only failed occurrences can be retried');
+    }
+    await prisma.$transaction(async (tx) => {
+        await tx.recurringOccurrence.update({ where: { id: occurrence.id }, data: { retryCount: 0, error: null } });
+        if (occurrence.rule.nextRunAt.getTime() > occurrence.dueDate.getTime()) {
+            await tx.recurringRule.update({ where: { id: occurrence.ruleId }, data: { nextRunAt: occurrence.dueDate, isActive: true } });
+        }
+    });
+    return processRecurringRule(occurrence.ruleId, { now: new Date() });
+}
