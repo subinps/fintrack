@@ -38,6 +38,12 @@ export interface Holding {
     weightPercent: number;
     firstBuy: string | null;
     xirrPercent: number | null;
+    /** Fully sold/closed: kept in totals and XIRR, flagged so UIs can list it separately. */
+    closed: boolean;
+    /** Date the market price was last updated (ISO day), or null when unknown. */
+    priceAsOf: string | null;
+    /** True when the price is older than STALE_PRICE_DAYS. */
+    priceStale: boolean;
 }
 
 export interface AllocationSlice {
@@ -60,6 +66,8 @@ export interface Concentration {
 export interface InvestmentAnalytics {
     generatedAt: string;
     holdings: Holding[];
+    /** Fully-sold positions, also present in `holdings` with `closed: true` and counted in totals. */
+    closedHoldings: Holding[];
     totals: { invested: string; marketValue: string; unrealised: string; realised: string; xirrPercent: number | null; count: number };
     /** By holding, the shape the allocation donut has always used. */
     allocation: { name: string; value: string; weightPercent: number }[];
@@ -75,6 +83,14 @@ interface Flow {
     amount: number;
 }
 
+/** XIRR day-count: 365-day years, matching Excel's XIRR. */
+export const XIRR_YEAR_DAYS = 365;
+/** A market price older than this many days is flagged stale. */
+export const STALE_PRICE_DAYS = 7;
+
+export const isPriceStale = (priceAsOf: Date | null, asOf: Date): boolean =>
+    priceAsOf !== null && asOf.getTime() - priceAsOf.getTime() > STALE_PRICE_DAYS * 86_400_000;
+
 /** XIRR via bisection: robust, no derivative blow-ups on weird cash flow sets. */
 export function xirr(flows: Flow[]): number | null {
     if (flows.length < 2) return null;
@@ -85,7 +101,7 @@ export function xirr(flows: Flow[]): number | null {
     const npv = (rate: number): number => {
         let total = 0;
         for (const flow of flows) {
-            const years = (flow.date.getTime() - start.getTime()) / (365.25 * 24 * 3600 * 1000);
+            const years = (flow.date.getTime() - start.getTime()) / (XIRR_YEAR_DAYS * 24 * 3600 * 1000);
             total += flow.amount / Math.pow(1 + rate, years);
         }
         return total;
@@ -118,6 +134,103 @@ export function xirr(flows: Flow[]): number | null {
 
 const emptyConcentration: Concentration = { topHolding: null, topThreePercent: 0, hhi: 0, level: 'low', flags: [] };
 
+export interface HoldingLeg {
+    date: Date;
+    amount: bigint;
+    units: number | null;
+    /** True when the leg's transaction carries an INCOME counterpart (interest/dividend credited into the holding). */
+    hasIncomeCounterpart?: boolean;
+}
+
+export interface HoldingComputation {
+    units: number;
+    invested: bigint;
+    realised: bigint;
+    marketPaise: bigint;
+    firstBuy: Date | null;
+    flows: Flow[];
+    closed: boolean;
+}
+
+/**
+ * Unit-kind holding (average cost). Units are derived from the legs themselves,
+ * not the Account.units column. A fully-sold position keeps its realised result
+ * and its cash flows; `closed` flags it instead of dropping it.
+ */
+export function computeUnitHolding(legs: HoldingLeg[], lastPriceRupees: number, asOf: Date): HoldingComputation {
+    let units = 0;
+    let invested = 0n;
+    let realised = 0n;
+    let firstBuy: Date | null = null;
+    const flows: Flow[] = [];
+    for (const leg of legs) {
+        const unitsDelta = leg.units ?? 0;
+        if (unitsDelta > 0) {
+            units += unitsDelta;
+            invested += leg.amount;
+            if (!firstBuy) firstBuy = leg.date;
+        } else if (unitsDelta < 0) {
+            const averageCost = units > 0 ? Number(invested) / units : 0;
+            realised += BigInt(Math.round(Number(-leg.amount) + unitsDelta * averageCost));
+            units += unitsDelta;
+            invested = BigInt(Math.round(Number(invested) + unitsDelta * averageCost));
+        }
+        flows.push({ date: leg.date, amount: -Number(leg.amount) / 100 });
+    }
+    if (Math.abs(units) < 1e-9) {
+        units = 0;
+        invested = 0n;
+    }
+    const marketPaise = BigInt(Math.round(units * lastPriceRupees * 100));
+    const closed = units === 0 && legs.length > 0;
+    if (!closed && marketPaise !== 0n) flows.push({ date: asOf, amount: Number(marketPaise) / 100 });
+    return { units, invested, realised, marketPaise, firstBuy, flows, closed };
+}
+
+/**
+ * Balance-kind holding (FD, PPF, plot). Principal and income are tracked
+ * separately: a leg whose transaction has an INCOME counterpart is interest
+ * credited into the holding, not a contribution. `invested` is principal still
+ * outstanding (floored at 0); `realised` is income actually received (paid out
+ * on withdrawal) plus any withdrawal beyond principal plus accrued income.
+ * Income legs are excluded from XIRR flows — the terminal market value already
+ * carries the accrued interest.
+ */
+export function computeBalanceHolding(legs: HoldingLeg[], asOf: Date): HoldingComputation {
+    let principal = 0n;
+    let incomeAccrued = 0n;
+    let realised = 0n;
+    let firstBuy: Date | null = null;
+    const flows: Flow[] = [];
+    for (const leg of legs) {
+        if (leg.amount > 0n) {
+            if (leg.hasIncomeCounterpart) {
+                incomeAccrued += leg.amount;
+            } else {
+                principal += leg.amount;
+                if (!firstBuy) firstBuy = leg.date;
+                flows.push({ date: leg.date, amount: -Number(leg.amount) / 100 });
+            }
+        } else if (leg.amount < 0n) {
+            let out = -leg.amount;
+            const incomePart = out < incomeAccrued ? out : incomeAccrued;
+            incomeAccrued -= incomePart;
+            realised += incomePart;
+            out -= incomePart;
+            const principalPart = out < principal ? out : principal;
+            principal -= principalPart;
+            out -= principalPart;
+            if (out > 0n) realised += out;
+            flows.push({ date: leg.date, amount: -Number(leg.amount) / 100 });
+        }
+    }
+    const invested = principal > 0n ? principal : 0n;
+    const marketPaise = legs.reduce((sum, leg) => sum + leg.amount, 0n);
+    const closed = legs.length > 0 && marketPaise === 0n && invested === 0n;
+    if (!closed && marketPaise !== 0n) flows.push({ date: asOf, amount: Number(marketPaise) / 100 });
+    return { units: 0, invested, realised, marketPaise, firstBuy, flows, closed };
+}
+
 /**
  * Portfolio analytics across every investment type, not only priced holdings.
  *
@@ -132,7 +245,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
     // filter would miss, so the check below canonicalises in JavaScript.
     const assetAccounts = await prisma.account.findMany({
         where: { userId, type: 'ASSET' },
-        select: { id: true, name: true, symbol: true, subType: true, units: true, lastMarketPrice: true },
+        select: { id: true, name: true, symbol: true, subType: true, units: true, lastMarketPrice: true, lastMarketUpdate: true },
         orderBy: { name: 'asc' },
     });
     const accounts = assetAccounts.filter(
@@ -146,6 +259,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
         return {
             generatedAt: asOf.toISOString(),
             holdings: [],
+            closedHoldings: [],
             totals: { invested: '0', marketValue: '0', unrealised: '0', realised: '0', xirrPercent: null, count: 0 },
             allocation: [],
             classes: [],
@@ -160,7 +274,14 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
             accountId: { in: accounts.map((account) => account.id) },
             transaction: { userId, status: 'COMPLETED', deletedAt: null },
         },
-        include: { transaction: { select: { date: true } } },
+        include: {
+            transaction: {
+                select: {
+                    date: true,
+                    splits: { select: { accountId: true, account: { select: { type: true } } } },
+                },
+            },
+        },
         orderBy: { transaction: { date: 'asc' } },
     });
 
@@ -175,97 +296,81 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
         const tracksUnits = account.units !== null || accountLegs.some((leg) => leg.units !== null);
         const subType = canonicalSubType('ASSET', account.subType) ?? 'other-investment';
 
-        let units = 0;
-        let invested = 0n;
-        let realised = 0n;
-        let firstBuy: Date | null = null;
-        const flows: Flow[] = [];
+        const holdingLegs: HoldingLeg[] = accountLegs.map((leg) => ({
+            date: leg.transaction.date,
+            amount: leg.amount,
+            units: leg.units === null ? null : Number(leg.units),
+            hasIncomeCounterpart: leg.transaction.splits.some(
+                (split: { accountId: number; account: { type: string } }) => split.accountId !== account.id && split.account.type === 'INCOME',
+            ),
+        }));
 
+        let computed: HoldingComputation;
+        let lastPrice = 0;
         if (tracksUnits) {
-            // Asset splits are positive when money goes in (a debit to the holding),
-            // so a buy adds to cost and a sale credits the account back.
-            for (const leg of accountLegs) {
-                const unitsDelta = Number(leg.units ?? 0);
-                if (unitsDelta > 0) {
-                    units += unitsDelta;
-                    invested += leg.amount;
-                    if (!firstBuy) firstBuy = leg.transaction.date;
-                } else if (unitsDelta < 0) {
-                    const averageCost = units > 0 ? Number(invested) / units : 0;
-                    // Proceeds come back as a credit (negative amount) minus the cost of the units sold.
-                    realised += BigInt(Math.round(Number(-leg.amount) + unitsDelta * averageCost));
-                    units += unitsDelta;
-                    invested = BigInt(Math.round(Number(invested) + unitsDelta * averageCost));
-                }
-                flows.push({ date: leg.transaction.date, amount: -Number(leg.amount) / 100 });
-            }
-            if (accountLegs.length === 0) {
+            // Fall back to average cost when no market price is stored.
+            const provisional = computeUnitHolding(holdingLegs, 0, asOf);
+            lastPrice = account.lastMarketPrice
+                ? Number(account.lastMarketPrice)
+                : provisional.units > 0
+                    ? Number(provisional.invested) / provisional.units / 100
+                    : 0;
+            computed = computeUnitHolding(holdingLegs, lastPrice, asOf);
+            if (holdingLegs.length === 0) {
                 const opening = Number(account.units ?? 0);
                 if (opening > 0 && account.lastMarketPrice) {
-                    units = opening;
-                    invested = BigInt(Math.round(opening * Number(account.lastMarketPrice) * 100));
-                }
-            }
-            if (Math.abs(units) < 1e-9 && invested === 0n && realised === 0n) continue;
-        } else {
-            // A whole-value holding (FD, PPF, real estate): contributions are money in.
-            let moneyIn = 0n;
-            let moneyOut = 0n;
-            for (const leg of accountLegs) {
-                if (leg.amount > 0n) {
-                    moneyIn += leg.amount;
-                    if (!firstBuy) firstBuy = leg.transaction.date;
+                    lastPrice = Number(account.lastMarketPrice);
+                    computed = {
+                        units: opening,
+                        invested: BigInt(Math.round(opening * lastPrice * 100)),
+                        realised: 0n,
+                        marketPaise: BigInt(Math.round(opening * lastPrice * 100)),
+                        firstBuy: null,
+                        flows: [],
+                        closed: false,
+                    };
                 } else {
-                    moneyOut += -leg.amount;
+                    continue;
                 }
-                flows.push({ date: leg.transaction.date, amount: -Number(leg.amount) / 100 });
             }
-            invested = moneyIn - moneyOut;
-            realised = moneyOut;
-            if (accountLegs.length === 0) continue;
+            if (computed.units === 0 && computed.invested === 0n && computed.realised === 0n && holdingLegs.length === 0) continue;
+        } else {
+            if (holdingLegs.length === 0) continue;
+            computed = computeBalanceHolding(holdingLegs, asOf);
         }
 
-        const lastPrice = tracksUnits
-            ? account.lastMarketPrice
-                ? Number(account.lastMarketPrice)
-                : units > 0
-                    ? Number(invested) / units / 100
-                    : 0
-            : 0;
-        const marketPaise = tracksUnits
-            ? BigInt(Math.round(units * lastPrice * 100))
-            : accountLegs.reduce((sum, leg) => sum + leg.amount, 0n);
+        const { units, invested, realised, marketPaise, firstBuy, flows, closed } = computed;
         const unrealised = marketPaise - invested;
         const costPerUnit = tracksUnits && units > 0 ? Number(invested) / units / 100 : 0;
+        const rate = xirr(flows);
+        // Closed positions stay in the totals and in the portfolio XIRR flow set.
+        allFlows.push(...flows);
+        totalInvested += invested;
+        totalValue += marketPaise;
+        totalRealised += realised;
 
-        if (marketPaise !== 0n || invested !== 0n) {
-            flows.push({ date: asOf, amount: Number(marketPaise) / 100 });
-            const rate = xirr(flows);
-            if (rate !== null) allFlows.push(...flows);
-
-            totalInvested += invested;
-            totalValue += marketPaise;
-            totalRealised += realised;
-
-            holdings.push({
-                accountId: account.id,
-                name: account.name,
-                symbol: account.symbol,
-                subType,
-                kind: tracksUnits ? 'units' : 'balance',
-                units: Math.round(units * 1e6) / 1e6,
-                averageCost: costPerUnit.toFixed(2),
-                invested: formatPaise(invested),
-                lastPrice: lastPrice.toFixed(2),
-                marketValue: formatPaise(marketPaise),
-                unrealised: formatPaise(unrealised),
-                unrealisedPercent: invested > 0n ? Math.round((Number(unrealised) / Number(invested)) * 10000) / 100 : null,
-                realised: formatPaise(realised),
-                weightPercent: 0,
-                firstBuy: firstBuy ? firstBuy.toISOString().slice(0, 10) : null,
-                xirrPercent: rate,
-            });
-        }
+        const priceAsOf = tracksUnits ? account.lastMarketUpdate : null;
+        holdings.push({
+            accountId: account.id,
+            name: account.name,
+            symbol: account.symbol,
+            subType,
+            kind: tracksUnits ? 'units' : 'balance',
+            units: Math.round(units * 1e6) / 1e6,
+            averageCost: costPerUnit.toFixed(2),
+            invested: formatPaise(invested),
+            lastPrice: lastPrice.toFixed(2),
+            marketValue: formatPaise(marketPaise),
+            unrealised: formatPaise(unrealised),
+            unrealisedPercent: invested > 0n ? Math.round((Number(unrealised) / Number(invested)) * 10000) / 100 : null,
+            realised: formatPaise(realised),
+            weightPercent: 0,
+            firstBuy: firstBuy ? firstBuy.toISOString().slice(0, 10) : null,
+            xirrPercent: rate,
+            closed,
+            priceAsOf: priceAsOf ? priceAsOf.toISOString().slice(0, 10) : null,
+            priceStale: isPriceStale(priceAsOf, asOf),
+        });
     }
 
     for (const holding of holdings) {
@@ -302,6 +407,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
     return {
         generatedAt: asOf.toISOString(),
         holdings: ordered,
+        closedHoldings: ordered.filter((holding) => holding.closed),
         totals: {
             invested: formatPaise(totalInvested),
             marketValue: formatPaise(totalValue),
