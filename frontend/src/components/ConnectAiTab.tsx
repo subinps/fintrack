@@ -213,7 +213,7 @@ function KeyEditorDialog({
     const scopes = canWrite ? (['read', 'write:transactions'] as const) : (['read'] as const);
     try {
       if (editing) {
-        await stepUp.run({ action: 'mcp.token.update', targetId: editing.id }, (grant) =>
+        await stepUp.run({ action: 'mcp.token_escalate', targetId: editing.id }, (grant) =>
           update.mutateAsync({
             id: editing.id,
             name: name.trim(),
@@ -229,7 +229,7 @@ function KeyEditorDialog({
         return;
       }
 
-      const data = await stepUp.run({ action: 'mcp.token.create' }, (grant) =>
+      const data = await stepUp.run({ action: 'mcp.token_create' }, (grant) =>
         create.mutateAsync({
           name: name.trim(),
           scopes: [...scopes],
@@ -949,7 +949,7 @@ export function ConnectAiTab() {
                 const target = deleteTarget;
                 setDeleteTarget(null);
                 void stepUp
-                  .run({ action: 'mcp.token.delete', targetId: target.id }, (grant) =>
+                  .run({ action: 'mcp.token_delete', targetId: target.id }, (grant) =>
                     deleteToken.mutateAsync(grant ? { id: target.id, stepUp: grant } : target.id),
                   )
                   .then(() => toast.success(`${target.name} deleted`))
