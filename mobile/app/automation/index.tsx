@@ -21,7 +21,13 @@ import {
 } from '../../src/design-system';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { NotificationStore, type PendingNotification } from '../../src/services/notificationStore';
-import { AutomationHistoryService, type AutomationLog } from '../../src/services/automationHistory';
+import {
+  AutomationHistoryService,
+  formatRunResultPreview,
+  parseRunDetailRows,
+  type AutomationLog,
+  type RunDetailStatusTone,
+} from '../../src/services/automationHistory';
 import {
   transactionAmount,
   transactionKind,
@@ -104,7 +110,7 @@ function formatSummaryPreview(log: AutomationLog): string {
       .map((s) => (s.amount ? `₹${s.amount.toLocaleString('en-IN')} ${s.description}` : s.description))
       .join(', ');
   }
-  return log.result;
+  return formatRunResultPreview(log.result);
 }
 
 export default function AutomationHubScreen() {
@@ -415,6 +421,30 @@ export default function AutomationHubScreen() {
     }
   };
 
+  const detailToneMeta = (
+    tone: RunDetailStatusTone,
+  ): { bg: string; fg: string; label: string } => {
+    switch (tone) {
+      case 'drafted':
+        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
+      case 'already_drafted':
+        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
+      case 'needs_account':
+        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
+      case 'failed':
+        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
+      case 'skipped':
+        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
+      default:
+        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
+    }
+  };
+
+  const parsedActiveLog = useMemo(
+    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
+    [activeLogSheet],
+  );
+
   return (
     <Screen
       title="Alert Capture"
@@ -634,7 +664,31 @@ export default function AutomationHubScreen() {
                       {filteredPending.map((entry) => {
                         const isPicked = selected.has(entry.id);
                         const isBusyOne = processing && processingId === entry.id;
-                        return (
+                        const detailToneMeta = (
+    tone: RunDetailStatusTone,
+  ): { bg: string; fg: string; label: string } => {
+    switch (tone) {
+      case 'drafted':
+        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
+      case 'already_drafted':
+        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
+      case 'needs_account':
+        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
+      case 'failed':
+        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
+      case 'skipped':
+        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
+      default:
+        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
+    }
+  };
+
+  const parsedActiveLog = useMemo(
+    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
+    [activeLogSheet],
+  );
+
+  return (
                           <Pressable
                             key={entry.id}
                             onPress={() => toggle(entry.id)}
@@ -787,7 +841,31 @@ export default function AutomationHubScreen() {
                   {filteredHistory.map((item) => {
                     const meta = badgeTone(item.derivedStatus);
                     const hasTx = Boolean(item.primaryTxId || item.linkedTransactions.length > 0);
-                    return (
+                    const detailToneMeta = (
+    tone: RunDetailStatusTone,
+  ): { bg: string; fg: string; label: string } => {
+    switch (tone) {
+      case 'drafted':
+        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
+      case 'already_drafted':
+        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
+      case 'needs_account':
+        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
+      case 'failed':
+        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
+      case 'skipped':
+        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
+      default:
+        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
+    }
+  };
+
+  const parsedActiveLog = useMemo(
+    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
+    [activeLogSheet],
+  );
+
+  return (
                       <Pressable
                         key={item.log.id}
                         onPress={() => openHistoryItem(item)}
@@ -856,7 +934,12 @@ export default function AutomationHubScreen() {
         visible={Boolean(activeLogSheet)}
         onClose={() => setActiveLogSheet(null)}
         title={activeLogSheet?.derivedStatus === 'FAILED' ? 'Run failed' : 'Run details'}
-        description={activeLogSheet ? formatAlertTime(activeLogSheet.log.timestamp, locale) : undefined}
+        description={
+          activeLogSheet
+            ? `${formatAlertTime(activeLogSheet.log.timestamp, locale)}${parsedActiveLog?.isTable ? ` · ${parsedActiveLog.rows.length} items` : ''}`
+            : undefined
+        }
+        height={parsedActiveLog?.isTable ? '80%' : undefined}
       >
         {activeLogSheet ? (
           <View style={{ gap: space.md }}>
@@ -864,10 +947,73 @@ export default function AutomationHubScreen() {
               <Text variant="caption" tone="muted">Captured alert</Text>
               <Text variant="body">{activeLogSheet.log.notificationText}</Text>
             </Card>
-            <Card padding={space.md} style={{ gap: space.xs }}>
-              <Text variant="caption" tone="muted">Parser result</Text>
-              <Text variant="body">{activeLogSheet.log.result}</Text>
-            </Card>
+
+            {parsedActiveLog && parsedActiveLog.rows.length > 0 ? (
+              <View style={{ gap: space.xs }}>
+                <SectionHeader
+                  title={parsedActiveLog.headline || 'Parser summary'}
+                  hint={parsedActiveLog.isTable ? formatRunResultPreview(activeLogSheet.log.result) : undefined}
+                />
+                {parsedActiveLog.rows.map((row) => {
+                  const tone = detailToneMeta(row.statusTone);
+                  const linkedDraft = row.draftId ? txById.get(row.draftId) : undefined;
+                  const cardContent = (
+                    <View style={{ gap: space.xs }}>
+                      <View style={styles.detailRowTop}>
+                        <View style={styles.pillRow}>
+                          {row.source ? (
+                            <View style={[styles.metaPill, { backgroundColor: alpha(colors.primary, 0.12) }]}>
+                              <Text variant="caption" color={colors.primaryStrong} weight="600" numberOfLines={1}>
+                                {row.index ? `#${row.index} · ` : ''}{row.source}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {parsedActiveLog.isTable || row.statusTone !== 'info' ? (
+                            <View style={[styles.metaPill, { backgroundColor: tone.bg }]}>
+                              <Text variant="caption" color={tone.fg} weight="600">
+                                {tone.label}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        {linkedDraft ? (
+                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                        ) : null}
+                      </View>
+                      <Text variant="body" style={styles.detailText}>
+                        {row.detail}
+                      </Text>
+                      {row.action ? (
+                        <Text variant="caption" tone="muted" style={styles.detailText}>
+                          {row.action}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                  return linkedDraft ? (
+                    <Card
+                      key={row.id}
+                      padding={space.md}
+                      onPress={() => {
+                        setActiveLogSheet(null);
+                        router.push({ pathname: '/edit-transaction/[id]', params: { id: linkedDraft.id } });
+                      }}
+                    >
+                      {cardContent}
+                    </Card>
+                  ) : (
+                    <Card key={row.id} padding={space.md}>
+                      {cardContent}
+                    </Card>
+                  );
+                })}
+              </View>
+            ) : (
+              <Card padding={space.md} style={{ gap: space.xs }}>
+                <Text variant="caption" tone="muted">Parser result</Text>
+                <Text variant="body" style={styles.detailText}>{activeLogSheet.log.result}</Text>
+              </Card>
+            )}
             {activeLogSheet.linkedTransactions.length > 0 ? (
               <View style={{ gap: space.xs }}>
                 <SectionHeader title="Linked transactions" />
@@ -875,7 +1021,31 @@ export default function AutomationHubScreen() {
                   const kind = transactionKind(tx);
                   const amt = transactionAmount(tx);
                   const signed = kind === 'EXPENSE' ? -minor(amt) : minor(amt);
-                  return (
+                  const detailToneMeta = (
+    tone: RunDetailStatusTone,
+  ): { bg: string; fg: string; label: string } => {
+    switch (tone) {
+      case 'drafted':
+        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
+      case 'already_drafted':
+        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
+      case 'needs_account':
+        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
+      case 'failed':
+        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
+      case 'skipped':
+        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
+      default:
+        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
+    }
+  };
+
+  const parsedActiveLog = useMemo(
+    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
+    [activeLogSheet],
+  );
+
+  return (
                     <Card
                       key={tx.id}
                       padding={space.md}
@@ -972,4 +1142,11 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   linkHint: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  detailRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  detailText: { textAlign: 'left' },
 });

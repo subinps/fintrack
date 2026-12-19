@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter, useSegments } from 'expo-router';
@@ -17,6 +17,7 @@ import { alpha, motion, space } from '../design-system/tokens';
 import { useAuth } from '../context/AuthContext';
 import { selectionHaptic } from '../lib/haptics';
 import { AiMark } from './AiMark';
+import { getActiveChatSnapshot, subscribeActiveChat } from '../services/activeAiChat';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 
@@ -61,6 +62,12 @@ export function FloatingAiButton() {
   const { colors, shadow, reduceMotion, density, screenWidth } = useTheme();
   const isSignedIn = Boolean(token || isLocalMode);
   const { keyboardTopY } = useKeyboardMetrics(isSignedIn);
+  const chatSnapshot = useSyncExternalStore(
+    subscribeActiveChat,
+    getActiveChatSnapshot,
+    getActiveChatSnapshot,
+  );
+  const isAiRunning = Boolean(chatSnapshot.inFlightChatId);
   const scale = useSharedValue(1);
 
   const visible = shouldShowFloatingAi(pathname, isSignedIn, keyboardTopY !== null);
@@ -115,7 +122,7 @@ export function FloatingAiButton() {
           <Pressable
             testID="floating-ai-button"
             accessibilityRole="button"
-            accessibilityLabel="Ask fynd.money AI"
+            accessibilityLabel={isAiRunning ? 'Ask fynd.money AI (thinking)' : 'Ask fynd.money AI'}
             accessibilityHint="Opens the fynd.money AI assistant chat"
             unstable_pressDelay={0}
             pressRetentionOffset={8}
@@ -155,6 +162,22 @@ export function FloatingAiButton() {
               color={colors.onPrimary}
             />
           </Pressable>
+          {isAiRunning ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 2,
+                right: 2,
+                width: 12,
+                height: 12,
+                borderRadius: 6,
+                backgroundColor: colors.income,
+                borderWidth: 2,
+                borderColor: colors.card,
+              }}
+            />
+          ) : null}
         </Animated.View>
       </Animated.View>
     </View>

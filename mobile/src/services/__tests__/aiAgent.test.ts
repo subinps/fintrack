@@ -292,12 +292,24 @@ describe('Mobile AI agent & BYOK providers', () => {
       }),
     ).toEqual({ capture: false, reason: 'app_not_selected' });
 
-    // Rejects selected app when keyword filter is enabled and no keyword matches
+    // Rejects OTP alerts even before keyword matching
     expect(
       shouldCaptureNotification({
         packageName: 'com.google.android.apps.nbu.paisa.user',
         title: 'Security Alert',
         text: 'Your OTP code is 849210',
+        whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
+        keywords: ['debited', 'spent', 'paid'],
+        keywordFilterEnabled: true,
+      }),
+    ).toEqual({ capture: false, reason: 'non_transaction' });
+
+    // Rejects selected app when keyword filter is enabled and no keyword matches
+    expect(
+      shouldCaptureNotification({
+        packageName: 'com.google.android.apps.nbu.paisa.user',
+        title: 'App Update',
+        text: 'A new theme is available in settings',
         whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
         keywords: ['debited', 'spent', 'paid'],
         keywordFilterEnabled: true,

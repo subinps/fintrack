@@ -1,4 +1,9 @@
-import { shouldCaptureNotification } from '../notificationFilter';
+import {
+  DEFAULT_NOTIFICATION_KEYWORDS,
+  isNonTransactionNotification,
+  shouldCaptureNotification,
+} from '../notificationFilter';
+import { formatRunResultPreview, parseRunDetailRows } from '../automationHistory';
 import { buildDraftNotificationMessage } from '../aiParser';
 import {
   approveDraftAccountProposal,
@@ -9,8 +14,8 @@ describe('AI notification parser improvements', () => {
   test('shouldCaptureNotification ignores non-matching alerts and reports matchedKeyword when matched', () => {
     const blocked = shouldCaptureNotification({
       packageName: 'com.google.android.apps.nbu.paisa.user',
-      title: 'Rewards unlocked!',
-      text: 'Scratch your card to win points next week',
+      title: 'Friends update',
+      text: 'Your friend shared a sticker in chat',
       whitelistedPackages: ['com.google.android.apps.nbu.paisa.user'],
       keywords: ['debited', 'upi', 'paid'],
       keywordFilterEnabled: true,
@@ -111,5 +116,89 @@ describe('AI notification parser improvements', () => {
     expect(createdTxs).toHaveLength(1);
     expect(createdTxs[0].status).toBe('COMPLETED');
     expect(result.draftedTransactionId).toBe(777);
+  });
+
+  test('blocks non-transactional junk alerts from screenshot even with default keywords', () => {
+    const junkAlerts: Array<[string, string]> = [
+      ['IDFC FIRST Bank', 'eStatement, due ₹400.04 on 01-Jan-2027'],
+      ['Whatsmark', 'Receipt 758080, info received'],
+      ['GPay', '2 scratch cards are waiting'],
+      ['HDFC Bank', 'Activate card 6426 in 15 days'],
+      ['Zerodha Broking', 'Fund & Securities balances'],
+      ['slice', 'HDFC Credit-Card bill ₹5,123 due in 3 days'],
+      ['GPay', 'IDFC FIRST Bank Credit-Card bill ₹400.04 due 01-Jan-2027'],
+      ['IDFC FIRST Bank', 'UPI handle ready'],
+      ['slice', 'UPI AutoPay for Google paused'],
+      ['slice', 'UPI AutoPay created ₹399'],
+    ];
+
+    for (const [title, text] of junkAlerts) {
+      expect(isNonTransactionNotification(`${title} ${text}`)).toBe(true);
+      const check = shouldCaptureNotification({
+        packageName: 'com.google.android.apps.messaging',
+        title,
+        text,
+        whitelistedPackages: ['com.google.android.apps.messaging'],
+        keywords: [...DEFAULT_NOTIFICATION_KEYWORDS],
+        keywordFilterEnabled: true,
+      });
+      expect(check).toEqual({ capture: false, reason: 'non_transaction' });
+    }
+  });
+
+  test('retains real transaction alerts including refunds, autopay debits, and omitted paying account', () => {
+    const realAlerts: Array<[string, string]> = [
+      ['slice', 'Refund ₹2 to RuPay card xxxx8052'],
+      ['slice', 'Paid ₹2 to Playstore via UPI AutoPay (18-Dec-26)'],
+      ['IDFC FIRST Bank', 'Insurance premium ₹0.45 (policy PNR 3010192603)'],
+      ['Google Pay', 'Paid ₹450 to Swiggy via UPI'],
+      ['HDFC Bank', 'Debited ₹500 at Blue Tokai'],
+    ];
+
+    for (const [title, text] of realAlerts) {
+      expect(isNonTransactionNotification(`${title} ${text}`)).toBe(false);
+      const check = shouldCaptureNotification({
+        packageName: 'com.google.android.apps.messaging',
+        title,
+        text,
+        whitelistedPackages: ['com.google.android.apps.messaging'],
+        keywords: [...DEFAULT_NOTIFICATION_KEYWORDS],
+        keywordFilterEnabled: true,
+      });
+      expect(check.capture).toBe(true);
+    }
+  });
+
+  test('parseRunDetailRows converts legacy Markdown tables into clean structured rows without pipes or bold', () => {
+    const rawTable = [
+      '**Processing the 4 captured notifications**',
+      '| # | App / Source | Key details | Action taken |',
+      '|---|---|---|---|',
+      '| 1 | Messages - IDFC FIRST Bank | eStatement, due ₹400.04 on 01-Jan-2027 | **Skipped** - reminder only. |',
+      '| 5 | Messages - IDFC FIRST Bank | **Insurance premium ₹0.45** (policy PNR 3010192603) | **Needs account** - paid-from account not mentioned. |',
+      '| 11 | Messages - slice | Refund ₹2 to RuPay card xxxx8052 | **Already drafted** - draft #42 "Playstore refund". |',
+      '| 12 | Messages - slice | Paid ₹2 to Playstore via UPI AutoPay | **Already drafted** - draft #41 "Playstore UPI AutoPay". |',
+    ].join('\n');
+
+    const parsed = parseRunDetailRows(rawTable);
+    expect(parsed.isTable).toBe(true);
+    expect(parsed.headline).toBe('Processing the 4 captured notifications');
+    expect(parsed.rows).toHaveLength(4);
+
+    expect(parsed.rows[0].statusTone).toBe('skipped');
+    expect(parsed.rows[1].statusTone).toBe('needs_account');
+    expect(parsed.rows[1].detail).not.toContain('**');
+    expect(parsed.rows[2].statusTone).toBe('already_drafted');
+    expect(parsed.rows[2].draftId).toBe(42);
+    expect(parsed.rows[3].statusTone).toBe('already_drafted');
+    expect(parsed.rows[3].draftId).toBe(41);
+
+    const preview = formatRunResultPreview(rawTable);
+    expect(preview).toBe('2 already drafted · 1 needs account · 1 skipped');
+    expect(preview).not.toContain('|');
+    expect(preview).not.toContain('**');
+
+    const plain = formatRunResultPreview('**Drafted:** Rs 450 Swiggy\nSkipped: 2 promos');
+    expect(plain).toBe('Drafted: Rs 450 Swiggy · Skipped: 2 promos');
   });
 });

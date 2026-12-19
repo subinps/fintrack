@@ -157,7 +157,83 @@ export const INITIAL_AI_MESSAGES: AiChatItem[] = [
   },
 ];
 
+export interface AiChatSessionSnapshot {
+  messages: AiChatItem[];
+  inFlight: boolean;
+  liveStatus: string;
+  lastError: string | null;
+  draft: string;
+  pendingImages: AiImageAttachment[];
+}
+
+const aiChatListeners = new Set<() => void>();
+let aiChatState: AiChatSessionSnapshot = {
+  messages: INITIAL_AI_MESSAGES,
+  inFlight: false,
+  liveStatus: 'Understanding your request…',
+  lastError: null,
+  draft: '',
+  pendingImages: [],
+};
+
+function notifyAiChat(): void {
+  aiChatListeners.forEach((fn) => fn());
+}
+
+function setAiChatState(patch: Partial<AiChatSessionSnapshot>): void {
+  aiChatState = { ...aiChatState, ...patch };
+  notifyAiChat();
+}
+
+export function subscribeAiChat(listener: () => void): () => void {
+  aiChatListeners.add(listener);
+  return () => {
+    aiChatListeners.delete(listener);
+  };
+}
+
+export function getAiChatSnapshot(): AiChatSessionSnapshot {
+  return aiChatState;
+}
+
+export function setAiChatDraft(draft: string): void {
+  if (aiChatState.draft === draft) return;
+  setAiChatState({ draft });
+}
+
+export function setAiChatPendingImages(
+  next: AiImageAttachment[] | ((prev: AiImageAttachment[]) => AiImageAttachment[]),
+): void {
+  const value = typeof next === 'function' ? next(aiChatState.pendingImages) : next;
+  setAiChatState({ pendingImages: value.slice(0, 3) });
+}
+
+export function clearAiChatError(): void {
+  if (aiChatState.lastError === null) return;
+  setAiChatState({ lastError: null });
+}
+
+export function updateAiChatMessages(
+  updater: AiChatItem[] | ((prev: AiChatItem[]) => AiChatItem[]),
+): AiChatItem[] {
+  const next = typeof updater === 'function' ? updater(aiChatState.messages) : updater;
+  saveAiThread(next);
+  setAiChatState({ messages: next });
+  return next;
+}
+
+export function resetAiChatSession(): void {
+  saveAiThread(INITIAL_AI_MESSAGES);
+  setAiChatState({
+    messages: INITIAL_AI_MESSAGES,
+    lastError: null,
+    draft: '',
+    pendingImages: [],
+  });
+}
+
 export function loadAiThread(): AiChatItem[] {
+  if (aiChatState.messages.length > 0) return aiChatState.messages;
   return inMemoryAiThread && inMemoryAiThread.length > 0 ? inMemoryAiThread : INITIAL_AI_MESSAGES;
 }
 
@@ -458,6 +534,15 @@ export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
 export function clearStoredAiState(): void {
   inMemoryAiThread = null;
   inMemoryAiMemories = [];
+  aiChatState = {
+    messages: INITIAL_AI_MESSAGES,
+    inFlight: false,
+    liveStatus: 'Understanding your request…',
+    lastError: null,
+    draft: '',
+    pendingImages: [],
+  };
+  notifyAiChat();
   try {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(LEGACY_MEMORIES_STORAGE_KEY);
@@ -585,76 +670,173 @@ export interface RunAiAgentInput {
   onStatus?: (text: string) => void;
 }
 
+async function executeAiAgentStream({ onStatus, ...payload }: RunAiAgentInput): Promise<AiAgentTurnResponse> {
+  const base = (api.defaults.baseURL || '/api').replace(/\/+$/, '');
+  const token = getAccessToken();
+
+  const response = await fetch(`${base}/ai/agent/stream`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (response.status === 401 || !response.body) {
+    // Fall back to axios so automatic refresh-token retry handles expired access tokens
+    const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload);
+    return res.data.data;
+  }
+
+  if (!response.ok) {
+    const errJson = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(errJson?.error || `Request failed (${response.status})`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: AiAgentTurnResponse | null = null;
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const event = JSON.parse(line) as
+        | { type: 'status'; text: string }
+        | { type: 'result'; data: AiAgentTurnResponse }
+        | { type: 'error'; error: string };
+      if (event.type === 'status') {
+        onStatus?.(event.text);
+      } else if (event.type === 'error') {
+        throw new Error(event.error);
+      } else if (event.type === 'result') {
+        finalResult = event.data;
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    const event = JSON.parse(buffer.trim()) as
+      | { type: 'result'; data: AiAgentTurnResponse }
+      | { type: 'error'; error: string };
+    if (event.type === 'error') throw new Error(event.error);
+    if (event.type === 'result') finalResult = event.data;
+  }
+
+  if (!finalResult) {
+    throw new Error('No response received from AI agent');
+  }
+  return finalResult;
+}
+
+/**
+ * Runs an AI chat turn at module scope so minimizing/closing the drawer or switching
+ * between Drawer and full AI tab never drops the assistant reply or live status.
+ */
+export async function runAiAgentTurnInBackground(params: {
+  queryClient: ReturnType<typeof useQueryClient>;
+  userItem: AiChatItem;
+  initialStatus: string;
+  clearComposer: boolean;
+  payload: Omit<RunAiAgentInput, 'onStatus' | 'messages'>;
+  onMemoriesSaved?: (nextMemories: string[]) => void;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (aiChatState.inFlight) {
+    return { ok: false, error: 'A response is already in progress.' };
+  }
+
+  const nextThread = [...aiChatState.messages, params.userItem];
+  saveAiThread(nextThread);
+  setAiChatState({
+    messages: nextThread,
+    inFlight: true,
+    liveStatus: params.initialStatus,
+    lastError: null,
+    ...(params.clearComposer ? { draft: '', pendingImages: [] } : {}),
+  });
+
+  const apiMessages = nextThread
+    .filter((item) => item.id !== 'welcome')
+    .map((item, idx, list) => {
+      const isLatestUser = idx === list.length - 1 && item.role === 'user';
+      const attachedImages = item.images?.filter((img) => Boolean(img.base64)) ?? [];
+      if (!isLatestUser && attachedImages.length > 0) {
+        const marker = `[${attachedImages.length} prior receipt image${attachedImages.length === 1 ? '' : 's'} omitted from follow-up]`;
+        return {
+          role: item.role,
+          content: item.content ? `${item.content}\n${marker}` : marker,
+        };
+      }
+      return {
+        role: item.role,
+        content: item.content,
+        ...(attachedImages.length > 0
+          ? {
+              images: attachedImages.map((img) => ({ mimeType: img.mimeType, base64: img.base64 })),
+            }
+          : {}),
+      };
+    });
+
+  try {
+    const result = await executeAiAgentStream({
+      ...params.payload,
+      messages: apiMessages,
+      onStatus: (statusText) => setAiChatState({ liveStatus: statusText }),
+    });
+
+    if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
+      invalidateAiLedgerCaches(params.queryClient);
+    }
+
+    if (result.memoryOperations?.length) {
+      const nextMemories = applyMemoryMutations(inMemoryAiMemories, result.memoryOperations);
+      params.onMemoriesSaved?.(nextMemories);
+    }
+
+    const assistantMsg: AiChatItem = {
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      content: result.reply,
+      executedTools: result.executedTools,
+      pendingActions: result.pendingActions,
+      memoryOperations: result.memoryOperations,
+      resolvedIds: [],
+      skippedIds: [],
+    };
+    const finalMessages = [...aiChatState.messages, assistantMsg];
+    saveAiThread(finalMessages);
+    setAiChatState({ messages: finalMessages, inFlight: false, lastError: null });
+    return { ok: true };
+  } catch (error) {
+    const msg =
+      (error as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error ??
+      (error instanceof Error ? error.message : 'AI request failed');
+    const errorMsg: AiChatItem = {
+      id: `e_${Date.now()}`,
+      role: 'assistant',
+      content: `Error: ${msg}`,
+    };
+    const finalMessages = [...aiChatState.messages, errorMsg];
+    saveAiThread(finalMessages);
+    setAiChatState({ messages: finalMessages, inFlight: false, lastError: msg });
+    return { ok: false, error: msg };
+  }
+}
+
 export function useRunAiAgent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ onStatus, ...payload }: RunAiAgentInput) => {
-      const base = (api.defaults.baseURL || '/api').replace(/\/+$/, '');
-      const token = getAccessToken();
-
-      const response = await fetch(`${base}/ai/agent/stream`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.status === 401 || !response.body) {
-        // Fall back to axios so automatic refresh-token retry handles expired access tokens
-        const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload);
-        return res.data.data;
-      }
-
-      if (!response.ok) {
-        const errJson = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errJson?.error || `Request failed (${response.status})`);
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let finalResult: AiAgentTurnResponse | null = null;
-
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          const event = JSON.parse(line) as
-            | { type: 'status'; text: string }
-            | { type: 'result'; data: AiAgentTurnResponse }
-            | { type: 'error'; error: string };
-          if (event.type === 'status') {
-            onStatus?.(event.text);
-          } else if (event.type === 'error') {
-            throw new Error(event.error);
-          } else if (event.type === 'result') {
-            finalResult = event.data;
-          }
-        }
-      }
-
-      if (buffer.trim()) {
-        const event = JSON.parse(buffer.trim()) as
-          | { type: 'result'; data: AiAgentTurnResponse }
-          | { type: 'error'; error: string };
-        if (event.type === 'error') throw new Error(event.error);
-        if (event.type === 'result') finalResult = event.data;
-      }
-
-      if (!finalResult) {
-        throw new Error('No response received from AI agent');
-      }
-      return finalResult;
-    },
+    mutationFn: executeAiAgentStream,
     onSuccess: (data) => {
       if (data.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
         invalidateAiLedgerCaches(qc);

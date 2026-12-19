@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
+import { useState, useEffect, Suspense, lazy, useRef, useCallback, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/system/ErrorBoundary';
@@ -78,6 +78,7 @@ import {
   type WebWorkspacePrefs,
 } from '../lib/ui-prefs';
 import { AiAssistantMark, RadialThemeToggle, MOTION_EASE } from '../components/system/SurfacePrimitives';
+import { getAiChatSnapshot, subscribeAiChat } from '../hooks/useAiAgent';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { cn } from '@/lib/utils';
@@ -245,6 +246,7 @@ export function Dashboard() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const aiChatSnapshot = useSyncExternalStore(subscribeAiChat, getAiChatSnapshot, getAiChatSnapshot);
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
   const { data: splitInvites = [] } = useSplitInvites(isWebTabEnabled('shared', workspacePrefs));
   const pwaInstall = usePwaInstall();
@@ -1077,10 +1079,18 @@ export function Dashboard() {
           aria-label="Open fynd.money AI Assistant"
           className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-card/90 py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-foreground shadow-lifted backdrop-blur-xl transition-all hover:scale-[1.03] hover:border-primary/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-5 md:right-5"
         >
-          <span className="ft-orb flex h-8 w-8 items-center justify-center text-white">
-            <AiAssistantMark className="h-4 w-4" />
+          <span className="ft-orb relative flex h-8 w-8 items-center justify-center text-white">
+            <AiAssistantMark className={cn('h-4 w-4', aiChatSnapshot.inFlight && 'animate-pulse')} />
+            {aiChatSnapshot.inFlight && (
+              <span
+                aria-label="AI response in progress"
+                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-400 animate-pulse"
+              />
+            )}
           </span>
-          <span className="hidden sm:inline">Ask fynd.money</span>
+          <span className="hidden sm:inline">
+            {aiChatSnapshot.inFlight ? 'AI thinking…' : 'Ask fynd.money'}
+          </span>
         </button>
       ) : null}
 

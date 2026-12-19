@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowUp,
@@ -59,18 +60,22 @@ import {
 } from './CategoryAccountFields';
 import {
   applyMemoryMutations,
-  INITIAL_AI_MESSAGES,
-  loadAiThread,
+  clearAiChatError,
+  getAiChatSnapshot,
   loadStoredAiConfig,
   loadStoredMemories,
-  saveAiThread,
+  resetAiChatSession,
+  runAiAgentTurnInBackground,
   saveStoredAiConfig,
   saveStoredMemories,
+  setAiChatDraft,
+  setAiChatPendingImages,
+  subscribeAiChat,
+  updateAiChatMessages,
   useAiProviders,
   useAiTools,
   useExecuteAiTool,
   useListAiModels,
-  useRunAiAgent,
   useSaveSyncedAiSettings,
   useSyncedAiSettings,
   useTestAiProvider,
@@ -831,18 +836,20 @@ export function AiAgentWorkspace({
   const addCategory = useAddCategory();
   const approveTx = useApproveTransaction();
   const testProvider = useTestAiProvider();
+  const queryClient = useQueryClient();
+  const chatSnapshot = useSyncExternalStore(subscribeAiChat, getAiChatSnapshot, getAiChatSnapshot);
+  const { messages, draft, pendingImages, liveStatus, inFlight: isAiPending, lastError: lastChatError } = chatSnapshot;
+  const setMessages = updateAiChatMessages;
+  const setDraft = setAiChatDraft;
+  const setPendingImages = setAiChatPendingImages;
+
   const listModelsMutation = useListAiModels();
-  const runAgent = useRunAiAgent();
   const executeTool = useExecuteAiTool();
 
   const [config, setConfig] = useState<StoredAiAgentConfig>(() => loadStoredAiConfig());
   const [memories, setMemories] = useState<string[]>(() => loadStoredMemories());
   const [newMemoryDraft, setNewMemoryDraft] = useState('');
   const [defaultMemAccount, setDefaultMemAccount] = useState('');
-  const [messages, setMessages] = useState<AiChatItem[]>(() => loadAiThread());
-  const [draft, setDraft] = useState('');
-  const [pendingImages, setPendingImages] = useState<AiImageAttachment[]>([]);
-  const [liveStatus, setLiveStatus] = useState('Understanding your request…');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -861,7 +868,6 @@ export function AiAgentWorkspace({
     | { ok: false; message: string; at: number }
     | null
   >(null);
-  const [lastChatError, setLastChatError] = useState<string | null>(null);
   // The server's probe verdict from the last settings save/load (P1-2):
   // READY only when the provider actually answered.
   const [serverHealth, setServerHealth] = useState<{
@@ -905,7 +911,7 @@ export function AiAgentWorkspace({
   // Changing provider, key, model or base URL invalidates the last probe.
   useEffect(() => {
     setLastTest(null);
-    setLastChatError(null);
+    clearAiChatError();
     setServerHealth(null);
   }, [config.provider, activeEntry.apiKey, activeEntry.model, activeEntry.baseUrl]);
 
@@ -1164,12 +1170,8 @@ export function AiAgentWorkspace({
   };
 
   useEffect(() => {
-    saveAiThread(messages);
-  }, [messages]);
-
-  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, runAgent.isPending, liveStatus, view]);
+  }, [messages.length, isAiPending, liveStatus, view]);
 
   const updateActiveEntry = (patch: Partial<typeof activeEntry>) => {
     setConfig((prev) => ({
@@ -1193,7 +1195,7 @@ export function AiAgentWorkspace({
         baseUrl: activeEntry.baseUrl,
       });
       setLastTest({ ok: true, provider: res.provider, model: res.model, at: Date.now() });
-      setLastChatError(null);
+      clearAiChatError();
       toast.success(`Connected to ${res.provider} (${res.model})`);
     } catch (error) {
       const msg =
@@ -1252,7 +1254,7 @@ export function AiAgentWorkspace({
   const handleSend = async (overrideText?: string) => {
     const prompt = (overrideText ?? draft).trim();
     const attached = overrideText ? [] : pendingImages;
-    if ((!prompt && attached.length === 0) || runAgent.isPending) return;
+    if ((!prompt && attached.length === 0) || isAiPending) return;
     if (!isConfigured) {
       setView('setup');
       toast.error('Set up your AI API key first.');
@@ -1265,82 +1267,34 @@ export function AiAgentWorkspace({
       content: prompt || 'Inspect this receipt image and extract transaction details.',
       ...(attached.length > 0 ? { images: attached } : {}),
     };
-    const nextThread = [...messages, userItem];
-    setMessages(nextThread);
-    if (!overrideText) {
-      setDraft('');
-      setPendingImages([]);
-    }
-    setLiveStatus(
+
+    const initialStatus =
       attached.length > 0
         ? `Scanning receipt with ${activeEntry.visionModel || activePreset?.defaultVisionModel || activeEntry.model}…`
-        : `Asking ${activePreset?.label ?? 'AI'}…`,
-    );
+        : `Asking ${activePreset?.label ?? 'AI'}…`;
 
-    try {
-      const result = await runAgent.mutateAsync({
+    const outcome = await runAiAgentTurnInBackground({
+      queryClient,
+      userItem,
+      initialStatus,
+      clearComposer: !overrideText,
+      payload: {
         provider: config.provider,
         apiKey: activeEntry.apiKey,
         model: activeEntry.model,
         visionModel: activeEntry.visionModel || activePreset?.defaultVisionModel || activeEntry.model,
         baseUrl: activeEntry.baseUrl,
-        messages: nextThread
-          .filter((item) => item.id !== 'welcome')
-          .map((item, idx, list) => {
-            const isLatestUser = idx === list.length - 1 && item.role === 'user';
-            const attachedImages = item.images?.filter((img) => Boolean(img.base64)) ?? [];
-            if (!isLatestUser && attachedImages.length > 0) {
-              const marker = `[${attachedImages.length} prior receipt image${attachedImages.length === 1 ? '' : 's'} omitted from follow-up]`;
-              return {
-                role: item.role,
-                content: item.content ? `${item.content}\n${marker}` : marker,
-              };
-            }
-            return {
-              role: item.role,
-              content: item.content,
-              ...(attachedImages.length > 0
-                ? {
-                    images: attachedImages.map((img) => ({ mimeType: img.mimeType, base64: img.base64 })),
-                  }
-                : {}),
-            };
-          }),
         memories,
         writePolicy: config.writePolicy,
         writeMode: config.writeMode,
-        onStatus: (statusText) => setLiveStatus(statusText),
-      });
-
-      if (result.memoryOperations?.length) {
-        const nextMemories = applyMemoryMutations(memories, result.memoryOperations);
+      },
+      onMemoriesSaved: (nextMemories) => {
         setMemories(nextMemories);
         syncSettingsToServer(config, nextMemories);
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: 'assistant',
-          content: result.reply,
-          executedTools: result.executedTools,
-          pendingActions: result.pendingActions,
-          memoryOperations: result.memoryOperations,
-          resolvedIds: [],
-          skippedIds: [],
-        },
-      ]);
-    } catch (error) {
-      const msg =
-        (error as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error ??
-        (error instanceof Error ? error.message : 'AI request failed');
-      setLastChatError(msg);
-      toast.error(msg);
-      setMessages((prev) => [
-        ...prev,
-        { id: `e_${Date.now()}`, role: 'assistant', content: `Error: ${msg}` },
-      ]);
+      },
+    });
+    if (!outcome.ok && outcome.error) {
+      toast.error(outcome.error);
     }
   };
 
@@ -1510,7 +1464,7 @@ export function AiAgentWorkspace({
               size="icon-sm"
               aria-label="New conversation"
               title="New conversation"
-              onClick={() => setMessages(INITIAL_AI_MESSAGES)}
+              onClick={() => resetAiChatSession()}
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </Button>
@@ -2166,7 +2120,7 @@ export function AiAgentWorkspace({
                 <button
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
-                  disabled={runAgent.isPending}
+                  disabled={isAiPending}
                   className="mt-4 inline-flex items-center gap-2 rounded-full border border-dashed border-primary/45 bg-primary/8 px-3.5 py-1.5 text-[12px] font-semibold text-primary-strong transition-all hover:border-primary hover:bg-primary/12 disabled:opacity-50"
                 >
                   <ImagePlus className="h-3.5 w-3.5" />
@@ -2181,7 +2135,7 @@ export function AiAgentWorkspace({
                         key={item.prompt}
                         type="button"
                         onClick={() => void handleSend(item.prompt)}
-                        disabled={runAgent.isPending}
+                        disabled={isAiPending}
                         className="group flex items-start gap-2.5 rounded-2xl border border-border/80 bg-card/85 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/45 hover:bg-surface disabled:opacity-50"
                       >
                         <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong transition-colors group-hover:bg-primary/15">
@@ -2374,7 +2328,7 @@ export function AiAgentWorkspace({
               );
             })}
 
-            {runAgent.isPending ? (
+            {isAiPending ? (
               <div className="flex items-center gap-2.5 py-1 text-[13px] text-muted-foreground">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full border border-primary/25 bg-primary/10 text-primary-strong">
                   <AiAssistantMark className="h-3.5 w-3.5 animate-pulse" />
@@ -2452,13 +2406,13 @@ export function AiAgentWorkspace({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    if ((draft.trim() || pendingImages.length > 0) && !runAgent.isPending) {
+                    if ((draft.trim() || pendingImages.length > 0) && !isAiPending) {
                       void handleSend();
                     }
                   }
                 }}
                 placeholder="Ask anything, log an expense, or paste a receipt…"
-                disabled={runAgent.isPending}
+                disabled={isAiPending}
                 className="min-h-[42px] max-h-[140px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground/65 disabled:opacity-50"
               />
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-0.5">
@@ -2467,7 +2421,7 @@ export function AiAgentWorkspace({
                     type="button"
                     aria-label="Upload receipt or bill image"
                     title="Upload receipt or bill image"
-                    disabled={runAgent.isPending || pendingImages.length >= 3}
+                    disabled={isAiPending || pendingImages.length >= 3}
                     onClick={() => imageInputRef.current?.click()}
                     className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-surface/80 px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-50"
                   >
@@ -2507,10 +2461,10 @@ export function AiAgentWorkspace({
                     size="icon"
                     variant="cta"
                     aria-label="Send message"
-                    disabled={(!draft.trim() && pendingImages.length === 0) || runAgent.isPending}
+                    disabled={(!draft.trim() && pendingImages.length === 0) || isAiPending}
                     className="h-8 w-8 shrink-0 rounded-full shadow-xs"
                   >
-                    {runAgent.isPending ? (
+                    {isAiPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <ArrowUp className="h-4 w-4" strokeWidth={2.4} />

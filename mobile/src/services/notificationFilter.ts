@@ -179,8 +179,58 @@ export interface CaptureCheckInput {
 
 export interface CaptureCheckResult {
   capture: boolean;
-  reason?: 'empty' | 'ignored' | 'app_not_selected' | 'keyword_mismatch';
+  reason?: 'empty' | 'ignored' | 'app_not_selected' | 'keyword_mismatch' | 'non_transaction';
   matchedKeyword?: string;
+}
+
+const COMPLETED_TX_VERB_RE =
+  /\b(debited|credited|spent|paid|sent\s+(?:rs\.?|inr|₹)|received\s+(?:rs\.?|inr|₹)|transferred|withdrawn|refunded|refund\s+of|refund\s+(?:rs\.?|inr|₹)|purchase\s+of|charged\s+(?:rs\.?|inr|₹)|payment\s+of\s+(?:rs\.?|inr|₹)|payment\s+successful|tx(?:n)?\s+(?:of|for)\s+(?:rs\.?|inr|₹))\b/i;
+
+const NON_TRANSACTION_PATTERNS: readonly RegExp[] = [
+  // OTPs & verification codes
+  /\b(otp|one[- ]time password|verification code|security code|do not share)\b/i,
+  // Promotions & scratch cards
+  /\b(scratch card|scratch cards|reward[s]? (?:unlocked|waiting)|win up to|spin the wheel|cashback offer|offer expires|exclusive offer|pre[- ]?approved)\b/i,
+  // Bill due / eStatement reminders (not actual payments)
+  /\b(e[- ]?statement|statement (?:is )?(?:ready|generated|available)|bill\b.{0,30}\bdue|due (?:on|in \d+ day|tomorrow|today)|minimum (?:amount )?due|total (?:amount )?due|payment due|reminder)\b/i,
+  // Card/UPI setup & activation
+  /\b(activate (?:your )?card|card activation|upi handle (?:is )?ready|set (?:your )?upi pin|upi pin|complete (?:your )?kyc|verify your)\b/i,
+  // AutoPay / mandate lifecycle updates (not debits)
+  /\b(autopay|mandate)\b.{0,40}\b(paused|created|set up|setup|cancelled|canceled|revoked|modified|updated|scheduled|resumed|expired)\b/i,
+  // Balance / holdings / portfolio summaries
+  /\b(fund(?:s)?\s*(?:&|and)\s*securities\s*balance(?:s)?|available balance is|current balance is|ledger balance|portfolio value|account summary|balance alert)\b/i,
+  // Failed / declined transactions
+  /\b(payment failed|transaction failed|txn failed|declined|unsuccessful|could not be processed|info received)\b/i,
+];
+
+/**
+ * Returns true when an alert is clearly a reminder, promo, OTP, setup notice,
+ * balance check, mandate lifecycle update, or failed alert rather than an actual
+ * completed debit/credit/refund/transfer.
+ */
+export function isNonTransactionNotification(textRaw: string): boolean {
+  const text = normalizeFilterText(textRaw);
+  if (!text) return true;
+  if (NON_TRANSACTION_PATTERNS.some((re) => re.test(text))) {
+    // Allow genuine refund/debit/credit alerts that happen to contain words like "reminder" or "info"
+    const hasCompletedDebitOrCredit =
+      /\b(debited|credited|spent|withdrawn|refunded|refund\s+(?:rs\.?|inr|₹)|paid\s+(?:rs\.?|inr|₹)|transferred\s+(?:rs\.?|inr|₹))\b/i.test(
+        text,
+      ) && !/\b(failed|declined|unsuccessful|due\s+(?:on|in)|activate|paused|revoked|cancelled|canceled|e[- ]?statement)\b/i.test(text);
+    // Keep "AutoPay created/paused" and "bill due" excluded even if money amount appears
+    const isMandateOrDue =
+      /\b(e[- ]?statement|bill\b.{0,30}\bdue|due (?:on|in \d+ day)|autopay.{0,30}(?:paused|created|cancelled|revoked)|mandate.{0,30}(?:paused|created|cancelled|revoked)|activate (?:your )?card|scratch card|fund(?:s)?\s*(?:&|and)\s*securities)\b/i.test(
+        text,
+      );
+    if (isMandateOrDue || !hasCompletedDebitOrCredit) {
+      return true;
+    }
+  }
+  // Bare "received" with no amount and no completed payment verb is usually non-financial
+  if (/\binfo received\b/i.test(text) && !COMPLETED_TX_VERB_RE.test(text)) {
+    return true;
+  }
+  return false;
 }
 
 export function findMatchingKeyword(
@@ -225,8 +275,14 @@ export function shouldCaptureNotification(input: CaptureCheckInput): CaptureChec
     return { capture: false, reason: 'app_not_selected' };
   }
 
+  const combinedText = `${title} ${text} ${subText}`;
+
+  if (isNonTransactionNotification(combinedText)) {
+    return { capture: false, reason: 'non_transaction' };
+  }
+
   if (input.keywordFilterEnabled && input.keywords.length > 0) {
-    const matched = findMatchingKeyword(`${title} ${text} ${subText}`, input.keywords);
+    const matched = findMatchingKeyword(combinedText, input.keywords);
     if (!matched) {
       return { capture: false, reason: 'keyword_mismatch' };
     }

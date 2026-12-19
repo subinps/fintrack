@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   FlatList,
   Image,
@@ -115,8 +115,18 @@ import {
   type PersistedChatImage,
 } from '../src/services/chatHistory';
 import {
+  getActiveChatSnapshot,
+  getLiveMessagesForChat,
+  runMobileChatTurnInBackground,
+  setActiveChatDraft,
+  setActiveChatPendingImages,
+  setLastActiveChatId,
+  setLiveMessagesForChat,
+  subscribeActiveChat,
+  subscribeActiveChatSettled,
+} from '../src/services/activeAiChat';
+import {
   executeMobilePendingAction,
-  runMobileAgentTurn,
   type MobileExecutedTool,
   type MobilePendingAction,
   type MobileSuggestedAccountSpec,
@@ -822,25 +832,51 @@ export default function AiAgentScreen() {
   const [engineConfig, setEngineConfig] = useState<AiEngineConfig | null>(null);
   const [memories, setMemories] = useState<string[]>([]);
 
-  const [activeChatId, setActiveChatId] = useState<string>(() => paramChatId || (paramShareId ? shareChatId(paramShareId) : createChatThreadId()));
-  const [messages, setMessages] = useState<ChatBubble[]>([WELCOME_BUBBLE]);
+  const chatSnapshot = useSyncExternalStore(
+    subscribeActiveChat,
+    getActiveChatSnapshot,
+    getActiveChatSnapshot,
+  );
+  const [activeChatId, setActiveChatId] = useState<string>(() => {
+    if (paramChatId) return paramChatId;
+    if (paramShareId) return shareChatId(paramShareId);
+    return chatSnapshot.inFlightChatId || chatSnapshot.lastActiveChatId || createChatThreadId();
+  });
+  const [messages, setMessages] = useState<ChatBubble[]>(() => {
+    const initialId = paramChatId || (paramShareId ? shareChatId(paramShareId) : chatSnapshot.inFlightChatId || chatSnapshot.lastActiveChatId || '');
+    const live = initialId ? getLiveMessagesForChat(initialId) : null;
+    if (live && live.length > 0) {
+      return live[0]?.id === 'welcome' ? live : [WELCOME_BUBBLE, ...live];
+    }
+    return [WELCOME_BUBBLE];
+  });
   const [allThreads, setAllThreads] = useState<ChatThread[]>([]);
   const [historySheetOpen, setHistorySheetOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | 'SHARE' | 'CHAT'>('ALL');
   const [failedThumbUris, setFailedThumbUris] = useState<Record<string, boolean>>({});
   const visibleMessages = useMemo(() => messages.filter((msg) => msg.id !== 'welcome'), [messages]);
-  const [draft, setDraft] = useState('');
-  const [pendingImages, setPendingImages] = useState<AgentImageAttachment[]>([]);
+  const draft = chatSnapshot.draft;
+  const setDraft = setActiveChatDraft;
+  const pendingImages = chatSnapshot.pendingImages;
+  const setPendingImages = setActiveChatPendingImages;
   const [attachingImage, setAttachingImage] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ uri: string; title?: string } | null>(null);
-  const [sending, setSending] = useState(false);
+  const sending = chatSnapshot.inFlightChatId === activeChatId;
   const [backgroundProcessing, setBackgroundProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('Thinking…');
+  const statusText = sending
+    ? chatSnapshot.liveStatus
+    : backgroundProcessing
+      ? 'Processing receipt in background with fynd.money AI…'
+      : 'Thinking…';
+  const setStatusText = useCallback((_next: string) => {
+    // Live status is managed by activeAiChat store while a turn runs.
+  }, []);
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const handledShareIdsRef = useRef<Set<string>>(new Set());
   const handledRouteKeyRef = useRef<string | null>(null);
-  const sendingRef = useRef(false);
+  const explicitlyStartedNewRef = useRef(false);
+  const sendingRef = useRef(sending);
   const messagesRef = useRef(messages);
   const activeChatIdRef = useRef(activeChatId);
 
@@ -854,6 +890,7 @@ export default function AiAgentScreen() {
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
+    setLastActiveChatId(activeChatId);
   }, [activeChatId]);
 
   const refreshEngineAndMemories = useCallback(() => {
@@ -928,19 +965,35 @@ export default function AiAgentScreen() {
 
   const loadThreadIntoView = useCallback((thread: ChatThread) => {
     activeChatIdRef.current = thread.id;
+    setLastActiveChatId(thread.id);
     setActiveChatId(thread.id);
     const hydrated: ChatBubble[] = [WELCOME_BUBBLE, ...thread.messages];
     messagesRef.current = hydrated;
+    setLiveMessagesForChat(thread.id, hydrated);
     setMessages(hydrated);
     const bgActive =
       thread.source === 'share' &&
       thread.status === 'processing' &&
       Boolean(thread.shareId && isShareActiveInFlight(thread.shareId));
     setBackgroundProcessing(bgActive);
-    if (bgActive) {
-      setStatusText('Processing receipt in background with fynd.money AI…');
-    }
   }, []);
+
+  useEffect(() => {
+    return subscribeActiveChatSettled(({ chatId, hadWrites, hadMemoryOps }) => {
+      if (hadWrites) invalidateLedger();
+      if (hadMemoryOps) {
+        void getAiMemories().then(setMemories).catch(() => undefined);
+      }
+      if (chatId === activeChatIdRef.current) {
+        const live = getLiveMessagesForChat(chatId);
+        if (live && live.length > 0) {
+          const next = live[0]?.id === 'welcome' ? live : [WELCOME_BUBBLE, ...live];
+          messagesRef.current = next;
+          setMessages(next);
+        }
+      }
+    });
+  }, [invalidateLedger]);
 
   const persistMessagesForChat = useCallback(
     async (
@@ -1010,6 +1063,7 @@ export default function AiAgentScreen() {
         activeChatIdRef.current = targetChatId;
         setActiveChatId(targetChatId);
       }
+      setLastActiveChatId(targetChatId);
 
       const hydratedImages: AgentImageAttachment[] = [];
       for (const img of imagesToSend) {
@@ -1061,142 +1115,49 @@ export default function AiAgentScreen() {
           : [...base, userMsg];
 
       messagesRef.current = nextHistory;
+      setLiveMessagesForChat(targetChatId, nextHistory);
       setMessages(nextHistory);
-      if (options?.clearComposer) {
-        setDraft('');
-        setPendingImages([]);
-      }
       setBackgroundProcessing(false);
       sendingRef.current = true;
-      setSending(true);
-      setStatusText(
-        hydratedImages.length > 0
-          ? 'Reading your uploaded screenshot…'
-          : 'Understanding your request…',
-      );
 
-      await persistMessagesForChat(targetChatId, nextHistory, {
-        source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
-        ...(options?.shareId ? { shareId: options.shareId } : {}),
-        ...(options?.shareId ? { status: 'processing', errorMessage: null } : {}),
+      const outcome = await runMobileChatTurnInBackground({
+        targetChatId,
+        history: nextHistory,
+        hydratedImages,
+        clearComposer: Boolean(options?.clearComposer),
+        threadSource: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
+        shareId: options?.shareId,
+        retryShareId: options?.retryShareId,
+        writeModeOverride: options?.writeModeOverride,
+        writePolicyOverride: options?.writePolicyOverride,
+        initialStatus:
+          hydratedImages.length > 0
+            ? 'Reading your uploaded screenshot…'
+            : 'Understanding your request…',
+        onErrorToast: (msg) => snackbar.show({ message: msg, tone: 'expense' }),
       });
 
-      try {
-        const nonWelcome = nextHistory.filter((m) => m.id !== 'welcome');
-        const apiMessages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }> = [];
-        for (let i = 0; i < nonWelcome.length; i += 1) {
-          const m = nonWelcome[i];
-          const isLast = i === nonWelcome.length - 1;
-          if (isLast && m.role === 'user' && hydratedImages.length > 0) {
-            apiMessages.push({ role: m.role, content: m.content, images: hydratedImages });
-          } else {
-            apiMessages.push({ role: m.role, content: m.content });
-          }
-        }
-
-        const result = await runMobileAgentTurn(
-          apiMessages,
-          (status) => {
-            setStatusText(status);
-          },
-          options?.writeModeOverride || options?.writePolicyOverride
-            ? {
-                ...(options.writeModeOverride ? { writeMode: options.writeModeOverride } : {}),
-                ...(options.writePolicyOverride ? { writePolicy: options.writePolicyOverride } : {}),
-              }
-            : undefined,
-        );
-
-        if (result.memoryOperations?.length) {
-          setMemories(await getAiMemories());
-        }
-
-        const drafted = extractDraftTransactions(result.executedTools);
-        if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError) || drafted.length > 0) {
-          invalidateLedger();
-        }
-
-        const assistantMsg: ChatBubble = {
-          id: `assistant_${Date.now()}`,
-          role: 'assistant',
-          content: result.reply,
-          createdAt: Date.now(),
-          executedTools: result.executedTools,
-          pendingActions: result.pendingActions,
-          resolvedActionIds: [],
-          skippedActionIds: [],
-        };
-        const updatedHistory = [...messagesRef.current, assistantMsg];
-        messagesRef.current = updatedHistory;
-        setMessages(updatedHistory);
-
-        const persistedThread = await persistMessagesForChat(targetChatId, updatedHistory, {
-          source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
-          ...(options?.shareId ? { shareId: options.shareId } : {}),
-          ...(drafted.length > 0
-            ? { status: 'drafted', draftTransactionIds: drafted.map((d) => d.id), errorMessage: null }
-            : result.pendingActions.length > 0
-              ? { status: 'needs_input', errorMessage: null }
-              : {}),
-        });
-        if (!options?.shareId && persistedThread.shareId && drafted.length > 0) {
-          const summaryTitle =
-            drafted.length === 1
-              ? `Draft saved · ${drafted[0].description}`
-              : `${drafted.length} drafts saved`;
-          await markShareOutcome(persistedThread.shareId, {
-            status: 'drafted',
-            summary: summaryTitle,
-            message: result.reply,
-          });
-          await updateShareHistoryEntry(persistedThread.shareId, {
-            chatId: targetChatId,
-            status: 'drafted',
-            summary: summaryTitle,
-            message: result.reply,
-            draftTransactionIds: drafted.map((d) => d.id),
-            retryPayload: null,
-          });
-        }
-
-        return {
-          ok: true,
-          reply: result.reply,
-          executedTools: result.executedTools,
-          pendingActions: result.pendingActions,
-        };
-      } catch (error) {
-        const msg = errorMessage(error, 'Could not reach AI engine');
-        const errBubble: ChatBubble = {
-          id: `err_${Date.now()}`,
-          role: 'assistant',
-          content: msg,
-          createdAt: Date.now(),
-          isError: true,
-          ...(options?.retryShareId ? { retryShareId: options.retryShareId } : {}),
-        };
-        const updatedHistory = [...messagesRef.current, errBubble];
-        messagesRef.current = updatedHistory;
-        setMessages(updatedHistory);
-        await persistMessagesForChat(targetChatId, updatedHistory, {
-          source: options?.threadSource ?? (options?.shareId ? 'share' : 'chat'),
-          ...(options?.shareId ? { shareId: options.shareId } : {}),
-          status: 'error',
-          errorMessage: msg,
-        });
-        snackbar.show({ message: msg, tone: 'expense' });
-        return {
-          ok: false,
-          executedTools: [],
-          pendingActions: [],
-          errorMessage: msg,
-        };
-      } finally {
-        sendingRef.current = false;
-        setSending(false);
+      const refreshedLive = getLiveMessagesForChat(targetChatId);
+      if (refreshedLive && activeChatIdRef.current === targetChatId) {
+        const hydratedLive = refreshedLive[0]?.id === 'welcome' ? refreshedLive : [WELCOME_BUBBLE, ...refreshedLive];
+        messagesRef.current = hydratedLive;
+        setMessages(hydratedLive);
       }
+      if (outcome.hadMemoryOps) {
+        setMemories(await getAiMemories());
+      }
+      if (outcome.hadWrites) {
+        invalidateLedger();
+      }
+      return {
+        ok: outcome.ok,
+        reply: outcome.reply,
+        executedTools: outcome.executedTools,
+        pendingActions: outcome.pendingActions,
+        errorMessage: outcome.errorMessage,
+      };
     },
-    [invalidateLedger, loadThreadIntoView, persistMessagesForChat, snackbar],
+    [invalidateLedger, loadThreadIntoView, snackbar],
   );
 
   const processSharedPayload = useCallback(
@@ -1580,7 +1541,33 @@ export default function AiAgentScreen() {
   useFocusEffect(
     useCallback(() => {
       refreshEngineAndMemories();
-      void getShareHistory().then(() => getChatThreads().then(setAllThreads));
+      void getShareHistory()
+        .then(() => getChatThreads())
+        .then((threads) => {
+          setAllThreads(threads);
+          // When reopening `/ai-agent` without route params, resume the in-flight or most recent thread
+          // instead of resetting the user to a blank chat.
+          if (paramChatId || paramShareId || explicitlyStartedNewRef.current) return;
+          const hasOnlyWelcome = messagesRef.current.filter((m) => m.id !== 'welcome').length === 0;
+          if (!hasOnlyWelcome) return;
+          const snap = getActiveChatSnapshot();
+          const preferredId = snap.inFlightChatId || snap.lastActiveChatId;
+          const livePreferred = preferredId ? getLiveMessagesForChat(preferredId) : null;
+          if (preferredId && livePreferred && livePreferred.filter((m) => m.id !== 'welcome').length > 0) {
+            activeChatIdRef.current = preferredId;
+            setActiveChatId(preferredId);
+            const hydrated = livePreferred[0]?.id === 'welcome' ? livePreferred : [WELCOME_BUBBLE, ...livePreferred];
+            messagesRef.current = hydrated;
+            setMessages(hydrated);
+            return;
+          }
+          const resumeTarget =
+            (preferredId ? threads.find((t) => t.id === preferredId && t.messages.length > 0) : undefined) ??
+            threads.find((t) => t.messages.length > 0);
+          if (resumeTarget) {
+            loadThreadIntoView(resumeTarget);
+          }
+        });
       void consumePendingReceiptPhoto().then((res) => {
         if (res.files.length > 0) {
           void attachPickedFiles(res.files);
@@ -1632,12 +1619,15 @@ export default function AiAgentScreen() {
   }, [messages.length, sending, backgroundProcessing, statusText, pendingImages.length]);
 
   const handleResetChat = () => {
+    explicitlyStartedNewRef.current = true;
     const freshId = createChatThreadId();
     activeChatIdRef.current = freshId;
+    setLastActiveChatId(freshId);
     setActiveChatId(freshId);
     setBackgroundProcessing(false);
     const resetMsgs = [WELCOME_BUBBLE];
     messagesRef.current = resetMsgs;
+    setLiveMessagesForChat(freshId, resetMsgs);
     setMessages(resetMsgs);
     setDraft('');
     setPendingImages([]);
