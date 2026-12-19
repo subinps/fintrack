@@ -719,10 +719,14 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             };
             return fn(tx);
         }) as any;
-        prisma.notification.create = (async () => ({ id: 1 })) as any;
+        const notifications: any[] = [];
+        prisma.notification.create = (async (args: any) => {
+            notifications.push(args?.data);
+            return { id: notifications.length };
+        }) as any;
         prisma.pushToken.findMany = (async () => []) as any;
 
-        await addExpense('user-b', 'grp-auto', {
+        const result = await addExpense('user-b', 'grp-auto', {
             description: 'Dinner out',
             amountPaise: 20000n,
             paidById: 'mem-b',
@@ -731,18 +735,20 @@ describe('splits service unit flows (A+B+C shared ledger effects)', () => {
             categoryAccountId: 250,
         });
 
-        // H6: Alice's share auto-posts to HER OWN default expense account
-        // (150) — never to Bob's 250 — instead of silently not posting.
+        // Explicit-category-only posting: Bob posts with his chosen category (250),
+        // while Alice stays unposted until she picks her own category and gets notified.
         assert.deepEqual(
-            [...postedTxUsers].sort(),
-            ['user-a', 'user-b'],
-            'Bob posts with his chosen category; Alice posts to her own default category (H6)',
+            postedTxUsers,
+            ['user-b'],
+            'Only the creator with an owned explicit category account should auto-post',
         );
-        assert.deepEqual([...completedShareUpdates].sort(), ['mem-a', 'mem-b']);
-        const aliceTx = postedTxArgs.find((tx: any) => tx.userId === 'user-a');
+        assert.deepEqual(completedShareUpdates, ['mem-b']);
+        assert.equal(result.autoPostFailures.length, 1);
+        assert.equal(result.autoPostFailures[0]?.memberId, 'mem-a');
+        assert.equal(result.autoPostFailures[0]?.code, 'CATEGORY_ACCOUNT_REQUIRED');
         assert.ok(
-            aliceTx.splits.create.every((split: any) => split.accountId !== 250),
-            "Alice's entry must never touch Bob's category account 250",
+            notifications.some((n) => n?.userId === 'user-a' && n?.type === 'split_post_failed'),
+            'Alice should be notified to choose her category manually',
         );
     });
 

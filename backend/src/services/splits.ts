@@ -2409,16 +2409,21 @@ async function autoPost(groupId: string, expenseId: string, confirmLargeAmount =
             const explicitOrDefault = isPayer
                 ? member.postAccountId ?? expense.accountId ?? null
                 : null;
-            // H6: AUTO resolves each member's OWN default category (their books,
-            // category-name match then first matching account) instead of
-            // requiring the creator's category account for everyone.
+            // Explicit-category-only posting: only members who own an explicit
+            // category account auto-post; others stay unposted until they pick
+            // their own category in Shared Splits (with notification surfaced).
             const result = await postEntryForMember(
                 member.userId,
                 group.userId,
                 member,
                 expense,
                 explicitOrDefault,
-                { categoryAccountId: null, confirmLargeAmount: effectiveConfirmLargeAmount, confirmOverdraft: true },
+                {
+                    categoryAccountId: null,
+                    requireExplicitCategory: true,
+                    confirmLargeAmount: effectiveConfirmLargeAmount,
+                    confirmOverdraft: true,
+                },
             );
             posted.push({ memberId: member.id, transactionId: result.transactionId });
         } catch (error) {

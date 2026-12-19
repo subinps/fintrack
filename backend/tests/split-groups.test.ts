@@ -158,9 +158,15 @@ describe('linked split groups', () => {
         const ownerShareBefore = expenseBefore.shares.find((s: any) => s.memberId === ownerMemberId);
         const guestShareBefore = expenseBefore.shares.find((s: any) => s.memberId === guestMemberId);
         assert.ok(ownerShareBefore?.transactionId, 'creator share with chosen category account auto-posts');
-        // H6: the other member's share now auto-posts to their own default
-        // category account instead of silently waiting for a manual choice.
-        assert.ok(guestShareBefore?.transactionId, 'other member share auto-posts to their default category (H6)');
+        assert.equal(guestShareBefore?.transactionId, null, 'other member must choose their own expense/asset/liability/income account');
+
+        // Guest explicitly chooses which Expense/Asset/Liability/Income account to book their share under.
+        const postedGuest = await api(`/api/splits/groups/${groupId}/expenses/${expenseBefore.id}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: { categoryAccountId: guest.accounts.food },
+        });
+        assert.equal(postedGuest.status, 201, JSON.stringify(postedGuest.body));
 
         const detailAfter = await api(`/api/splits/groups/${groupId}`, { token: guest.token });
         assert.ok(
@@ -239,16 +245,22 @@ describe('linked split groups', () => {
         const settled = final.body.data.expenses.find((entry: any) => entry.id === expense.id);
         assert.equal(settled.status, 'APPROVED');
         assert.equal(final.body.data.totalPaise, '100000');
-        // H6: unanimous approval auto-posts both shares — the guest's to
-        // their own default category instead of waiting for a manual choice.
+        // Unanimous approval auto-posts the creator's explicit category share; guest chooses their own category via post-share.
         const ownerShareAfterApprove = settled.shares.find((s: any) => s.memberId === ownerMemberId);
         const guestShareAfterApprove = settled.shares.find((s: any) => s.memberId === guestMemberId);
         assert.ok(ownerShareAfterApprove?.transactionId, 'approval auto-posts creator share with explicit category');
-        assert.ok(guestShareAfterApprove?.transactionId, 'approval auto-posts guest share to their default category (H6)');
+        assert.equal(guestShareAfterApprove?.transactionId, null, 'invited member still picks their own category account');
+
+        const guestPosted = await api(`/api/splits/groups/${groupId}/expenses/${expense.id}/post`, {
+            method: 'POST',
+            token: guest.token,
+            body: { categoryAccountId: guest.accounts.food },
+        });
+        assert.equal(guestPosted.status, 201, JSON.stringify(guestPosted.body));
 
         const afterGuestPost = await api(`/api/splits/groups/${groupId}`, { token: owner.token });
         const settledFinal = afterGuestPost.body.data.expenses.find((entry: any) => entry.id === expense.id);
-        assert.ok(settledFinal.shares.every((share: any) => share.transactionId), 'both shares posted after approval');
+        assert.ok(settledFinal.shares.every((share: any) => share.transactionId), 'both shares posted after approval and category choice');
     });
 
     it('rejects an expense outright when one member declines it', async () => {
@@ -478,8 +490,14 @@ describe('linked split groups', () => {
 
         const guestExpense = added.body.data.expenses[0];
         assert.ok(guestExpense.myShareTransactionId, 'payer creator should have their full transaction posted');
-        // H6: the owner's share auto-posts to their default category too.
-        assert.ok(guestExpense.transactionId, 'owner share auto-posts to their default category (H6)');
+        assert.equal(guestExpense.transactionId, null, 'owner share should wait until owner chooses their expense account');
+
+        const ownerPost = await api(`/api/splits/groups/${groupId}/expenses/${guestExpense.id}/post`, {
+            method: 'POST',
+            token: owner.token,
+            body: { categoryAccountId: owner.accounts.food },
+        });
+        assert.equal(ownerPost.status, 201, JSON.stringify(ownerPost.body));
 
         const guestLedgerEntry = await prisma.transaction.findUnique({
             where: { id: guestExpense.myShareTransactionId },
