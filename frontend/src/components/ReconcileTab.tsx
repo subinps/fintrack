@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { formatRupeeAmount, isLargeAmountPaise, rupeesDecimalToPaise } from '@/lib/money';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,17 +42,9 @@ import {
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { FIELD_HELP } from '@/lib/page-help';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const signed = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n) || n === 0) return money(0);
-  return `${n < 0 ? '−' : '+'}${money(n)}`;
-};
+const signed = (value: string | number | null | undefined) => formatRupeeAmount(value, { signed: true });
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -381,6 +374,9 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
   const previewMutation = useImportPreview();
   const commit = useImportCommit();
   const [result, setResult] = useState<{ posted: number; skipped: number; reconciled: number; failed: { index: number; error: string }[] } | null>(null);
+  const [largeConfirmed, setLargeConfirmed] = useState(false);
+  const [overdraftWarning, setOverdraftWarning] = useState<string | null>(null);
+  const [overdraftConfirmed, setOverdraftConfirmed] = useState(false);
 
   const categoryAccounts = accounts;
 
@@ -388,6 +384,9 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
     if (!file) return;
     try {
       const data = await previewMutation.mutateAsync({ file, accountId, mode });
+      setLargeConfirmed(false);
+      setOverdraftWarning(null);
+      setOverdraftConfirmed(false);
       setPreview(data);
       if (data.rows.length === 0) toast.error('No rows found in that file.');
     } catch (error) {
@@ -395,10 +394,13 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
     }
   };
 
+  const isLargeRow = (amount: string | null | undefined) => isLargeAmountPaise(rupeesDecimalToPaise(amount));
+  const committableRows = (preview?.rows ?? []).filter((row) => !row.error && !(mode === 'statement' && row.duplicate));
+  const largeRows = committableRows.filter((row) => isLargeRow(row.amount));
+
   const handleCommit = async () => {
     if (!preview) return;
-    const rows = preview.rows
-      .filter((row) => !row.error && !(mode === 'statement' && row.duplicate))
+    const rows = committableRows
       .map((row) => ({
         date: row.date,
         description: row.description,
@@ -408,11 +410,24 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
         externalId: row.externalId ?? null,
       }));
     try {
-      const data = await commit.mutateAsync({ accountId, mode, skipDuplicates: true, rows });
+      const data = await commit.mutateAsync({
+        accountId,
+        mode,
+        skipDuplicates: true,
+        rows,
+        ...(largeConfirmed ? { confirmLargeAmount: true } : {}),
+        ...(overdraftConfirmed ? { confirmOverdraft: true } : {}),
+      });
       setResult(data);
       toast.success(`Posted ${data.posted} entries${data.reconciled ? `, matched ${data.reconciled}` : ''}.`);
     } catch (error) {
-      toast.error((error as { response?: { data?: { error?: string } } }).response?.data?.error ?? 'Import failed.');
+      const body = (error as { response?: { data?: { error?: string; code?: string } } }).response?.data;
+      if (body?.code === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+        // P2-6: ask once, then the same Import button resends confirmed.
+        setOverdraftWarning(body.error ?? 'This import would take the account below zero.');
+        return;
+      }
+      toast.error(body?.error ?? 'Import failed.');
     }
   };
 
@@ -487,7 +502,12 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 <Button variant="outline" size="sm" onClick={() => { setPreview(null); setResult(null); }}>
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset
                 </Button>
-                <Button size="sm" onClick={handleCommit} disabled={commit.isPending || preview.rows.length === 0}>
+                <Button
+                  size="sm"
+                  onClick={handleCommit}
+                  disabled={commit.isPending || committableRows.length === 0 || (largeRows.length > 0 && !largeConfirmed) || (overdraftWarning !== null && !overdraftConfirmed)}
+                  title={committableRows.length === 0 ? 'Every row is already posted or unreadable' : largeRows.length > 0 && !largeConfirmed ? 'Confirm the large amounts first' : undefined}
+                >
                   {commit.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="mr-1.5 h-3.5 w-3.5" />}
                   Import
                 </Button>
@@ -495,6 +515,26 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
+            {overdraftWarning && (
+              <div role="alert" className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+                <p>{overdraftWarning}</p>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={overdraftConfirmed} onChange={(event) => setOverdraftConfirmed(event.target.checked)} />
+                  Post anyway — the account may go below zero
+                </label>
+              </div>
+            )}
+            {largeRows.length > 0 && (
+              <div role="alert" className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+                <p>
+                  {largeRows.length} row{largeRows.length === 1 ? '' : 's'} at or above ₹10,00,000 (highlighted below). Check them against the statement before importing — a misread column can post crore-scale entries.
+                </p>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={largeConfirmed} onChange={(event) => setLargeConfirmed(event.target.checked)} />
+                  I checked the large amounts against the statement
+                </label>
+              </div>
+            )}
             <div className="max-h-[26rem] overflow-auto rounded-control border border-border">
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <thead className="sticky top-0 bg-surface text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
@@ -507,11 +547,12 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 </thead>
                 <tbody className="divide-y divide-border">
                   {preview.rows.slice(0, 200).map((row) => (
-                    <tr key={row.index} className={cn(row.error && 'bg-danger-soft/40', row.duplicate && !row.error && 'bg-warning-soft/30')}>
+                    <tr key={row.index} className={cn(row.error && 'bg-danger-soft/40', row.duplicate && !row.error && 'bg-warning-soft/30', !row.error && isLargeRow(row.amount) && 'bg-warning/15 outline outline-1 outline-warning/40')}>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">{row.date || '-'}</td>
                       <td className="max-w-[18rem] truncate px-3 py-2 text-foreground">{row.description}</td>
                       <td className={cn('whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums', Number(row.amount) < 0 ? 'text-foreground' : 'text-success')}>
                         {row.amount ? signed(row.amount) : '-'}
+                        {!row.error && isLargeRow(row.amount) ? <span className="ml-2 rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning">Large</span> : null}
                       </td>
                       <td className="px-3 py-2">
                         {row.error ? (

@@ -6,6 +6,7 @@ import { resolveAccount } from '../services/account-resolver';
 import { liquidSubTypes } from '../lib/categories';
 import { rangeForMonth, type DateRange } from '../services/reports';
 import { startOfUtcDay } from '../services/recurring';
+import { canWriteAccount, type AuthenticatedToken } from '../services/tokens';
 
 export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
@@ -80,34 +81,85 @@ export async function getUserTimeZone(userId: string): Promise<string> {
     return normalizeTimeZone(user?.timezone);
 }
 
-export function resolveRange(input: { month?: string; from?: string; to?: string }, timeZone: string = DEFAULT_USER_TIMEZONE): DateRange {
-    if (input.month) return rangeForMonth(input.month);
-    const currentMonth = zonedMonthKey(new Date(), timeZone);
-    const from = parseDate(input.from) ?? rangeForMonth(currentMonth).from;
-    const to = parseDate(input.to);
-    if (to) return { from, to: new Date(to.getTime() + 86_400_000) };
-    return rangeForMonth(currentMonth);
+export interface ResolvedRange {
+    range: DateRange;
+    /** Inclusive YYYY-MM-DD bounds actually used, echoed back to callers. */
+    from: string;
+    to: string;
+    /** True when the caller gave no bounds and the current month was assumed. */
+    defaulted: boolean;
 }
 
-export async function resolveOrThrow(userId: string, query: string, type?: string | string[]) {
-    const result = await resolveAccount(userId, query, type ? { type } : {});
+const dayText = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * Resolves report bounds without silently discarding a lone `from`/`to`:
+ * one-sided bounds expand to that month, and the resolved bounds are echoed so
+ * callers (and users) can see exactly what was queried.
+ */
+export function resolveRangeBounds(
+    input: { month?: string; from?: string; to?: string },
+    timeZone: string = DEFAULT_USER_TIMEZONE
+): ResolvedRange {
+    const wrap = (range: DateRange, defaulted: boolean): ResolvedRange => ({
+        range,
+        from: dayText(range.from),
+        to: dayText(new Date(range.to.getTime() - 86_400_000)),
+        defaulted,
+    });
+    if (input.month) return wrap(rangeForMonth(input.month), false);
+    const from = parseDate(input.from);
+    const to = parseDate(input.to);
+    if (from && to) {
+        if (to.getTime() < from.getTime()) throw new Error('`to` must be on or after `from`');
+        return wrap({ from, to: new Date(to.getTime() + 86_400_000) }, false);
+    }
+    if (from) return wrap({ from, to: rangeForMonth(zonedMonthKey(from, timeZone)).to }, false);
+    if (to) return wrap({ from: rangeForMonth(zonedMonthKey(to, timeZone)).from, to: new Date(to.getTime() + 86_400_000) }, false);
+    return wrap(rangeForMonth(zonedMonthKey(new Date(), timeZone)), true);
+}
+
+export function resolveRange(input: { month?: string; from?: string; to?: string }, timeZone: string = DEFAULT_USER_TIMEZONE): DateRange {
+    return resolveRangeBounds(input, timeZone).range;
+}
+
+export async function resolveOrThrow(
+    userId: string,
+    query: string,
+    type?: string | string[],
+    options: { write?: boolean; includeArchived?: boolean } = {}
+) {
+    const result = await resolveAccount(userId, query, { ...(type ? { type } : {}), ...options });
     if (result.kind === 'found') return result.account;
     if (result.kind === 'ambiguous') {
         throw new Error(
             `"${query}" matches several accounts: ${result.candidates.map((candidate) => candidate.name).join(', ')}. Use a more specific name.`
         );
     }
-    throw new Error(
-        `No account matches "${query}".${
-            result.candidates.length ? ` Known accounts include ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}.` : ''
-        }`
-    );
+    const known = result.candidates.length
+        ? options.write
+            ? ` Closest accounts: ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}. Writes need the exact account name.`
+            : ` Known accounts include ${result.candidates.slice(0, 6).map((candidate) => candidate.name).join(', ')}.`
+        : '';
+    throw new Error(`No account matches "${query}".${known}`);
+}
+
+/** Write-path resolution: exact/alias names only, never a fuzzy guess (L21). */
+export async function resolveForWriteOrThrow(userId: string, query: string, type?: string | string[]) {
+    return resolveOrThrow(userId, query, type, { write: true });
 }
 
 /** Accepts an account id or a name; either way the row is checked against the token's user. */
-export async function accountFromRef(userId: string, ref: number | string, type?: string | string[]) {
-    const id = typeof ref === 'number' ? ref : (await resolveOrThrow(userId, ref, type)).id;
-    const account = await prisma.account.findFirst({ where: { id, userId } });
+export async function accountFromRef(
+    userId: string,
+    ref: number | string,
+    type?: string | string[],
+    options: { write?: boolean } = {}
+) {
+    const id = typeof ref === 'number' ? ref : (await resolveOrThrow(userId, ref, type, options)).id;
+    const account = await prisma.account.findFirst({
+        where: { id, userId, ...(options.write ? { deletedAt: null } : {}) },
+    });
     if (!account) throw new Error(`Account ${String(ref)} was not found`);
     if (type) {
         const allowed = Array.isArray(type) ? type : [type];
@@ -125,12 +177,138 @@ export async function defaultCashAccount(userId: string) {
     return account;
 }
 
+export const idempotencyKeyInput = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Retry-safe key: repeating the same call with the same key returns the original result instead of posting twice');
+
+export const confirmLargeAmountInput = z
+    .boolean()
+    .optional()
+    .describe('Set true to confirm an amount of Rs 10 lakh or more after a LARGE_AMOUNT_CONFIRMATION_REQUIRED error');
+
+export const confirmOverdraftInput = z
+    .boolean()
+    .optional()
+    .describe('Set true to confirm posting even though a cash/wallet account goes negative (OVERDRAFT_CONFIRMATION_REQUIRED)');
+
 export type ToolHandler = (args: any) => Promise<unknown>;
 export type Register = (name: string, description: string, inputSchema: Record<string, z.ZodType>, handler: ToolHandler) => void;
 
-/** What a tool module needs from the server: the user, and the audited registrars. */
+/** What a tool module needs from the server: the user, the token, and the audited registrars. */
 export interface ToolContext {
     userId: string;
+    token: AuthenticatedToken;
     read: Register;
     write: Register;
+}
+
+/* ------------------------------------------------------------------ write policy (C2, H3) */
+
+/**
+ * The write-mode and allowlist contract, enforced in the shared write path
+ * rather than per-tool convention:
+ *  - DRAFT tokens may only create DRAFT transactions (or CONFIRM-mode
+ *    recurring rules and non-AUTO split activity) and edit DRAFTs. They can
+ *    never complete, void or edit a COMPLETED transaction, create AUTO_POST
+ *    rules or AUTO split groups, run rules now, or mutate budgets/goals/
+ *    accounts directly.
+ *  - The per-token account allowlist gates every money-out leg (a negative
+ *    ledger line) of every write, including replacement lines on update.
+ */
+
+export function isDraftToken(token: AuthenticatedToken): boolean {
+    return token.writeMode !== 'DIRECT';
+}
+
+/** Transaction status a token's writes land in. */
+export function postingStatus(token: AuthenticatedToken): 'DRAFT' | 'COMPLETED' {
+    return isDraftToken(token) ? 'DRAFT' : 'COMPLETED';
+}
+
+export interface PolicyLine {
+    accountId: number;
+    amount: bigint;
+    name?: string;
+}
+
+/** Throws unless every money-out (negative) leg is on the token's allowlist. */
+export function assertMoneyOutAllowed(token: AuthenticatedToken, lines: PolicyLine[]): void {
+    for (const line of lines) {
+        if (line.amount < 0n && !canWriteAccount(token, line.accountId)) {
+            throw new Error(`This token may not take money from ${line.name ?? `account ${line.accountId}`}`);
+        }
+    }
+}
+
+export function assertAccountWritable(token: AuthenticatedToken, accountId: number, name?: string): void {
+    if (!canWriteAccount(token, accountId)) {
+        throw new Error(`This token may not take money from ${name ?? `account ${accountId}`}`);
+    }
+}
+
+/** Tools a DRAFT token may never call, whatever the arguments. */
+export const DRAFT_DENIED_TOOLS = new Set([
+    'delete_transaction',
+    'run_recurring_now',
+    'resume_recurring',
+    'delete_recurring',
+    'record_split_settlement',
+    'update_account',
+    'set_investment_price',
+    'create_budget',
+    'update_budget',
+    'set_budget_lines',
+    'set_budget_limit',
+    'delete_budget',
+    'create_goal',
+    'update_goal',
+    'delete_goal',
+]);
+
+/**
+ * Returns a denial reason when a DRAFT token calls this tool with these
+ * arguments, or null when the call may proceed (handlers still apply the
+ * state-dependent checks: transaction status, group posting mode, rule mode).
+ */
+export function draftDenial(token: AuthenticatedToken, tool: string, args: unknown): string | null {
+    if (!isDraftToken(token)) return null;
+    if (DRAFT_DENIED_TOOLS.has(tool)) {
+        return `This token is draft-only: ${tool} would change posted data directly. Ask the account holder to approve in fynd.money, or use a DIRECT token.`;
+    }
+    const input = (args ?? {}) as Record<string, unknown>;
+    if (tool === 'update_recurring' && input.mode === 'AUTO_POST') {
+        return 'This token is draft-only: it cannot switch a recurring rule to AUTO_POST.';
+    }
+    if (tool === 'create_shared_group' && input.posting === 'AUTO') {
+        return 'This token is draft-only: it cannot create AUTO-posting split groups.';
+    }
+    if (tool === 'update_transaction' && (input.status === 'COMPLETED' || input.status === 'VOIDED')) {
+        return 'This token is draft-only: it cannot complete or void transactions. A human approves drafts in fynd.money.';
+    }
+    return null;
+}
+
+/** State-dependent DRAFT guard for update_transaction (pure, unit-tested). */
+export function assertDraftMayUpdate(
+    token: AuthenticatedToken,
+    existingStatus: string,
+    requestedStatus: string | undefined,
+): void {
+    if (!isDraftToken(token)) return;
+    if (existingStatus !== 'DRAFT') {
+        throw new Error('This token is draft-only: it cannot edit a completed or voided transaction.');
+    }
+    if (requestedStatus && requestedStatus !== 'DRAFT') {
+        throw new Error('This token is draft-only: it cannot complete or void transactions.');
+    }
+}
+
+/** Recurring mode a token may create: DRAFT tokens get CONFIRM, never AUTO_POST. */
+export function effectiveRecurringMode(token: AuthenticatedToken, requested: string | undefined): 'AUTO_POST' | 'CONFIRM' {
+    if (isDraftToken(token)) return 'CONFIRM';
+    return requested === 'CONFIRM' ? 'CONFIRM' : 'AUTO_POST';
 }

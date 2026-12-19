@@ -32,6 +32,7 @@ import { authenticateToken } from './middleware/auth';
 import { maintenanceGuard } from './middleware/admin';
 import { metricsMiddleware, flushMetrics, pruneMetrics } from './lib/admin-metrics';
 import { startAuthCacheSync } from './lib/admin-access';
+import { startTokenVersionSync } from './lib/token-version';
 import { startSettingsSync, getRetention } from './lib/admin-settings';
 import { prisma } from './lib/prisma';
 import mcpRoutes, { requestOrigin } from './routes/mcp';
@@ -309,6 +310,7 @@ async function main() {
     // Admin telemetry: flush request rollups every minute, prune by retention
     // hourly, and keep the auth/settings caches fresh for multi-instance setups.
     startAuthCacheSync();
+    startTokenVersionSync();
     startSettingsSync();
     const metricsFlush = setInterval(() => {
         void flushMetrics();

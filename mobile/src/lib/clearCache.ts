@@ -7,6 +7,8 @@ import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
 import { clearChatThreads } from '../services/chatHistory';
 import { wipeLocalStore } from '../services/local/store';
 import { clearHomeWidgets } from '../services/widgets';
+import { clearOutbox } from '../services/outbox';
+import { clearPersistedQueryCache } from '../services/queryCachePersistence';
 
 const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token'] as const;
 const ACCOUNT_CACHE_KEYS = [
@@ -40,6 +42,9 @@ export async function clearClientSessionAndCache(
 
   queryClient.clear();
   await clearTokens().catch(() => undefined);
+  // Offline plumbing is account-scoped: queued writes must never replay into
+  // a different account, and persisted reads must not outlive the session.
+  await Promise.allSettled([clearOutbox(), clearPersistedQueryCache()]);
 
   const keysToDelete: string[] = [...SESSION_KEYS];
   if (clearAiSecrets && !wipePreferences) {

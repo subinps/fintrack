@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
 import { Account, Prisma, TransactionSplit } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -12,7 +13,12 @@ import { emitLedgerEvent } from '../lib/events';
 import { serializeAccount } from '../lib/serialize';
 import { recordSubType } from '../lib/category-store';
 import { openingBalanceAccount } from '../lib/opening-balance';
+import { rupeesToPaise } from '../lib/money';
 import { createAccount, updateAccount } from '../services/accounts';
+import { canonicalSubType } from '../lib/categories';
+import { removeAttachmentFile } from '../lib/attachment-store';
+import { sendUserStepUpOtp, verifyUserStepUp } from '../lib/user-stepup';
+import { unitsFromLegs } from '../services/investments';
 
 const router = createAsyncRouter();
 
@@ -54,8 +60,9 @@ function computeInvestmentCostState(
 // Get all accounts
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     try {
+        const includeArchived = req.query.includeArchived === 'true';
         const accounts = await prisma.account.findMany({
-            where: { userId: req.user?.id },
+            where: { userId: req.user?.id, ...(includeArchived ? {} : { deletedAt: null }) },
             orderBy: { name: 'asc' },
         });
 
@@ -135,7 +142,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
             return serializeAccount({
                 ...acc,
                 balance: balance.toString(),
-                units: currentUnits || acc.units,
+                units: currentUnits,
                 averageBuyPrice,
                 lastMarketPrice,
                 lastMarketUpdate
@@ -192,9 +199,7 @@ const UPDATE_ACCOUNT_SCHEMA = z.object(ACCOUNT_BASE).partial();
 /** Parse a client money value (rupees) into paise without ever producing NaN. */
 function toPaise(value: string | number | undefined): bigint {
     if (value === undefined || value === '') return 0n;
-    const amount = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(amount)) throw new LedgerError(400, 'INVALID_AMOUNT', 'That amount is not a number');
-    return BigInt(Math.round(amount * 100));
+    try { return rupeesToPaise(value); } catch { throw new LedgerError(400, 'INVALID_AMOUNT', 'That amount is not a number'); }
 }
 
 function optionalToPaise(value: string | number | null | undefined): bigint | null | undefined {
@@ -231,6 +236,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
             statementDay,
             dueDay,
             openingPaise,
+            confirmLargeAmount: req.body?.confirmLargeAmount === true,
         });
 
         const averageBuyPrice =
@@ -309,7 +315,7 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         res.json(serializeAccount({
             ...account,
             balance: balance.toString(),
-            ...(unitState ? { units: unitState.currentUnits || account.units, averageBuyPrice: unitState.averageBuyPrice } : {}),
+            ...(unitState ? { units: unitState.currentUnits, averageBuyPrice: unitState.averageBuyPrice } : {}),
         }));
     } catch (error) {
         if (error instanceof LedgerError) {
@@ -330,8 +336,8 @@ const marketPriceSchema = z.object({
 // Update market price
 router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const accountId = Number.parseInt(req.params.id, 10);
-        if (!Number.isInteger(accountId) || accountId <= 0) {
+        const accountId = parsePositiveIntId(req.params.id);
+        if (accountId === null) {
             return res.status(400).json({ error: 'Invalid account ID' });
         }
 
@@ -360,48 +366,173 @@ router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// Delete account
+// --- Account archive / restore / hard delete (C3, M60) ---
+
+const parseAccountId = (raw: string): number | null => {
+    const id = Number.parseInt(raw, 10);
+    return Number.isInteger(id) && id > 0 && String(id) === String(raw).trim() ? id : null;
+};
+
+const isOpeningEquity = (account: { type: string; subType: string | null }): boolean =>
+    account.type === 'EQUITY' && canonicalSubType('EQUITY', account.subType) === 'opening-balance';
+
+router.post('/:id/archive', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const id = parseAccountId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'Invalid account ID', code: 'INVALID_ACCOUNT_ID' });
+        const userId = req.user!.id;
+        const account = await prisma.account.findFirst({ where: { id, userId } });
+        if (!account) return res.status(404).json({ error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' });
+        if (account.deletedAt) return res.status(409).json({ error: 'Account is already archived', code: 'ACCOUNT_ARCHIVED' });
+        if (isOpeningEquity(account)) {
+            const splitCount = await prisma.transactionSplit.count({ where: { accountId: id } });
+            if (splitCount > 0) return res.status(409).json({ error: 'The opening-balance equity account cannot be archived while it carries opening balances', code: 'ACCOUNT_PROTECTED', details: { splitCount } });
+        }
+        const archived = await prisma.account.update({ where: { id }, data: { deletedAt: new Date() } });
+        emitLedgerEvent({ type: 'account.changed', userId, accountIds: [id] });
+        res.json({ message: 'Account archived', account: serializeAccount(archived) });
+    } catch (error) {
+        console.error('Archive account error:', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const id = parseAccountId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'Invalid account ID', code: 'INVALID_ACCOUNT_ID' });
+        const userId = req.user!.id;
+        const account = await prisma.account.findFirst({ where: { id, userId } });
+        if (!account) return res.status(404).json({ error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' });
+        if (account.hardDeletedAt) return res.status(409).json({ error: 'This account was permanently deleted and cannot be restored', code: 'ACCOUNT_HARD_DELETED' });
+        if (!account.deletedAt) return res.status(409).json({ error: 'Account is not archived', code: 'ACCOUNT_NOT_ARCHIVED' });
+        const duplicate = await prisma.account.findFirst({
+            where: { userId, id: { not: id }, name: { equals: account.name, mode: 'insensitive' }, type: account.type, deletedAt: null },
+            select: { id: true },
+        });
+        if (duplicate) return res.status(409).json({ error: 'An active account with that name and type already exists', code: 'ACCOUNT_NAME_TAKEN' });
+        const restored = await prisma.account.update({ where: { id }, data: { deletedAt: null } });
+        emitLedgerEvent({ type: 'account.changed', userId, accountIds: [id] });
+        res.json({ message: 'Account restored', account: serializeAccount(restored) });
+    } catch (error) {
+        console.error('Restore account error:', error);
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+router.post('/:id/hard-delete/send-otp', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const result = await sendUserStepUpOtp(req.user!.id, 'hard_delete_account', 'Permanently delete account');
+        if (!result.ok) return res.status(result.statusCode).json({ error: result.error, code: result.code });
+        res.json({ message: `Verification code sent to ${result.maskedEmail}`, challengeToken: result.challengeToken, maskedEmail: result.maskedEmail, expiresInSeconds: result.expiresInSeconds });
+    } catch (error) {
+        console.error('Hard-delete OTP error:', error);
+        res.status(500).json({ error: 'Failed to send verification code' });
+    }
+});
+
+// Delete account. Default: blocked (409) when the account has ledger splits —
+// archive instead. ?mode=hard (or body.mode='hard') requires step-up + typing
+// the account name, voids (never deletes) its transactions in one DB
+// transaction, removes attachment files, and tombstones the account row so
+// split FKs and history stay intact. Accounts with no splits delete cleanly.
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { id } = req.params;
+        const id = parseAccountId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'Invalid account ID', code: 'INVALID_ACCOUNT_ID' });
         const userId = req.user!.id;
+        const account = await prisma.account.findFirst({ where: { id, userId } });
+        if (!account) return res.status(404).json({ error: 'Account not found', code: 'ACCOUNT_NOT_FOUND' });
 
-        // Find all transactions involving this account
-        // We need to find transactions where ANY split involves this account
-        const transactionsToDelete = await prisma.transaction.findMany({
-            where: {
-                userId,
-                splits: {
-                    some: {
-                        accountId: parseInt(id)
-                    }
-                }
-            },
-            select: { id: true }
-        });
+        const hard = req.query.mode === 'hard' || req.body?.mode === 'hard';
+        const splitCount = await prisma.transactionSplit.count({ where: { accountId: id } });
 
-        const transactionIds = transactionsToDelete.map(t => t.id);
-
-        await prisma.$transaction(async (tx) => {
-            // 1. Delete all associated transactions
-            if (transactionIds.length > 0) {
-                await tx.transaction.deleteMany({
-                    where: {
-                        id: { in: transactionIds }
-                    }
+        if (!hard) {
+            if (splitCount > 0) {
+                const transactionCount = await prisma.transaction.count({ where: { userId, splits: { some: { accountId: id } } } });
+                return res.status(409).json({
+                    error: 'This account has transactions and cannot be deleted. Archive it instead, or permanently delete it with step-up confirmation.',
+                    code: 'ACCOUNT_HAS_TRANSACTIONS',
+                    details: { splitCount, transactionCount, archivePath: `/api/accounts/${id}/archive`, hardDelete: 'DELETE with mode=hard, confirmName and step-up credential' },
                 });
             }
-
-            // 2. Delete the account
-            await tx.account.delete({
-                where: { id: parseInt(id), userId },
+            await prisma.$transaction(async (tx) => {
+                const fresh = await tx.account.findFirst({ where: { id, userId }, select: { id: true } });
+                if (!fresh) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+                const recount = await tx.transactionSplit.count({ where: { accountId: id } });
+                if (recount > 0) throw new LedgerError(409, 'ACCOUNT_HAS_TRANSACTIONS', 'This account has transactions and cannot be deleted. Archive it instead.');
+                await tx.account.delete({ where: { id } });
             });
+            emitLedgerEvent({ type: 'account.changed', userId, accountIds: [id] });
+            return res.json({ message: 'Account deleted' });
+        }
+
+        // Hard delete: step-up + typed confirmation.
+        if (isOpeningEquity(account) && splitCount > 0) {
+            return res.status(409).json({ error: 'The opening-balance equity account cannot be permanently deleted while it carries opening balances', code: 'ACCOUNT_PROTECTED', details: { splitCount } });
+        }
+        const confirmName = typeof req.body?.confirmName === 'string' ? req.body.confirmName.trim() : '';
+        if (confirmName !== account.name) {
+            return res.status(400).json({ error: `Type the account name exactly ("${account.name}") to confirm permanent deletion`, code: 'CONFIRMATION_MISMATCH' });
+        }
+        const stepUp = await verifyUserStepUp(userId, req.body ?? {}, 'hard_delete_account');
+        if (!stepUp.ok) return res.status(stepUp.statusCode).json({ error: stepUp.error, code: stepUp.code });
+
+        const storageKeys: string[] = [];
+        let voidedCount = 0;
+        await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`;
+            const fresh = await tx.account.findFirst({ where: { id, userId } });
+            if (!fresh) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+            if (fresh.hardDeletedAt) throw new LedgerError(409, 'ACCOUNT_HARD_DELETED', 'This account was already permanently deleted');
+
+            const touching = await tx.transaction.findMany({
+                where: { userId, splits: { some: { accountId: id } } },
+                select: { id: true, status: true, source: true },
+            });
+            const txIds = touching.map((row: { id: number }) => row.id);
+
+            // Void (never delete) every live transaction touching the account,
+            // with history rows and split-link cleanup, mirroring voidTransaction.
+            for (const row of touching) {
+                if (row.status === 'VOIDED') continue;
+                await tx.transaction.update({
+                    where: { id: row.id },
+                    data: { status: 'VOIDED', deletedAt: new Date(), voidReason: `Account "${fresh.name}" permanently deleted`, preVoidStatus: row.status as 'DRAFT' | 'COMPLETED' },
+                });
+                await tx.transactionHistory.create({
+                    data: { transactionId: row.id, userId, action: 'VOID', actor: 'USER' },
+                });
+                voidedCount += 1;
+            }
+            if (txIds.length > 0) {
+                await tx.splitShare.updateMany({ where: { transactionId: { in: txIds } }, data: { transactionId: null } });
+                await tx.splitExpense.updateMany({ where: { transactionId: { in: txIds } }, data: { transactionId: null } });
+                await tx.splitSettlement.updateMany({ where: { transactionId: { in: txIds } }, data: { transactionId: null, accountId: null } });
+                await tx.splitSettlement.updateMany({ where: { counterTransactionId: { in: txIds } }, data: { counterTransactionId: null, counterAccountId: null } });
+                await tx.splitAdjustmentEntry.updateMany({ where: { transactionId: { in: txIds } }, data: { transactionId: null } });
+
+                const attachments = await tx.attachment.findMany({
+                    where: { transactionId: { in: txIds } },
+                    select: { id: true, storageKey: true },
+                });
+                for (const att of attachments) if (att.storageKey) storageKeys.push(att.storageKey);
+                await tx.attachment.deleteMany({ where: { transactionId: { in: txIds } } });
+            }
+
+            await tx.account.update({ where: { id }, data: { deletedAt: new Date(), hardDeletedAt: new Date() } });
         });
 
-        emitLedgerEvent({ type: 'account.changed', userId, accountIds: [parseInt(id)] });
+        // Files go after commit; only remove keys no surviving row references.
+        for (const key of [...new Set(storageKeys)]) {
+            const stillReferenced = await prisma.attachment.count({ where: { storageKey: key } }).catch(() => 1);
+            if (stillReferenced === 0) await removeAttachmentFile(key).catch(() => undefined);
+        }
 
-        res.json({ message: 'Account and associated transactions deleted' });
+        emitLedgerEvent({ type: 'account.changed', userId, accountIds: [id] });
+        res.json({ message: 'Account permanently deleted; its transactions were voided and history retained', voidedTransactions: voidedCount });
     } catch (error) {
+        if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
         console.error('Delete account error:', error);
         res.status(500).json({ error: 'Server error' });
     }

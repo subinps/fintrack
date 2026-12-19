@@ -46,7 +46,7 @@ export function VerifyEmailPage() {
                         </span>
                         <span className="text-sm font-semibold tracking-[-0.02em]">fynd.money</span>
                     </Link>
-                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-strong">
                         Verification
                     </span>
                 </div>

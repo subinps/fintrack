@@ -104,7 +104,7 @@ router.get('/connections', authenticateToken, async (req: AuthRequest, res) => {
             let label = connection.label;
             let masked: Record<string, string> = {};
             try {
-                masked = maskCredentials(decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv));
+                masked = maskCredentials(decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`));
             } catch {
                 masked = {};
             }
@@ -190,7 +190,7 @@ export async function handleGoogleDriveCallback(req: express.Request, res: expre
         const creds = { clientId: cfg.clientId, clientSecret: cfg.clientSecret, refreshToken: tokens.refresh_token };
         const check = await validateGoogleDriveCreds(creds);
         if (!check.ok) throw new Error(check.error);
-        const encrypted = encryptCredentials(creds);
+        const encrypted = encryptCredentials(creds, `storage:${entry.userId}:google_drive`);
         await prisma.$transaction(async (tx) => {
             await tx.storageConnection.updateMany({
                 where: { userId: entry.userId, provider: { not: 'google_drive' }, status: 'ACTIVE' },
@@ -232,7 +232,7 @@ router.post('/telegram', authenticateToken, strictLimiter, async (req: AuthReque
     const creds = { botToken: parsed.data.botToken.trim(), chatId: parsed.data.chatId.trim() };
     const check = await validateTelegramCreds(creds);
     if (!check.ok) return res.status(400).json({ error: check.error });
-    const encrypted = encryptCredentials(creds);
+    const encrypted = encryptCredentials(creds, `storage:${req.user!.id}:telegram`);
     const connection = await prisma.$transaction(async (tx) => {
         await tx.storageConnection.updateMany({
             where: { userId: req.user!.id, provider: { not: 'telegram' }, status: 'ACTIVE' },
@@ -316,7 +316,7 @@ router.post('/:provider/check', authenticateToken, strictLimiter, async (req: Au
         where: { userId_provider: { userId: req.user!.id, provider } },
     });
     if (!connection) return res.status(404).json({ error: 'No connection for that provider.' });
-    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv);
+    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
     const check = provider === 'telegram' ? await validateTelegramCreds(creds) : await validateGoogleDriveCreds(creds);
     const status = check.ok ? 'ACTIVE' : 'ERROR';
     await prisma.storageConnection.update({
@@ -335,7 +335,7 @@ router.post('/:provider/test', authenticateToken, strictLimiter, async (req: Aut
         where: { userId_provider: { userId: req.user!.id, provider } },
     });
     if (!connection) return res.status(404).json({ error: 'No connection for that provider.' });
-    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv);
+    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
     try {
         const backend = backendFor(provider, creds);
         const marker = Buffer.from(`fynd.money storage test ${new Date().toISOString()}`);

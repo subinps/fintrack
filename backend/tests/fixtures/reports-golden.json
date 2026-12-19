@@ -1,0 +1,23 @@
+{
+  "trialBalance": {
+    "totalDebit": "15000000",
+    "totalCredit": "15000000",
+    "balanced": true,
+    "rows": [
+      { "accountId": 1, "name": "Bank", "type": "ASSET", "debit": "10000000", "credit": "0" },
+      { "accountId": 4, "name": "Card", "type": "LIABILITY", "debit": "500000", "credit": "0" },
+      { "accountId": 3, "name": "Food", "type": "EXPENSE", "debit": "4500000", "credit": "0" },
+      { "accountId": 5, "name": "Opening", "type": "EQUITY", "debit": "0", "credit": "10000000" },
+      { "accountId": 2, "name": "Salary", "type": "INCOME", "debit": "0", "credit": "5000000" }
+    ]
+  },
+  "balanceSheet": {
+    "totalAssets": "10500000",
+    "totalLiabilities": "0",
+    "totalEquity": "10000000",
+    "retainedEarnings": "500000",
+    "balanced": true,
+    "assetNames": ["Bank", "Card"],
+    "liabilityNames": []
+  }
+}

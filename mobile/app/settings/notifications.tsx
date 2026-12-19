@@ -6,6 +6,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../../src/lib/secureStore';
 import {
   Card,
+  Chip,
   ListItem,
   Screen,
   SectionHeader,
@@ -42,6 +43,8 @@ export default function NotificationsSettingsScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [biometricsEnabled, setBiometricsEnabled] = useState(false);
   const [isBiometricSupported, setIsBiometricSupported] = useState(false);
+  const [biometricsOnly, setBiometricsOnly] = useState(false);
+  const [graceSeconds, setGraceSeconds] = useState(30);
   const [reminderTime, setReminderTime] = useState(new Date());
   const [showTimePicker, setShowTimePicker] = useState(false);
 
@@ -79,6 +82,10 @@ export default function NotificationsSettingsScreen() {
         if (compatible) {
           const enabled = await SecureStore.getItemAsync('biometric_enabled');
           setBiometricsEnabled(enabled === 'true');
+          const only = await SecureStore.getItemAsync('biometric_only');
+          setBiometricsOnly(only === 'true');
+          const grace = await SecureStore.getItemAsync('biometric_grace_seconds');
+          setGraceSeconds(grace === null ? 30 : Number(grace));
         }
       } catch (error) {
         console.warn('Settings init failed:', error);
@@ -245,6 +252,7 @@ export default function NotificationsSettingsScreen() {
               subtitle="Require fingerprint or face unlock on open"
               icon="finger-print-outline"
               iconTone={colors.income}
+              divider={biometricsEnabled}
               trailing={
                 <Switch
                   value={biometricsEnabled}
@@ -254,6 +262,56 @@ export default function NotificationsSettingsScreen() {
                 />
               }
             />
+          ) : null}
+          {isBiometricSupported && biometricsEnabled ? (
+            <>
+              <ListItem
+                title="Relock after"
+                subtitle={
+                  graceSeconds === 0
+                    ? 'Immediately when you leave the app'
+                    : `Brief switches under ${graceSeconds === 300 ? '5 minutes' : `${graceSeconds} seconds`} stay unlocked`
+                }
+                icon="timer-outline"
+                iconTone={colors.mutedForeground}
+                divider
+                trailing={
+                  <View style={{ flexDirection: 'row', gap: space.xs }}>
+                    {[0, 30, 300].map((option) => (
+                      <Chip
+                        key={option}
+                        label={option === 0 ? 'Now' : option === 30 ? '30s' : '5m'}
+                        compact
+                        selected={graceSeconds === option}
+                        onPress={() => {
+                          setGraceSeconds(option);
+                          void SecureStore.setItemAsync('biometric_grace_seconds', String(option));
+                        }}
+                      />
+                    ))}
+                  </View>
+                }
+              />
+              <ListItem
+                title="Biometrics only"
+                subtitle="No device-passcode fallback when unlocking"
+                icon="shield-checkmark-outline"
+                iconTone={colors.mutedForeground}
+                trailing={
+                  <Switch
+                    value={biometricsOnly}
+                    onValueChange={(value) => {
+                      setBiometricsOnly(value);
+                      void (value
+                        ? SecureStore.setItemAsync('biometric_only', 'true')
+                        : SecureStore.deleteItemAsync('biometric_only'));
+                    }}
+                    trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                    thumbColor={colors.onPrimary}
+                  />
+                }
+              />
+            </>
           ) : null}
         </Card>
       </View>

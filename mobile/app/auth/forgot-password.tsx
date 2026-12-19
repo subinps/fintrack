@@ -6,6 +6,7 @@ import { useAlert } from '../../src/context/AlertContext';
 import { Button, Text, TextField, useTheme } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import api from '../../src/lib/api';
+import { errorMessage } from '../../src/lib/notify';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
 
 export default function ForgotPassword() {
@@ -34,7 +35,7 @@ export default function ForgotPassword() {
       await api.post('/auth/forgot-password', { email });
       setSuccess(true);
     } catch (requestError: any) {
-      setError(requestError.response?.data?.error || 'Could not send the reset link. Try again.');
+      setError(errorMessage(requestError, 'Could not send the reset link. Try again.'));
     } finally {
       setLoading(false);
     }
@@ -46,7 +47,7 @@ export default function ForgotPassword() {
       await api.post('/auth/forgot-password', { email });
       showAlert('Sent', 'Reset link sent again.');
     } catch (requestError: any) {
-      showAlert('Error', requestError.response?.data?.error || 'Could not resend the link');
+      showAlert('Error', errorMessage(requestError, 'Could not resend the link'));
     } finally {
       setResending(false);
     }

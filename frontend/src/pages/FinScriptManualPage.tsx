@@ -218,8 +218,8 @@ const REFERENCE_GROUPS: {
           output: 'one entry, ₹25,000.00 from HDFC Savings to Rent, dated 1 December',
         },
       },
-      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut for money leaving account into an expense account or category. The amount is paise and positive; without a description the entry is named “Spend - category”.', ret: 'nothing', ex: { code: 'spend("HDFC Card", "Food", paise(450), "Lunch")', output: 'Food +₹4.50 · HDFC Card -₹4.50' } },
-      { sig: 'earn(account, category, amount, description?)', desc: 'The mirror of spend(): money arrives in account, credited from an income account. Without a description the entry is named “Earn - category”.', ret: 'nothing', ex: { code: 'earn("HDFC Savings", "Salary", paise(50000), "December salary")', output: 'HDFC Savings +₹500.00 · Salary -₹500.00' } },
+      { sig: 'spend(account, category, amount, description?)', desc: 'Shortcut for money leaving account into an expense account or category. The amount is paise and positive; without a description the entry is named “Spend - category”.', ret: 'nothing', ex: { code: 'spend("HDFC Card", "Food", paise(450), "Lunch")', output: 'Food +₹450.00 · HDFC Card -₹450.00' } },
+      { sig: 'earn(account, category, amount, description?)', desc: 'The mirror of spend(): money arrives in account, credited from an income account. Without a description the entry is named “Income - category”.', ret: 'nothing', ex: { code: 'earn("HDFC Savings", "Salary", paise(50000), "December salary")', output: 'HDFC Savings +₹50,000.00 · Salary -₹50,000.00' } },
       { sig: 'transfer(from, to, amount, description?)', desc: 'Move money between two accounts, postings on both sides. The first account loses the amount, the second gains it.', ret: 'nothing' },
       { sig: 'goalContribute(goalName, amount, fromAccount?)', desc: 'Move money into the goal’s linked account, or into your largest asset account when the goal has none. The goal’s saved amount follows the account balance, so this is the way to fund one from a script.', ret: 'nothing' },
       { sig: 'notify(title, message)', desc: 'A notification in your inbox, with the automation as the source. At most 20 per run; the rest are dropped.', ret: 'nothing' },
@@ -279,7 +279,7 @@ notify("Payday split done", formatINR(toSavings) + " saved, " + formatINR(toInve
     blurb: 'Moves the monthly amount a goal still needs.',
     script: `#finScript
 for g in goals
-  if g.status != "COMPLETED" and g.requiredMonthlyPaise != null and g.account != null
+  if g.status != "DONE" and g.requiredMonthlyPaise != null and g.account != null
     goalContribute(g.name, g.requiredMonthlyPaise)
     log("Topped up " + g.name + " by " + formatINR(g.requiredMonthlyPaise))
   end

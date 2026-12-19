@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { CATEGORY_TYPES } from '../lib/default-categories';
@@ -11,14 +12,17 @@ const isKnownType = (type: string) => CATEGORY_TYPES.includes(type);
 
 /** Seed the default categories once per user; later renames/deletes are respected. */
 async function seedDefaultsOnce(userId: string) {
-    const claimed = await prisma.user.updateMany({
-        where: { id: userId, categoriesSeeded: false },
-        data: { categoriesSeeded: true },
+    // Claim + insert in one transaction: a crash between them must not leave
+    // the user marked seeded with no categories.
+    await prisma.$transaction(async (tx) => {
+        const claimed = await tx.user.updateMany({
+            where: { id: userId, categoriesSeeded: false },
+            data: { categoriesSeeded: true },
+        });
+        if (claimed.count === 0) return;
+        const rows = defaultCategoryRows().map((row) => ({ ...row, userId }));
+        await tx.category.createMany({ data: rows, skipDuplicates: true });
     });
-    if (claimed.count === 0) return;
-
-    const rows = defaultCategoryRows().map((row) => ({ ...row, userId }));
-    await prisma.category.createMany({ data: rows, skipDuplicates: true });
 }
 
 const locked = (type: string, key: string) => isSystemCategory(type, key);
@@ -74,7 +78,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         res.json(category);
     } catch (error: any) {
         if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'That category already exists' });
+            return res.status(409).json({ error: 'That category already exists', code: 'DUPLICATE_CATEGORY' });
         }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
@@ -84,7 +88,8 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
 // Edit category: rename and/or change type. Accounts using the old name follow the rename.
 router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const id = parseInt(req.params.id);
+        const id = parsePositiveIntId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'Invalid category id' });
         const { name, type } = req.body;
         const userId = req.user!.id;
 
@@ -107,6 +112,22 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
             const retyping = nextType !== existing.type;
             if (renaming || retyping) {
                 return res.status(409).json({ error: lockMessage(existing.type, existing.key), code: 'CATEGORY_LOCKED' });
+            }
+        }
+
+        // Retyping a category that accounts already use changes how those
+        // accounts classify (feature mapping, reports); require explicit
+        // confirmation naming the impact.
+        if (nextType !== existing.type && req.body?.confirmTypeChange !== true) {
+            const accountCount = await prisma.account.count({
+                where: { userId, type: existing.type, subType: existing.key, deletedAt: null },
+            });
+            if (accountCount > 0) {
+                return res.status(409).json({
+                    error: `${accountCount} account(s) use this category. Changing its type reclassifies them; re-send with confirmTypeChange true to proceed.`,
+                    code: 'CATEGORY_TYPE_CHANGE_CONFIRMATION_REQUIRED',
+                    details: { accountCount, confirmField: 'confirmTypeChange' },
+                });
             }
         }
 
@@ -138,7 +159,7 @@ router.patch('/:id', authenticateToken, async (req: AuthRequest, res) => {
         res.json(updated);
     } catch (error: any) {
         if (error?.code === 'P2002') {
-            return res.status(409).json({ error: 'A category with that name already exists for this type' });
+            return res.status(409).json({ error: 'A category with that name already exists for this type', code: 'DUPLICATE_CATEGORY' });
         }
         console.error(error);
         res.status(500).json({ error: 'Server error' });

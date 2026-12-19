@@ -1,5 +1,5 @@
 import { Db, money, mutate, nextId, nextKey, paise, load, type SplitSettlementDoc } from './store';
-import { ApiError, accountBalance, postLines } from './ledger';
+import { ApiError, accountBalance, assertLargeAmountConfirmed, postLines } from './ledger';
 
 function selfMember(data: Db, groupId: string) {
     return data.splitMembers.find((member) => member.groupId === groupId && member.isSelf);
@@ -459,6 +459,7 @@ function postOwnerEntryInDb(
             sourceId: expense.id,
         },
         lines,
+        { confirmLargeAmount: true },
     );
     expense.transactionId = transaction.id;
     if (iAmPayer && sourceId) expense.accountId = sourceId;
@@ -469,6 +470,7 @@ function postOwnerEntryInDb(
 export async function addExpense(groupId: string, body: Record<string, unknown>) {
     const amount = money(body.amountPaise as string);
     if (amount <= 0) throw new ApiError(400, 'Amount must be more than zero');
+    assertLargeAmountConfirmed([{ amount }], body.confirmLargeAmount === true);
     const description = String(body.description ?? '').trim();
     if (!description) throw new ApiError(400, 'Description is required');
     const paidById = String(body.paidById ?? '');
@@ -578,6 +580,7 @@ export async function deleteExpense(groupId: string, expenseId: string) {
 export async function addSettlement(groupId: string, body: Record<string, unknown>) {
     const amount = money(body.amountPaise as string);
     if (amount <= 0) throw new ApiError(400, 'Amount must be more than zero');
+    assertLargeAmountConfirmed([{ amount }], body.confirmLargeAmount === true);
     const fromId = String(body.fromId ?? '');
     const toId = String(body.toId ?? '');
     if (fromId === toId) throw new ApiError(400, 'Pick two different people');
@@ -628,6 +631,7 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
                     sourceId: settlement.id,
                 },
                 lines,
+                { confirmLargeAmount: true },
             );
             settlement.transactionId = transaction.id;
         }
@@ -675,6 +679,8 @@ export async function postSettlement(groupId: string, settlementId: string, body
                 sourceId: settlement.id,
             },
             lines,
+            // The settlement amount was guarded when the settlement was created.
+            { confirmLargeAmount: true },
         );
         settlement.accountId = chosen.id;
         settlement.transactionId = transaction.id;

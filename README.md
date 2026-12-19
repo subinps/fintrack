@@ -30,7 +30,7 @@ You get:
 - **Statement import** from XLSX, with preview, commit, auto-categorisation rules and saved filter views.
 - **Attachments** (receipts) on transactions and a full export/import of your data.
 - **MCP server** exposing 68 tools to Claude, Cursor or any MCP client - every feature, not just the ledger - with draft writes you approve in the app.
-- **Mobile app** with offline-first SQLite, biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
+- **Mobile app** with two modes: a fully on-device local ledger (SQLite, works with no server at all) and a server mode that queues writes while offline and sends them when the connection returns; biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
 - **Admin panel** for whoever runs the instance: signups, error rate, queue and storage health, server health, an audit trail of every privileged action, and runtime controls for signup mode and maintenance mode — without giving that console access to anyone's financial data.
 
 ## Who it is for
@@ -131,14 +131,16 @@ This seeds `demo@fynd.money` / `demo1234` with accounts, transactions, budgets, 
 
 **5. Optional mobile app**
 
+The app uses native modules (notification capture, installed-app listing, SQLCipher, widgets) and custom config plugins, so it needs a **development build** — Expo Go cannot load those modules and would silently run a degraded app without notification capture.
+
 ```bash
 cd mobile
 npm install
 cp .env.example .env      # point EXPO_PUBLIC_API_URL at your machine's LAN IP
-npm start                 # Expo on port 8082
+npx expo run:android      # builds and installs the dev client, then starts Metro
 ```
 
-Scan the QR code with Expo Go, or press `w` for the web build. On a phone, `localhost` means the phone itself, so the env var must be your computer's LAN address, for example `http://192.168.1.20:3005/api`.
+`npx expo run:android` needs a local Android SDK and a connected device or emulator; `npx expo run:ios` does the same on macOS with Xcode. Without a local toolchain, build the dev client with EAS instead (`eas build --profile development --platform android`, see `mobile/eas.json`), install it once, and then use `npm start` for day-to-day JS work — the dev client connects to Metro like Expo Go does. Press `w` for the web build. On a phone, `localhost` means the phone itself, so the env var must be your computer's LAN address, for example `http://192.168.1.20:3005/api`.
 
 ## Configuration
 
@@ -167,6 +169,8 @@ Scan the QR code with Expo Go, or press `w` for the web build. On a phone, `loca
 | `LOG_LEVEL` | no | pino level |
 | `BUDGET_ALERT_DEBOUNCE_MS` | no | Suppresses duplicate budget alerts |
 | `REQUEST_TIMEOUT_MS`, `HEADERS_TIMEOUT_MS` | no | Socket budgets, defaults `30000` / `35000` |
+
+This table is the short list. The full, commented list — Google sign-in and Drive, R2 storage, MCP dynamic-client-registration limits, admin network fence, retention sweeps, pg-boss tuning — is [`backend/.env.example`](backend/.env.example); copy it to `backend/.env` and work from there. A test (`backend/tests/docs-parity.test.ts`) fails if the code reads a variable the example does not document.
 
 ### Frontend (`frontend/.env`)
 
@@ -235,7 +239,7 @@ The web dashboard has 18 sections, in the order the sidebar shows them.
 
 **Reports** - profit and loss, balance sheet, cash flow, trial balance, each exportable to XLSX or CSV.
 
-**Tax** - Indian financial-year profile, regime comparison, deduction tracking, summary for filing.
+**Tax** - Indian financial-year profile, regime comparison, deduction tracking, summary for filing. Slab and rebate tables are versioned by financial year and carry a "last reviewed" date in the tax view; how they are reviewed and updated each year is documented in [`docs/tax-governance.md`](docs/tax-governance.md).
 
 **Connect AI** - create MCP tokens, copy a ready-made client config, and review pending draft writes under Drafts.
 
@@ -286,7 +290,7 @@ Three conventions matter when calling the API directly:
 - **Reports speak rupees.** Report, analytics and tax payloads carry rupee decimal strings such as `"1234.56"` for readability. This split is deliberate and is the most common integration bug: convert once, at the boundary, and never guess which side you are on.
 - **Splits are signed.** The money-out split is negative, the money-in split is positive, and every transaction's splits sum to zero. A ₹250 expense from a bank account into an expense account is `-25000` and `+25000`.
 
-Errors come back as `{ "error": "..." }` with a matching status code. Access tokens are short-lived JWTs: the browser keeps them in an HttpOnly cookie and refreshes automatically, while the mobile app holds the refresh token in the device secure store.
+Errors come back as `{ "error": "..." }` with a matching status code, plus a machine-readable `code` on most failures (for example `{ "error": "Transaction splits must sum to zero", "code": "UNBALANCED_TRANSACTION" }`) and a `details` array on validation failures. Branch on `code`, not on the message text; the full code list is in the API docs' error table, generated from `backend/src/lib/error-codes.ts`. Access tokens are short-lived JWTs: the browser keeps them in an HttpOnly cookie and refreshes automatically, while the mobile app holds the refresh token in the device secure store.
 
 ## AI access over MCP
 
@@ -321,13 +325,13 @@ The panel shows the read and write tool counts and generates a copy-ready client
 The Expo app under `mobile/` is a real client, not a shim:
 
 - Sign in against the same API, with a server URL override for self-hosted instances.
-- **Offline-first**: a local SQLite database (expo-sqlite) holds accounts and transactions; changes sync when the connection returns.
-- **Biometric unlock** on top of the stored session.
+- **Two modes, chosen at first launch**: *local mode* keeps the whole ledger in an encrypted on-device SQLite database (expo-sqlite + SQLCipher) and never talks to a server; *server mode* is a client of the API with an offline outbox — writes made without a connection are queued on the phone with idempotency keys and sent when the connection returns, and reads fall back to a persisted cache. Signing into a server account from local mode offers to import the on-device ledger; it is never uploaded silently.
+- **Biometric unlock** on top of the stored session, with an optional relock grace period and a biometrics-only (no passcode fallback) setting. Native tokens live in the device secure store (Keychain/Keystore); the Expo **web** target falls back to `sessionStorage`, which any page script can read — treat web as a convenience surface, not the secure one.
 - **Notification capture**: bank and UPI notifications are captured, parsed, and turned into draft transactions.
 - **AI parsing & assistant**: bring-your-own-key integration (Gemini, OpenAI, Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) parses bank/UPI notifications or screenshots and drafts structured entries.
 - Tabs for Overview, Accounts, Transactions, Investments, Debts, Plan and Settings.
 
-The local SQLite database lives on the device, while user-configured AI provider settings are synced per user encrypted at rest when signed in. Dropping and reinstalling the app loses local-only data that has not synced.
+The local SQLite database lives only on the device, while user-configured AI provider settings are synced per user encrypted at rest when signed in. Dropping and reinstalling the app loses local-mode data that was never exported — export a backup from Settings → Backups to move it.
 
 ## Testing
 
@@ -355,6 +359,12 @@ For a compose or PaaS deployment:
 - Keep `RUN_MIGRATIONS_ON_BOOT=false` when you run more than one instance; run `npx prisma migrate deploy` as a release step instead.
 - Keep `RUN_WORKER_INLINE=true` for a single container. Scaling out means `RUN_WORKER_INLINE=false` plus a separate worker (`node dist/worker.js` after a build), or every instance runs the same jobs.
 - `TRUST_PROXY=1` behind a reverse proxy, and set the proxy's forwarded headers, or rate limiting keys every client to the proxy's IP.
+
+### Mobile releases and OTA channels
+
+Native builds come from EAS profiles in `mobile/eas.json`, each bound to an update channel of the same name: `development` (dev client, internal), `preview` (internal APK), and `production` (store bundle; `production-apk` is the same channel as a direct APK). A build only ever receives over-the-air updates published to its own channel, so a preview build never sees production JS and vice versa.
+
+JS-only changes ship over the air with EAS Update on the matching channel — `.github/workflows/mobile-ota.yml` does this on pushes to `main` that touch `mobile/**`, after classifying the diff as JS-only versus native (native changes still need a store build), and can also be run manually with a channel, message, API URL and platform. Anything that changes native code, config plugins, or `app.json` requires a new EAS build and a store release; bumping the runtime version in `mobile/app.json` is what stops older binaries from receiving JS they cannot run. The server's `GET /api/app/versions` (set in the admin panel) tells installed apps the latest and minimum supported version per platform, and the app prompts on launch when it is behind.
 
 ## Troubleshooting
 

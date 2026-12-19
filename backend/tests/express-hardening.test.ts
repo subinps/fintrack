@@ -26,7 +26,7 @@ describe('Express async error & auth hardening (SEC-20)', () => {
 
     it('turns rejected async route promises into HTTP 500 JSON instead of hanging requests', async () => {
         process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long';
-        const token = jwt.sign({ id: 'u-1', email: 'u@example.com' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const token = jwt.sign({ id: 'u-1', email: 'u@example.com' , type: 'access' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
 
         (prisma.budget as any).findMany = async () => {
             throw new Error('simulated transient DB outage');
@@ -92,7 +92,7 @@ describe('Express async error & auth hardening (SEC-20)', () => {
 
     it('revokes other sessions when changing an existing password and rate-limits failed attempts', async () => {
         process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-32-characters-long';
-        const token = jwt.sign({ id: 'u-pwd', email: 'u@example.com' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
+        const token = jwt.sign({ id: 'u-pwd', email: 'u@example.com' , type: 'access' }, process.env.JWT_SECRET, { algorithm: 'HS256' });
         const hashedOld = await bcrypt.hash('OldPassword123!', 4);
 
         let deletedWhere: Record<string, any> | null = null;
@@ -133,13 +133,17 @@ describe('Express async error & auth hardening (SEC-20)', () => {
             assert.ok(deletedWhere, 'expected session revocation when changing password');
             assert.equal(deletedWhere.userId, 'u-pwd');
 
+            // M2: the change bumped the token version, so the original token
+            // is revoked at the auth layer and never reaches the limiter.
+            // Re-mint at the new version to exercise the limiter itself.
+            const freshToken = jwt.sign({ id: 'u-pwd', email: 'u@example.com', type: 'access', tv: 1 }, process.env.JWT_SECRET, { algorithm: 'HS256' });
             let hitRateLimit = false;
             for (let i = 0; i < 25; i += 1) {
                 const res = await fetch(`http://127.0.0.1:${port}/api/auth/change-password`, {
                     method: 'POST',
                     headers: {
                         'content-type': 'application/json',
-                        authorization: `Bearer ${token}`,
+                        authorization: `Bearer ${freshToken}`,
                     },
                     body: JSON.stringify({ currentPassword: 'WrongPassword!', newPassword: 'NewPassword456!' }),
                 });

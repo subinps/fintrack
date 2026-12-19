@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { RRule } from 'rrule';
 import { prisma } from '../../lib/prisma';
 import { dayKey, cashFlowForecast, nextDueAfter, processRecurringRule, suggestRecurring, todayInZone } from '../../services/recurring';
-import { isoDay, parseDate, type ToolContext } from '../lib';
+import { isDraftToken, isoDay, parseDate, type ToolContext } from '../lib';
 
 const ruleRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Recurring rule id or name');
 
@@ -34,7 +34,7 @@ const ruleView = (rule: any) => ({
     maxRuns: rule.maxRuns,
 });
 
-export function registerRecurringTools({ userId, read, write }: ToolContext) {
+export function registerRecurringTools({ userId, token, read, write }: ToolContext) {
     write(
         'update_recurring',
         'Change a recurring rule: its name, repeat schedule, posting mode, reminder days or end date.',
@@ -65,13 +65,17 @@ export function registerRecurringTools({ userId, read, write }: ToolContext) {
             const today = todayInZone(existing.timezone);
             const nextRunAt = scheduleChanged ? nextDueAfter({ ...existing, rrule, endDate }, today) ?? existing.nextRunAt : existing.nextRunAt;
 
+            const amountMode: string | undefined = input.amount_mode ?? undefined;
+            if (amountMode === 'ASK' && input.mode === 'AUTO_POST') {
+                throw new Error('amount_mode ASK needs mode CONFIRM: the amount is asked for before posting');
+            }
             const updated = await prisma.recurringRule.update({
                 where: { id: existing.id },
                 data: {
                     name: input.name ?? undefined,
                     rrule,
-                    mode: input.mode ?? undefined,
-                    amountMode: input.amount_mode ?? undefined,
+                    mode: amountMode === 'ASK' ? 'CONFIRM' : (input.mode ?? undefined),
+                    amountMode,
                     catchUp: input.catch_up ?? undefined,
                     weekendPolicy: input.weekend_policy ?? undefined,
                     remindDaysBefore: input.remind_days_before ?? undefined,
@@ -91,6 +95,9 @@ export function registerRecurringTools({ userId, read, write }: ToolContext) {
 
     write('resume_recurring', 'Resume a paused recurring rule at its next due date.', { rule: ruleRef }, async (input: any) => {
         const rule = await resolveRule(userId, input.rule);
+        if (isDraftToken(token) && rule.mode === 'AUTO_POST') {
+            throw new Error('This token is draft-only: it cannot resume an AUTO_POST rule.');
+        }
         const today = todayInZone(rule.timezone);
         const next = nextDueAfter(rule, today) ?? rule.nextRunAt;
         const updated = await prisma.recurringRule.update({ where: { id: rule.id }, data: { isActive: true, nextRunAt: next } });

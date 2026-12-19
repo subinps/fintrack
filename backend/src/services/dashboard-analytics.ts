@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { zonedDateParts, zonedMidnight } from '../lib/dates';
 import { serializeTransactions } from '../lib/serialize';
+import { cashAccounts } from './reporting';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL_MONTHS = [
@@ -66,6 +67,48 @@ const changePct = (current: number, previous: number): number => {
     if (previous === 0) return current > 0 ? 100 : 0;
     return ((current - previous) / Math.abs(previous)) * 100;
 };
+
+/**
+ * Net category slices: refunds/reversals reduce their category, so the slices
+ * sum exactly to the headline net spend. A net-negative category stays in the
+ * list with a negative total and share instead of being clamped away.
+ */
+export function netCategorySlices(
+    expenseMap: Map<string, { current: number; previous: number }>,
+): { slices: CategorySlice[]; total: number } {
+    const total = Array.from(expenseMap.values()).reduce((sum, e) => sum + e.current, 0);
+    const slices: CategorySlice[] = Array.from(expenseMap.entries())
+        .map(([name, e]) => ({
+            name,
+            total: e.current,
+            previous: e.previous,
+            change: changePct(e.current, e.previous),
+            share: total !== 0 ? (e.current / total) * 100 : 0,
+            colorIndex: 0,
+        }))
+        .filter((s) => s.total !== 0 || s.previous !== 0)
+        .sort((a, b) => b.total - a.total)
+        .map((s, idx) => ({ ...s, colorIndex: idx % 5 }));
+    return { slices, total };
+}
+
+/**
+ * Net bank cashflow from per-transaction liquid-leg nets: a transfer between
+ * two liquid accounts nets to zero and counts on neither side.
+ */
+export function netBankCashflow(
+    perTransactionNets: { monthKey: string; netPaise: number }[],
+): Map<string, { inflow: number; outflow: number }> {
+    const map = new Map<string, { inflow: number; outflow: number }>();
+    for (const { monthKey, netPaise } of perTransactionNets) {
+        if (netPaise === 0) continue;
+        const bucket = map.get(monthKey) ?? { inflow: 0, outflow: 0 };
+        if (netPaise > 0) bucket.inflow += netPaise;
+        else bucket.outflow += -netPaise;
+        map.set(monthKey, bucket);
+    }
+    return map;
+}
 
 export interface CashflowPoint {
     key: string;
@@ -137,7 +180,7 @@ export async function getLiabilityCycles(userId: string, now = new Date()): Prom
         `,
     ]);
 
-    const balanceMap = new Map(balances.map((b) => [b.accountId, Math.abs(Number(b._sum.amount ?? 0n))]));
+    const balanceMap = new Map(balances.map((b: { accountId: number; _sum: { amount: bigint | null } }) => [b.accountId, Math.max(0, -Number(b._sum.amount ?? 0n))]));
     const paymentsByAccount = new Map<number, { time: number; amount: number }[]>();
     for (const row of payRows) {
         const list = paymentsByAccount.get(row.accountId) ?? [];
@@ -196,7 +239,15 @@ export async function getLiabilityCycles(userId: string, now = new Date()): Prom
         let lastPaidPaise = 0;
         let chosen: LiabilityCycleSummary | null = null;
 
-        for (let index = 0; index < 24; index += 1) {
+        // Start near the current cycle: an anchor older than 24 months must not
+        // strand the search in the past.
+        const startIndex = Math.max(
+            0,
+            (new Date(todayStart).getUTCFullYear() - anchor.getUTCFullYear()) * 12 +
+                (new Date(todayStart).getUTCMonth() - anchor.getUTCMonth()) -
+                1,
+        );
+        for (let index = startIndex; index < startIndex + 24; index += 1) {
             const dueMs = monthOn(anchor, index, dueDay);
             const fromMs = dueMs - 14 * DAY_MS;
             const toMs = dueMs + 10 * DAY_MS;
@@ -231,7 +282,7 @@ export async function getLiabilityCycles(userId: string, now = new Date()): Prom
         }
 
         if (!chosen) {
-            const dueMs = monthOn(anchor, 24, dueDay);
+            const dueMs = monthOn(anchor, startIndex + 24, dueDay);
             const idxNow = lowerBound(todayStart);
             const expected = idxNow > 0 ? prefixMax[idxNow - 1] : outstanding;
             chosen = {
@@ -254,14 +305,14 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
     const zone = await getUserZone(userId);
     const buckets = buildMonthBuckets(months, zone);
     const first = buckets[0];
-    const cutoffStart = zonedMidnight(first.year, first.month, 1, zone);
+    const cutoffStart = new Date(Date.UTC(first.year, first.month - 1, 1)); // M28: stored-date cutoff, not a real instant
     const currentKey = buckets[buckets.length - 1].key;
     const prevKey = buckets[buckets.length - 2].key;
     const recurringCutoff = new Date(Date.now() - 210 * 86_400_000);
 
     const [monthlyRows, categoryRows, recentExpenseSplits, recentTx, liabilityCycles] = await Promise.all([
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -275,7 +326,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
             GROUP BY "monthKey", a."type"
         `,
         prisma.$queryRaw<{ monthKey: string; accountName: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."name" AS "accountName",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
@@ -285,7 +336,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
             WHERE t."userId" = ${userId}
               AND t."status" = 'COMPLETED'
               AND t."deletedAt" IS NULL
-              AND to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') IN (${prevKey}, ${currentKey})
+              AND to_char(t."date", 'YYYY-MM') IN (${prevKey}, ${currentKey})
               AND a."type" IN ('INCOME', 'EXPENSE')
             GROUP BY "monthKey", a."id", a."name", a."type"
         `,
@@ -300,7 +351,8 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
                 account: { select: { name: true } },
                 transaction: { select: { id: true, date: true, description: true } },
             },
-            orderBy: { transaction: { date: 'asc' } },
+            // Newest first: the bounded window keeps recent splits, not the oldest.
+            orderBy: { transaction: { date: 'desc' } },
             take: 2500,
         }),
         prisma.transaction.findMany({
@@ -347,19 +399,7 @@ export async function getOverviewAnalytics(userId: string, monthsInput = 12) {
     }
     incomeCategories.sort((a, b) => b.value - a.value);
 
-    const categoryTotal = Array.from(expenseMap.values()).reduce((sum, e) => sum + Math.max(0, e.current), 0);
-    const slices: CategorySlice[] = Array.from(expenseMap.entries())
-        .map(([name, e]) => ({
-            name,
-            total: Math.max(0, e.current),
-            previous: Math.max(0, e.previous),
-            change: changePct(Math.max(0, e.current), Math.max(0, e.previous)),
-            share: categoryTotal ? (Math.max(0, e.current) / categoryTotal) * 100 : 0,
-            colorIndex: 0,
-        }))
-        .filter((s) => s.total > 0)
-        .sort((a, b) => b.total - a.total)
-        .map((s, idx) => ({ ...s, colorIndex: idx % 5 }));
+    const { slices, total: categoryTotal } = netCategorySlices(expenseMap);
 
     // Recurring expense detection over bounded 210-day window.
     const recurringGroups = new Map<string, { description: string; category: string; dates: Date[]; amounts: number[] }>();
@@ -441,14 +481,14 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     const currentKey = windowBuckets[windowBuckets.length - 1].key;
     const prevKey = windowBuckets.length >= 2 ? windowBuckets[windowBuckets.length - 2].key : buildMonthBuckets(2, zone)[0].key;
     const windowCutoff =
-        months > 0 ? zonedMidnight(windowBuckets[0].year, windowBuckets[0].month, 1, zone) : new Date(0);
-    const chartCutoff = zonedMidnight(windowBuckets[0].year, windowBuckets[0].month, 1, zone);
+        months > 0 ? new Date(Date.UTC(windowBuckets[0].year, windowBuckets[0].month - 1, 1)) : new Date(0);
+    const chartCutoff = new Date(Date.UTC(windowBuckets[0].year, windowBuckets[0].month - 1, 1));
     const twoMonthBuckets = buildMonthBuckets(2, zone);
-    const momCutoff = zonedMidnight(twoMonthBuckets[0].year, twoMonthBuckets[0].month, 1, zone);
+    const momCutoff = new Date(Date.UTC(twoMonthBuckets[0].year, twoMonthBuckets[0].month - 1, 1));
 
     const [monthlyRows, categoryAggRows, momRows, largestIncome, largestExpense, moverRows] = await Promise.all([
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -485,7 +525,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
                    )::bigint AS "posCount",
                    COUNT(*)::bigint AS "totalCount",
                    MAX(t."date") AS "lastDate",
-                   COUNT(DISTINCT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM')) FILTER (
+                   COUNT(DISTINCT to_char(t."date", 'YYYY-MM')) FILTER (
                        WHERE (a."type" = 'INCOME' AND s."amount" < 0) OR (a."type" = 'EXPENSE' AND s."amount" > 0)
                    )::bigint AS "monthsCount"
             FROM "TransactionSplit" s
@@ -499,7 +539,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             GROUP BY a."id", a."name", a."type"
         `,
         prisma.$queryRaw<{ monthKey: string; accountType: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."type" AS "accountType",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -553,7 +593,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             },
         }),
         prisma.$queryRaw<{ monthKey: string; accountName: string; totalPaise: bigint }[]>`
-            SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
+            SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
                    a."name" AS "accountName",
                    COALESCE(SUM(s."amount"), 0)::bigint AS "totalPaise"
             FROM "TransactionSplit" s
@@ -562,7 +602,7 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             WHERE t."userId" = ${userId}
               AND t."status" = 'COMPLETED'
               AND t."deletedAt" IS NULL
-              AND to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') IN (${twoMonthBuckets[0].key}, ${twoMonthBuckets[1].key})
+              AND to_char(t."date", 'YYYY-MM') IN (${twoMonthBuckets[0].key}, ${twoMonthBuckets[1].key})
               AND a."type" = 'EXPENSE'
             GROUP BY "monthKey", a."id", a."name"
         `,
@@ -600,7 +640,9 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
     const buildStats = (kind: 'income' | 'expense') => {
         const targetType = kind === 'income' ? 'INCOME' : 'EXPENSE';
         const filtered = categoryAggRows.filter((r) => r.accountType === targetType);
-        const total = filtered.reduce((sum, r) => sum + toPaise(r.posPaise), 0);
+        // Net totals: reversals/refunds reduce the headline, matching the
+        // monthly cashflow figures, instead of gross positive-only sums.
+        const total = filtered.reduce((sum, r) => sum + (kind === 'income' ? toPaise(-r.netPaise) : toPaise(r.netPaise)), 0);
         const count = filtered.reduce((sum, r) => sum + Number(r.posCount), 0);
         const rawRows = filtered
             .map((r) => {
@@ -619,10 +661,9 @@ export async function getIncomeExpenseAnalytics(userId: string, monthsInput = 0)
             })
             .sort((a, b) => b.amount - a.amount);
 
-        const catTotal = rawRows.reduce((sum, row) => sum + Math.max(0, row.amount), 0);
         const categories = rawRows.map((row, index) => ({
             ...row,
-            share: catTotal > 0 ? (Math.max(0, row.amount) / catTotal) * 100 : 0,
+            share: total !== 0 ? (row.amount / total) * 100 : 0,
             colorIndex: index,
         }));
 
@@ -699,24 +740,29 @@ export async function getBankCashflow(userId: string, monthsInput = 6) {
     const months = Math.min(Math.max(Math.trunc(monthsInput) || 6, 1), 36);
     const zone = await getUserZone(userId);
     const buckets = buildMonthBuckets(months, zone);
-    const cutoffStart = zonedMidnight(buckets[0].year, buckets[0].month, 1, zone);
+    const cutoffStart = new Date(Date.UTC(buckets[0].year, buckets[0].month - 1, 1));
 
-    const rows = await prisma.$queryRaw<{ monthKey: string; inflowPaise: bigint; outflowPaise: bigint }[]>`
-        SELECT to_char((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM') AS "monthKey",
-               COALESCE(SUM(CASE WHEN s."amount" > 0 THEN s."amount" ELSE 0 END), 0)::bigint AS "inflowPaise",
-               COALESCE(SUM(CASE WHEN s."amount" < 0 THEN -s."amount" ELSE 0 END), 0)::bigint AS "outflowPaise"
+    // Liquid accounts only (savings/current/wallet/cash, no unit-tracked
+    // holdings), and each transaction contributes its net liquid movement, so
+    // internal transfers between the user's own accounts net to zero.
+    const liquidIds = await cashAccounts(userId);
+    if (liquidIds.length === 0) {
+        return buckets.map((b) => ({ key: b.key, label: SHORT_MONTHS[b.month - 1], inflow: 0, outflow: 0 }));
+    }
+    const rows = await prisma.$queryRaw<{ monthKey: string; netPaise: bigint }[]>`
+        SELECT to_char(t."date", 'YYYY-MM') AS "monthKey",
+               COALESCE(SUM(s."amount"), 0)::bigint AS "netPaise"
         FROM "TransactionSplit" s
         JOIN "Transaction" t ON t."id" = s."transactionId"
-        JOIN "Account" a ON a."id" = s."accountId"
         WHERE t."userId" = ${userId}
           AND t."status" = 'COMPLETED'
           AND t."deletedAt" IS NULL
           AND t."date" >= ${cutoffStart}
-          AND a."type" = 'ASSET'
-        GROUP BY "monthKey"
+          AND s."accountId" IN (${Prisma.join(liquidIds)})
+        GROUP BY "monthKey", t."id", t."date"
     `;
 
-    const map = new Map(rows.map((r) => [r.monthKey, { inflow: toPaise(r.inflowPaise), outflow: toPaise(r.outflowPaise) }]));
+    const map = netBankCashflow(rows.map((r) => ({ monthKey: r.monthKey, netPaise: toPaise(r.netPaise) })));
     return buckets.map((b) => {
         const hit = map.get(b.key);
         return {

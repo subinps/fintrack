@@ -38,16 +38,19 @@ after(async () => {
 
 describe('ledger invariants', () => {
     it('rejects a transaction whose splits do not sum to zero', async () => {
-        const result = await postTransactionViaApi(user, {
-            description: 'Broken entry',
-            date: today,
-            lines: [
-                { accountId: user.accounts.food, amount: '50000' },
-                { accountId: user.accounts.bank, amount: '-40000' },
-            ],
-        });
-        assert.equal(result.status, 400);
-        assert.match(String(result.body.error), /sum to zero|balance/i);
+        // postTransactionViaApi throws on non-200 by design; assert the
+        // rejection carries the unbalanced-splits error.
+        await assert.rejects(
+            postTransactionViaApi(user, {
+                description: 'Broken entry',
+                date: today,
+                lines: [
+                    { accountId: user.accounts.food, amount: '50000' },
+                    { accountId: user.accounts.bank, amount: '-40000' },
+                ],
+            }),
+            /sum to zero|balance/i,
+        );
     });
 
     it('accepts a balanced transaction and derives the balance from splits', async () => {
@@ -208,9 +211,10 @@ describe('recurring rules', () => {
             method: 'POST',
             token: user.token,
         });
-        assert.equal(run.body.data.posted, 0);
+        // H5: SKIP skips past occurrences only — today's occurrence still posts.
+        assert.equal(run.body.data.posted, 1);
         assert.ok(run.body.data.skipped >= 3);
-        assert.equal(await accountBalance(user, user.accounts.bank), before);
+        assert.equal(await accountBalance(user, user.accounts.bank), before - 5000n);
     });
 
     it('creates DRAFT transactions plus a notification in CONFIRM mode', async () => {

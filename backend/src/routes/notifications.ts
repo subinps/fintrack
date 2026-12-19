@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { clearNotifications, listNotifications, markRead } from '../services/notifications';
@@ -7,6 +8,7 @@ import {
     getPushPreferences,
     getPushStatus,
     isExpoPushToken,
+    PushTokenOwnershipError,
     registerPushToken,
     sendTestPush,
     unregisterPushToken,
@@ -105,6 +107,9 @@ router.post('/push-token', authenticateToken, async (req: AuthRequest, res) => {
         const saved = await registerPushToken(req.user!.id, parsed.data);
         res.status(201).json(saved);
     } catch (error) {
+        if (error instanceof PushTokenOwnershipError) {
+            return res.status(409).json({ error: error.message, code: 'PUSH_TOKEN_OWNED' });
+        }
         console.error(error);
         res.status(500).json({ error: 'Server error' });
     }
@@ -135,8 +140,8 @@ router.post('/test-push', authenticateToken, async (req: AuthRequest, res) => {
 
 router.post('/:id/read', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const id = parseInt(req.params.id);
-        if (!Number.isFinite(id)) {
+        const id = parsePositiveIntId(req.params.id);
+        if (id === null) {
             return res.status(400).json({ error: 'Invalid notification id' });
         }
         const updated = await markRead(req.user!.id, id);
@@ -159,8 +164,8 @@ router.delete('/', authenticateToken, async (req: AuthRequest, res) => {
 
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const id = parseInt(req.params.id);
-        if (!Number.isFinite(id)) {
+        const id = parsePositiveIntId(req.params.id);
+        if (id === null) {
             return res.status(400).json({ error: 'Invalid notification id' });
         }
         const deleted = await clearNotifications(req.user!.id, id);

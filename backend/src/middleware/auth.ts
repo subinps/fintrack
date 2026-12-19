@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { isSuspendedCached } from '../lib/admin-access';
+import { isTokenVersionStale } from '../lib/token-version';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -27,22 +28,36 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
             id: string;
             email: string;
             type?: string;
+            tv?: number;
             iat: number
         };
 
-        // Ensure this is an access token, not a refresh token
-        if (verified.type === 'refresh') {
-            return res.status(403).json({ error: 'Invalid token type' });
-        }
-
-        // A step-up token proves a recent re-authentication only; it is never a session.
-        if (verified.type === 'admin-stepup') {
+        // Allowlist, not denylist: JWT_SECRET also signs purpose-bound tokens
+        // (google_state, google_exchange, mcp_oauth_req, mcp_google_ctx, delete
+        // challenges, admin step-up). Any of those presented as a Bearer token
+        // must never become a session — several carry no user id, and an
+        // undefined id silently drops Prisma userId filters, exposing every
+        // user's rows. Only a real access token with a user id passes.
+        if (
+            verified.type !== 'access' ||
+            typeof verified.id !== 'string' ||
+            verified.id.length === 0 ||
+            typeof verified.email !== 'string' ||
+            verified.email.length === 0
+        ) {
             return res.status(403).json({ error: 'Invalid token type' });
         }
 
         // Suspension must bite on the next request, not when the access token expires.
         if (isSuspendedCached(verified.id)) {
             return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
+        }
+
+        // Token version (M2): password change/reset, suspension and credential
+        // revocation bump the version, killing outstanding access tokens now
+        // instead of at their 15-minute expiry.
+        if (await isTokenVersionStale(verified.id, verified.tv)) {
+            return res.status(401).json({ error: 'Session revoked. Please sign in again.', code: 'TOKEN_REVOKED' });
         }
 
         req.user = { id: verified.id, email: verified.email };

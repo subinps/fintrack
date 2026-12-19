@@ -16,8 +16,10 @@ model User {
   name                    String
   createdAt               DateTime  @default(now())
   isVerified              Boolean   @default(false)
+  /// sha256(raw token) hex only - the raw token exists solely in the emailed link (H2)
   verificationToken       String?
   verificationTokenExpiry DateTime?
+  /// sha256(raw token) hex only (H2)
   resetToken              String?
   resetTokenExpiry        DateTime?
   timezone                String    @default("Asia/Kolkata")
@@ -38,6 +40,9 @@ model User {
   status                  String    @default("ACTIVE")
   suspendedAt             DateTime?
   suspendedReason         String?
+  /// Bumped on password change/reset, suspension and credential revocation;
+  /// access tokens carry it as `tv` and die the moment it moves (M2).
+  tokenVersion            Int       @default(0)
 
   sessions             Session[]
   adminAuditAsActor    AdminAuditLog[]        @relation("AdminAuditActor")
@@ -87,6 +92,23 @@ model OtpChallenge {
   @@index([expiresAt])
 }
 
+/// DB-backed login failure accounting keyed by (email, ip) so lockout survives
+/// restarts and multiple instances, and one IP cannot lock a victim out (M3).
+model LoginAttempt {
+  id          String    @id @default(uuid())
+  email       String
+  ip          String
+  failures    Int       @default(0)
+  lockedUntil DateTime?
+  lastFailure DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([email, ip])
+  @@index([lastFailure])
+  @@index([lockedUntil])
+}
+
 model PersonalAccessToken {
   id               String        @id @default(uuid())
   userId           String
@@ -119,6 +141,8 @@ model McpAuditLog {
   error      String?
   ip         String?
   durationMs Int                  @default(0)
+  /// Tombstone: user-requested redaction keeps tool/status/time, drops args (M5)
+  deletedAt  DateTime?
   createdAt  DateTime             @default(now())
 
   @@index([userId, createdAt])
@@ -127,7 +151,8 @@ model McpAuditLog {
 
 model McpOAuthClient {
   clientId                String   @id
-  clientSecret            String?
+  /// sha256(client secret) hex; the raw secret is shown once at registration (M7)
+  clientSecretHash        String?
   clientSecretExpiresAt   Int?
   clientIdIssuedAt        Int
   redirectUris            String[]
@@ -138,7 +163,8 @@ model McpOAuthClient {
 }
 
 model McpOAuthCode {
-  code          String    @id
+  /// sha256(authorization code) hex; raw codes are never stored (L18)
+  codeHash      String    @id
   clientId      String
   userId        String
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -162,6 +188,8 @@ model McpOAuthRefreshToken {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   patId     String?
+  /// Rotation family: replaying a revoked token revokes the whole family (L18)
+  familyId  String?
   scopes    String[]  @default(["read"])
   writeMode String    @default("DRAFT")
   expiresAt DateTime
@@ -170,6 +198,7 @@ model McpOAuthRefreshToken {
 
   @@index([userId, revokedAt])
   @@index([patId])
+  @@index([familyId])
   @@index([expiresAt])
 }
 
@@ -370,8 +399,9 @@ model WebhookEndpoint {
   userId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   url         String
-  /// HMAC secret; plaintext shown once at create
-  secretHash  String
+  /// AES-256-GCM ciphertext of the HMAC secret (shown once at create) (M8)
+  secretEncrypted String
+  secretIv        String?
   events      String[]  @default(["budget.threshold"])
   enabled     Boolean   @default(true)
   lastStatus  Int?
@@ -391,6 +421,9 @@ model Goal {
   linkedAccountId Int?
   linkedAccount   Account?  @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
   recurringRuleId String?
+  /// Linked-account balance at link time; progress = balance - baseline (M25)
+  baselineBalancePaise BigInt?
+  baselineAt      DateTime?
   /// Manual progress when no account is linked
   savedPaise      BigInt    @default(0)
   notes           String?
@@ -413,9 +446,14 @@ model Session {
   createdAt        DateTime  @default(now())
   /// Last password/OTP re-verification (step-up) on this session
   lastStrongAuthAt DateTime?
+  /// Refresh-token rotation family; reuse of a rotated token revokes it (M1)
+  familyId         String?
+  /// Set when this session's refresh token was rotated out; kept for the grace window
+  rotatedAt        DateTime?
 
   @@index([userId])
   @@index([lastActive])
+  @@index([familyId])
 }
 
 model Account {
@@ -456,8 +494,13 @@ model Account {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Archive/soft-delete (C3/M60); hard delete is step-up gated and voids history first
+  deletedAt DateTime?
+  /// Hard-deleted tombstone: history voided + files removed, row kept for FK integrity, not restorable
+  hardDeletedAt DateTime?
 
   @@index([userId, type])
+  @@index([userId, deletedAt])
 }
 
 model Transaction {
@@ -472,6 +515,11 @@ model Transaction {
   history              TransactionHistory[]
   recurringOccurrences RecurringOccurrence[]
   attachments          Attachment[]
+  splitExpenses        SplitExpense[]        @relation("SplitExpenseTransaction")
+  splitShares          SplitShare[]          @relation("SplitShareTransaction")
+  splitSettlements     SplitSettlement[]     @relation("SplitSettlementTransaction")
+  splitCounterSettlements SplitSettlement[]  @relation("SplitSettlementCounterTransaction")
+  splitAdjustmentEntries SplitAdjustmentEntry[] @relation("SplitAdjustmentEntryTransaction")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -483,6 +531,10 @@ model Transaction {
   tags           String[]          @default([])
   deletedAt      DateTime?
   voidReason     String?
+  /// Status before voiding, so restore returns DRAFTs to DRAFT (M11)
+  preVoidStatus  TransactionStatus?
+  /// Split references unlinked at void time, re-linked on restore (M11)
+  voidedSplitLinks Json?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status, date(sort: Desc), id(sort: Desc)])
@@ -628,6 +680,8 @@ model RecurringRule {
   /// e.g. { mode: "PERCENT", entries: [{ accountId, percent: 10 }, { accountId, rest: true }] }
   allocation       Json?
   nextRunAt        DateTime
+  /// H1: large-amount confirmation captured at template creation; occurrences inherit it
+  confirmLargeAmount Boolean @default(false)
   isActive         Boolean   @default(true)
   remindDaysBefore Int       @default(0)
   runCount         Int       @default(0)
@@ -653,6 +707,10 @@ model RecurringOccurrence {
   transactionId Int?
   transaction   Transaction?  @relation(fields: [transactionId], references: [id])
   amountPaise   BigInt?
+  /// Edited template lines for an unposted occurrence (M27); null = use rule template
+  lines         Json?
+  retryCount    Int       @default(0)
+  lastAttemptAt DateTime?
   note          String?
   error         String?
   createdAt     DateTime      @default(now())
@@ -774,6 +832,7 @@ model SplitGroup {
   emoji           String?
   postingMode     SplitPostingMode @default(DRAFT)
   crossNetEnabled Boolean          @default(false)
+  deletedAt       DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -833,6 +892,7 @@ model SplitExpense {
   paidBy            SplitMember @relation("SplitPaidBy", fields: [paidById], references: [id], onDelete: Cascade)
   /// Set once the owner's share has been posted to their ledger
   transactionId     Int?
+  transaction       Transaction? @relation("SplitExpenseTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// The account the bill was paid from (bank, card, cash) in the owner's books.
   accountId         Int?
   account           Account?    @relation("SplitExpenseSource", fields: [accountId], references: [id], onDelete: SetNull)
@@ -841,6 +901,10 @@ model SplitExpense {
   categoryAccount   Account?    @relation("SplitExpenseCategory", fields: [categoryAccountId], references: [id], onDelete: SetNull)
   /// APPROVE mode: PENDING until every linked member signs off, then APPROVED.
   status            String      @default("APPROVED")
+  /// Client idempotency key for create retries (M41)
+  clientRequestId   String?
+  /// H1: large-amount confirmation captured when the expense was created
+  confirmLargeAmount Boolean @default(false)
   createdAt         DateTime    @default(now())
 
   shares      SplitShare[]
@@ -852,6 +916,7 @@ model SplitExpense {
   @@index([transactionId])
   @@index([accountId])
   @@index([categoryAccountId])
+  @@unique([groupId, clientRequestId])
 }
 
 /// One member's sign-off on an expense in APPROVE mode.
@@ -877,6 +942,7 @@ model SplitShare {
   amountPaise   BigInt
   /// This member's own ledger entry, once their share is posted
   transactionId Int?
+  transaction   Transaction? @relation("SplitShareTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// Whether this expense should be offered as a new entry in the member's own books
   shareForBooks Boolean      @default(true)
 
@@ -899,9 +965,11 @@ model SplitSettlement {
   accountId            Int?
   /// Set once the payment is in the ledger; null means it only changed the group's balances.
   transactionId        Int?
+  transaction          Transaction? @relation("SplitSettlementTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
   /// Counterparty's account & ledger entry when the other party also records or auto-syncs the payment.
   counterAccountId     Int?
   counterTransactionId Int?
+  counterTransaction   Transaction? @relation("SplitSettlementCounterTransaction", fields: [counterTransactionId], references: [id], onDelete: SetNull)
 
   @@index([groupId, date])
   @@index([fromId])
@@ -964,6 +1032,7 @@ model SplitAdjustmentEntry {
   adjustment    SplitAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
   memberId      String
   transactionId Int?
+  transaction   Transaction? @relation("SplitAdjustmentEntryTransaction", fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@unique([adjustmentId, memberId])
   @@index([transactionId])

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -12,12 +13,9 @@ import { cn } from '@/lib/utils';
 import { useCapitalGains, useTaxSummary, useUpdateTaxProfile, type CapitalGainsStatement } from '../hooks/useFinance';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { FIELD_HELP } from '@/lib/page-help';
+import { paiseToField } from '@/lib/transaction-draft';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -35,7 +33,12 @@ export function TaxTab() {
     setRegime(data.profile.regime);
     setStartMonth(String(data.profile.fiscalYearStartMonth));
     setNotes(data.profile.notes ?? '');
-    setRows(data.profile.deductions.map((deduction) => ({ label: deduction.label, tag: deduction.tag, limit: deduction.limitPaise })));
+    // limitPaise is integer paise (M14); the form edits rupees.
+    setRows(data.profile.deductions.map((deduction) => ({
+      label: deduction.label,
+      tag: deduction.tag,
+      limit: deduction.limitRupees ?? paiseToField(deduction.limitPaise),
+    })));
   }, [data]);
 
   const save = async () => {
@@ -46,7 +49,7 @@ export function TaxTab() {
         notes: notes.trim() ? notes.trim() : null,
         deductions: rows
           .filter((row) => row.label.trim() && row.tag.trim())
-          .map((row) => ({ label: row.label.trim(), tag: row.tag.trim().toLowerCase(), limitPaise: row.limit.trim() || '0' })),
+          .map((row) => ({ label: row.label.trim(), tag: row.tag.trim().toLowerCase(), limitRupees: row.limit.trim() || '0' })),
       });
       toast.success('Tax settings saved.');
     } catch {
@@ -94,15 +97,20 @@ export function TaxTab() {
               {data.fiscalYear.label} · {day(data.fiscalYear.from)} → {day(data.fiscalYear.to)}. Income, deductions and the advance tax you should set aside - all estimated from your ledger.
             </p>
           </div>
-          <Badge variant="outline" className="gap-1 text-[10px] uppercase tracking-[0.12em]">
-            <Info className="h-3 w-3" /> estimate
-          </Badge>
+          <div className="flex flex-col items-end gap-1">
+            <Badge variant="outline" className="gap-1 text-[11px] uppercase tracking-[0.12em]">
+              <Info className="h-3 w-3" /> estimate
+            </Badge>
+            {data.taxTable?.lastReviewed ? (
+              <span className="text-[11px] text-muted-foreground">Tax tables last reviewed {data.taxTable.lastReviewed}</span>
+            ) : null}
+          </div>
         </div>
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile label="Income this year" value={money(data.totalIncome)} hint={`${data.income.length} income sources`} />
-        <Tile label="Estimated taxable" value={money(taxable)} hint={`after ${money(data.standardDeduction)} standard deduction`} />
+        <Tile label="Estimated taxable" value={money(taxable)} hint={`after ${money(data.standardDeductionLimit ?? data.standardDeduction)} standard deduction (${data.profile.regime} regime)`} />
         <Tile label="Estimated tax" value={money(tax)} hint={data.effectiveRatePercent === null ? 'no income yet' : `${data.effectiveRatePercent}% effective`} tone="warning" />
         <Tile label="Capital gains (FIFO)" value={money(data.capitalGains.estimatedGain)} hint="lot-wise from investment sales" />
       </div>

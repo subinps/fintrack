@@ -1,6 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { replaceBackend, storeBackend, wipeLocalStore } from '../store';
+import { getStoreRecoveryState, replaceBackend, storeBackend, wipeLocalStore } from '../store';
+
+const mockMoveAsync = jest.fn(async () => undefined);
+jest.mock('expo-file-system', () => ({
+  documentDirectory: 'file:///documents/',
+  moveAsync: mockMoveAsync,
+  deleteAsync: jest.fn(async () => undefined),
+  readDirectoryAsync: jest.fn(async () => []),
+}));
 
 const mockExecSql: string[] = [];
 const mockGetFirstAsync = jest.fn();
@@ -72,7 +80,7 @@ describe('SEC-17 SQLCipher encrypted local SQLite store', () => {
     expect(mockExecSql.some((stmt) => stmt.includes(`PRAGMA key = "x'${key}'"`))).toBe(true);
   });
 
-  it('resets unreadable SQLite DB cleanly with a warning when SecureStore key is missing instead of crash-looping', async () => {
+  it('quarantines the unreadable SQLite DB instead of deleting it when the SecureStore key is missing (M49)', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     mockGetFirstAsync
       .mockRejectedValueOnce(new Error('file is not a database'))
@@ -84,11 +92,20 @@ describe('SEC-17 SQLCipher encrypted local SQLite store', () => {
     const backend = storeBackend();
     const raw = await backend.getItem('fynd.local.v1');
 
-    expect(mockDeleteDatabaseAsync).toHaveBeenCalledWith('fynd_money.db');
+    // The unreadable file is renamed aside (recoverable if the key returns),
+    // never deleted, and the recovery surface is told.
+    expect(mockMoveAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: 'file:///documents/SQLite/fynd_money.db',
+        to: expect.stringContaining('fynd_money.db.quarantine-'),
+      }),
+    );
+    expect(mockDeleteDatabaseAsync).not.toHaveBeenCalled();
     expect(mockRunAsync).not.toHaveBeenCalled();
     expect(raw).toBeNull();
+    expect(getStoreRecoveryState()?.kind).toBe('key-mismatch');
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('resetting local encrypted store'),
+      expect.stringContaining('quarantining local encrypted store'),
     );
     warnSpy.mockRestore();
   });

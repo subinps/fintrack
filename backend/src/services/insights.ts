@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { zonedDateParts } from '../lib/dates';
-import { formatPaise } from '../lib/money';
+import { formatPaise, parseDecimalToPaise } from '../lib/money';
 import { cashAccounts } from './reporting';
 import { planOverview, flattenLines } from './budget-plans';
 
@@ -162,12 +162,25 @@ export interface SearchResults {
     totals: { transactions: number; accounts: number };
 }
 
+/** Literal, case-insensitive containment: % and _ in a query are text, not LIKE wildcards. */
+export function literalContains(haystack: string, term: string): boolean {
+    return haystack.toLowerCase().includes(term.toLowerCase());
+}
+
 export async function search(userId: string, query: string): Promise<SearchResults> {
     const term = query.trim();
     if (term.length < 2) return { query: term, transactions: [], accounts: [], totals: { transactions: 0, accounts: 0 } };
 
-    const numeric = Number(term.replace(/[^\d.]/g, ''));
-    const amountFilter = Number.isFinite(numeric) && numeric > 0 ? BigInt(Math.round(numeric * 100)) : null;
+    const numericText = term.replace(/[^\d.]/g, '');
+    let amountFilter: bigint | null = null;
+    if (/^\d+(\.\d{1,2})?$/.test(numericText)) {
+        try {
+            const parsed = parseDecimalToPaise(numericText);
+            amountFilter = parsed > 0n ? parsed : null;
+        } catch {
+            amountFilter = null;
+        }
+    }
 
     const [transactions, accounts] = await Promise.all([
         prisma.transaction.findMany({
@@ -184,24 +197,37 @@ export async function search(userId: string, query: string): Promise<SearchResul
             },
             include: { splits: { include: { account: { select: { name: true, type: true } } } } },
             orderBy: { date: 'desc' },
-            take: 25,
+            take: 100,
         }),
         prisma.account.findMany({
-            where: { userId, name: { contains: term, mode: 'insensitive' } },
-            take: 8,
+            where: { userId, deletedAt: null, name: { contains: term, mode: 'insensitive' } },
+            take: 32,
         }),
     ]);
 
+    // `contains` compiles to LIKE, where % and _ in the query act as wildcards.
+    // Re-check literally so "100%" finds "100%" and not everything.
+    const literalTransactions = transactions
+        .filter(
+            (transaction) =>
+                literalContains(transaction.description, term) ||
+                transaction.tags.some((tag) => tag.toLowerCase() === term.toLowerCase()) ||
+                (amountFilter !== null &&
+                    transaction.splits.some((split) => split.amount === amountFilter || split.amount === -amountFilter))
+        )
+        .slice(0, 25);
+    const literalAccounts = accounts.filter((account) => literalContains(account.name, term)).slice(0, 8);
+
     const balanceRows = await prisma.transactionSplit.groupBy({
         by: ['accountId'],
-        where: { accountId: { in: accounts.map((account) => account.id) }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+        where: { accountId: { in: literalAccounts.map((account) => account.id) }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
         _sum: { amount: true },
     });
     const balances = new Map(balanceRows.map((row) => [row.accountId, row._sum.amount ?? 0n]));
 
     return {
         query: term,
-        transactions: transactions.map((transaction) => {
+        transactions: literalTransactions.map((transaction) => {
             const main = transaction.splits.find((split) => split.account.type !== 'INCOME' && split.account.type !== 'EXPENSE') ?? transaction.splits[0];
             return {
                 id: transaction.id,
@@ -212,13 +238,13 @@ export async function search(userId: string, query: string): Promise<SearchResul
                 tags: transaction.tags,
             };
         }),
-        accounts: accounts.map((account) => ({
+        accounts: literalAccounts.map((account) => ({
             id: account.id,
             name: account.name,
             type: account.type,
             balance: formatPaise(balances.get(account.id) ?? 0n),
         })),
-        totals: { transactions: transactions.length, accounts: accounts.length },
+        totals: { transactions: literalTransactions.length, accounts: literalAccounts.length },
     };
 }
 

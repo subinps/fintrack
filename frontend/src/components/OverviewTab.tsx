@@ -18,6 +18,7 @@ import {
   type Range,
 } from '../lib/finance';
 import { cn } from '@/lib/utils';
+import { changePctOrNull, formatPctCapped } from '@/lib/money';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
 import { BudgetPulseCard } from './overview/BudgetPulseCard';
 import { HealthCompass, NetWorthHero, PageHeader, PulseGrid, type PulseTone } from './overview/HeroAndPulse';
@@ -252,9 +253,10 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
 
   const current = fullCashflow[fullCashflow.length - 1];
   const previous = fullCashflow[fullCashflow.length - 2];
-  const savingsRate = current?.income ? ((current.income - current.expense) / current.income) * 100 : 0;
+  const savingsRate = current?.income ? ((current.income - current.expense) / current.income) * 100 : null;
   const previousRate = previous?.income ? ((previous.income - previous.expense) / previous.income) * 100 : null;
-  const savingsChange = previousRate === null ? null : changePct(savingsRate, previousRate);
+  const savingsChange =
+    previousRate === null || savingsRate === null ? null : changePctOrNull(savingsRate, previousRate);
 
   const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' });
 
@@ -307,7 +309,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         .map<InsightBar>((account) => ({
           label: account.name,
           value: Math.abs(Number(account.balance ?? 0)),
-          display: formatINR(Math.abs(Number(account.balance ?? 0))),
+          // Liabilities read as amounts owed (negated ledger balance); assets keep their sign.
+          display: formatINR(kind === 'liability' ? -Number(account.balance ?? 0) : Number(account.balance ?? 0)),
           note: [account.subType ?? account.type, account.symbol].filter(Boolean).join(' · ') || undefined,
           tone: kind === 'asset' ? 'neutral' : 'warning',
         }))
@@ -408,15 +411,17 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         })
         .map<InsightBar>((account) => ({
           label: account.name,
-          value: Math.max(0, Number(account.balance ?? 0)),
-          display: formatINR(Math.max(0, Number(account.balance ?? 0))),
+          value: Math.abs(Number(account.balance ?? 0)),
+          display: formatINR(Number(account.balance ?? 0)),
           tone: 'positive',
         }))
         .sort((a, b) => b.value - a.value),
     [marketAccounts]
   );
 
-  const liquidTotal = liquidBars.reduce((sum, bar) => sum + bar.value, 0);
+  const liquidTotal = marketAccounts
+    .filter((account) => account.type === 'ASSET' && ['bank', 'cash', 'wallet', 'savings', 'current'].includes((account.subType ?? '').toLowerCase()))
+    .reduce((sum, account) => sum + Number(account.balance ?? 0), 0);
   const monthsOfCash = current?.expense ? liquidTotal / current.expense : 0;
 
   const loading = accountsQuery.isLoading || overviewQuery.isLoading;
@@ -774,7 +779,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         title="How much of your income you keep"
         headlineLabel="Savings rate"
         subtitle="Share of income left after spending, month by month. Thirty percent is the target used by the compass."
-        headline={`${savingsRate.toFixed(0)}%`}
+        headline={savingsRate === null ? '—' : formatPctCapped(savingsRate, 0).text}
         headlineNote={current ? `saved ${formatINR(current.income - current.expense, { signed: true })} of ${formatINR(current.income)}` : undefined}
         points={ratePoints}
         pointsTitle="Rate by month"
@@ -794,7 +799,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         headlineLabel="Compass · savings rate"
         subtitle={health.parts[0].detail}
         headline={`${Math.round(health.parts[0].value)} / 40`}
-        headlineNote={`current rate ${savingsRate.toFixed(0)}% · target 30%`}
+        headlineNote={savingsRate === null ? 'no income this month · target 30%' : `current rate ${formatPctCapped(savingsRate, 0).text} · target 30%`}
         points={ratePoints}
         pointsTitle="Rate by month"
         rows={savingsMonths}

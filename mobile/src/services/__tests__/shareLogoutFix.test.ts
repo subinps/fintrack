@@ -10,8 +10,8 @@ jest.mock('../../lib/secureStore', () => ({
   }),
 }));
 
-import axios, { AxiosError } from 'axios';
-import api, { setSessionExpiredHandler } from '../../lib/api';
+import { AxiosError } from 'axios';
+import api, { refreshHttp, setSessionExpiredHandler } from '../../lib/api';
 
 describe('mobile api session preservation on transient refresh failure', () => {
   beforeEach(() => {
@@ -39,9 +39,11 @@ describe('mobile api session preservation on transient refresh failure', () => {
     });
     api.defaults.adapter = adapterSpy as never;
 
-    const postSpy = jest.spyOn(axios, 'post').mockRejectedValueOnce(new Error('Network Error'));
+    const postSpy = jest.spyOn(refreshHttp, 'post').mockRejectedValueOnce(new Error('Network Error'));
 
-    await expect(api.get('/ai/settings')).rejects.toThrow('Network Error');
+    // M50: a network-failed refresh preserves the ORIGINAL 401 error (the
+    // refresh error no longer masks it), while tokens/session stay intact.
+    await expect(api.get('/ai/settings')).rejects.toMatchObject({ response: { status: 401 } });
     expect(postSpy).toHaveBeenCalledTimes(1);
     expect(expiredSpy).not.toHaveBeenCalled();
     expect(mockStore.get('refreshToken')).toBe('valid-refresh');
@@ -61,7 +63,7 @@ describe('mobile api session preservation on transient refresh failure', () => {
     });
     api.defaults.adapter = adapterSpy as never;
 
-    jest.spyOn(axios, 'post').mockRejectedValueOnce({
+    jest.spyOn(refreshHttp, 'post').mockRejectedValueOnce({
       isAxiosError: true,
       response: { status: 401, data: { error: 'Session revoked' } },
     });

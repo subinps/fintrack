@@ -179,7 +179,7 @@ describe('PERF-04 SQL aggregation, streaming export, no write-on-GET & deduped c
             categories: { userId: string }[];
             transactions: { userId: string; description: string; splits: { amount: string }[] }[];
         };
-        assert.equal(parsed.version, 1);
+        assert.equal(parsed.version, 2); // H11: export v2 carries goals/budgets/recurring
         assert.equal(parsed.transactions.length, 151);
         assert.ok(parsed.transactions.every((t) => t.userId === userA.id && t.description !== 'Foreign secret tx'));
         assert.ok(parsed.accounts.every((a) => a.userId === userA.id));

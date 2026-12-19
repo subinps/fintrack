@@ -196,6 +196,6 @@ describe('expense splitting', () => {
             token: user.token,
         });
         assert.equal(removed.status, 409);
-        assert.equal(removed.body.code, 'MEMBER_HAS_SHARES');
+        assert.equal(removed.body.code, 'MEMBER_HAS_FOOTPRINT');
     });
 });

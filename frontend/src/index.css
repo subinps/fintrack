@@ -1190,12 +1190,16 @@
   }
 
   /* Privacy mode - softly blurs monetary figures until hovered */
-  html[data-privacy='1'] .tabular-nums {
+  html[data-privacy='1'] .tabular-nums,
+  html[data-privacy='1'] .tabular,
+  html[data-privacy='1'] [data-money] {
     filter: blur(6px);
     transition: filter 140ms ease;
     user-select: none;
   }
-  html[data-privacy='1'] .tabular-nums:hover {
+  html[data-privacy='1'] .tabular-nums:hover,
+  html[data-privacy='1'] .tabular:hover,
+  html[data-privacy='1'] [data-money]:hover {
     filter: blur(0);
   }
 
@@ -1272,4 +1276,14 @@
   .text-warning {
     color: #0f172a !important;
   }
+}
+
+/* M58: meaningful text never renders below 11px. The arbitrary 9-10.5px
+   utility classes stay in markup for layout rhythm, but the floor below
+   keeps labels, hints and figures legible and screen-reader friendly. */
+[class*="text-[9px]"],
+[class*="text-[9.5px]"],
+[class*="text-[10px]"],
+[class*="text-[10.5px]"] {
+  font-size: 11px;
 }

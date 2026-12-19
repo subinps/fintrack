@@ -1,5 +1,26 @@
+/**
+ * Demo seed — DEVELOPMENT / DEMO DATABASES ONLY.
+ *
+ * This script DELETES existing rows and then creates a demo account with a
+ * publicly documented password (see README). Never run it against a
+ * production database: it would wipe real ledgers and leave a known-password
+ * account behind. It refuses to run when NODE_ENV=production unless
+ * SEED_DEMO_I_UNDERSTAND_THIS_WIPES_DATA=true is set explicitly.
+ */
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+
+if (
+  process.env.NODE_ENV === 'production' &&
+  process.env.SEED_DEMO_I_UNDERSTAND_THIS_WIPES_DATA !== 'true'
+) {
+  console.error(
+    'seed-demo: refusing to run with NODE_ENV=production. ' +
+      'This seed wipes data and creates a known-password demo account. ' +
+      'If this really is a disposable demo database, set SEED_DEMO_I_UNDERSTAND_THIS_WIPES_DATA=true.',
+  );
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 const EMAIL = 'demo@fynd.money';

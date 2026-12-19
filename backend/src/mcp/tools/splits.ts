@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { addExpense, addSettlement, createGroup, groupDetail, listGroups, personBalances, splitEqually } from '../../services/splits';
 import { formatPaise } from '../../lib/money';
-import { accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, rupeesToPaise, type ToolContext } from '../lib';
+import { assertAccountWritable, isDraftToken, accountFromRef, accountRef, defaultCashAccount, getUserTimeZone, isoDay, moneyInput, rupeesToPaise, type ToolContext } from '../lib';
 import { resolveUserTransactionDate } from '../../lib/dates';
 
 const groupRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Group id or name');
@@ -36,7 +36,7 @@ function memberByName(detail: { members: { id: string; name: string }[] }, name:
     return member;
 }
 
-export function registerSplitTools({ userId, read, write }: ToolContext) {
+export function registerSplitTools({ userId, token, read, write }: ToolContext) {
     read('list_shared_groups', 'Shared expense groups with your net position in each.', {}, async () => {
         const groups = await listGroups(userId);
         return groups.map((group) => ({
@@ -142,6 +142,9 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
             account: accountRef.optional().describe('Account the bill was paid from'),
             date: isoDay.optional(),
             category: z.string().trim().max(60).optional().describe('Expense category label'),
+            confirm_large_amount: z.boolean().optional().describe('Set true only after the user confirms an amount of ₹10 lakh or more'),
+            confirm_overdraft: z.boolean().optional().describe('Set true only after the user confirms an entry that drives a cash/wallet account negative'),
+            idempotency_key: z.string().trim().min(1).max(120).optional().describe('Retry-safe key: the same key returns the same expense instead of duplicating it'),
         },
         async (input: any) => {
             const summary = await resolveGroup(userId, input.group);
@@ -154,6 +157,14 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
                 ? input.split_with.map((name: string) => memberByName(detail, name).id)
                 : undefined;
 
+            // AUTO groups post into every member's ledger at once: a draft-only
+            // token may not add expenses there (C2).
+            if (isDraftToken(token) && detail.postingMode === 'AUTO') {
+                throw new Error('This token is draft-only: this group posts expenses automatically. Use a DRAFT or APPROVE group, or a DIRECT token.');
+            }
+            const payingAccount =
+                input.account !== undefined ? await accountFromRef(userId, input.account, 'ASSET') : await defaultCashAccount(userId);
+            assertAccountWritable(token, payingAccount.id, payingAccount.name);
             const userTz = await getUserTimeZone(userId);
             const expense = await addExpense(userId, summary.id, {
                 description: input.description,
@@ -163,7 +174,10 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
                 paidById: payer.id,
                 memberIds,
                 shares,
-                accountId: input.account !== undefined ? (await accountFromRef(userId, input.account, 'ASSET')).id : (await defaultCashAccount(userId)).id,
+                accountId: payingAccount.id,
+                confirmLargeAmount: input.confirm_large_amount,
+                confirmOverdraft: input.confirm_overdraft,
+                clientRequestId: input.idempotency_key ?? null,
             });
 
             const perHead = shares
@@ -180,6 +194,7 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
                 paidBy: payer.name,
                 split: perHead,
                 status: expense.status,
+                ...(expense.autoPostFailures?.length ? { autoPostFailures: expense.autoPostFailures } : {}),
                 _summary: `added ${formatPaise(amount)} to ${summary.name}`,
             };
         }
@@ -194,6 +209,8 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
             to: z.string().trim().min(1).describe('Who received it'),
             amount: moneyInput,
             note: z.string().trim().max(200).optional(),
+            confirm_large_amount: z.boolean().optional().describe('Set true only after the user confirms an amount of ₹10 lakh or more'),
+            confirm_overdraft: z.boolean().optional().describe('Set true only after the user confirms an entry that drives a cash/wallet account negative'),
         },
         async (input: any) => {
             const summary = await resolveGroup(userId, input.group);
@@ -205,6 +222,8 @@ export function registerSplitTools({ userId, read, write }: ToolContext) {
                 toId: to.id,
                 amountPaise: rupeesToPaise(input.amount),
                 note: input.note ?? null,
+                confirmLargeAmount: input.confirm_large_amount,
+                confirmOverdraft: input.confirm_overdraft,
             });
             const recorded = settlement.settlements[0];
             return {

@@ -1,3 +1,4 @@
+import { ChartA11y } from '@/components/system/ChartA11y';
 import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Repeat, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -14,6 +15,11 @@ import {
   type FlowKind,
 } from '@/lib/finance';
 import { FlowDetailDialog } from './income-expense/FlowDetailDialog';
+
+const topCountLabel = (categoryCount: number): string => {
+  const n = Math.min(3, categoryCount);
+  return n <= 1 ? 'The top category is' : n === 2 ? 'The top two categories are' : 'The top three categories are';
+};
 
 const RANGE_OPTIONS = [
   { months: 1, label: '1M' },
@@ -157,7 +163,14 @@ export function IncomeExpenseTab() {
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[hsl(var(--chart-1))]" aria-hidden="true" />Net</span>
           </div>
         </div>
-        <div className="mt-3 h-[260px] w-full">
+        <ChartA11y
+          className="mt-3"
+          summary={`Bar chart of income against expenses across ${cashflow.length} months, with the net line. Total income ${formatINR(cashflow.reduce((sum, point) => sum + point.income, 0))}, total expenses ${formatINR(cashflow.reduce((sum, point) => sum + point.expense, 0))}.`}
+          caption="Monthly income, expenses and net"
+          columns={['Month', 'Income', 'Expenses', 'Net']}
+          rows={cashflow.map((point) => [point.label, formatINR(point.income), formatINR(point.expense), formatINR(point.net, { signed: true })])}
+        >
+        <div className="h-[260px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={cashflow} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="26%">
               {barGradientDefs({
@@ -192,6 +205,7 @@ export function IncomeExpenseTab() {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+        </ChartA11y>
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -241,7 +255,7 @@ export function IncomeExpenseTab() {
                 ))}
               </ul>
               <p className="mt-4 border-t border-border/70 pt-3 text-[11.5px] leading-relaxed text-muted-foreground">
-                Top three categories are {Math.round(expenseStats.topThreeShare)}% of spend over{' '}
+                {topCountLabel(expenseStats.categories.length)} {Math.round(expenseStats.topThreeShare)}% of spend over{' '}
                 {months === 0 ? 'all time' : months === 1 ? 'this month' : `the last ${months} months`}.
                 {expenseStats.largest ? ` The biggest single spend was ${expenseStats.largest.description} at ${formatINR(expenseStats.largest.amount)}.` : ''}
               </p>

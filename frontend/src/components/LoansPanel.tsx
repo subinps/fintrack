@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatRupeeAmount } from '@/lib/money';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,11 +12,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useCards, useLoans, useUpdateLoanTerms } from '../hooks/useFinance';
 
-const money = (value: string | number | null | undefined) => {
-  const n = typeof value === 'string' ? Number(value) : value ?? 0;
-  if (!Number.isFinite(n)) return '₹0';
-  return `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-};
+const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
@@ -33,8 +30,10 @@ export function LoansPanel() {
         body: {
           interestRate: editing.rate === '' ? null : Number(editing.rate),
           tenureMonths: editing.tenure === '' ? null : Number(editing.tenure),
-          emiPaise: editing.emi === '' ? null : editing.emi,
-          creditLimitPaise: editing.limit === '' ? null : editing.limit,
+          // M14: *Paise fields are integer paise now; the form holds rupees,
+          // so send the explicit rupee fields instead.
+          emiRupees: editing.emi.trim() === '' ? null : editing.emi.trim(),
+          creditLimitRupees: editing.limit.trim() === '' ? null : editing.limit.trim(),
           dueDay: editing.dueDay === '' ? null : Number(editing.dueDay),
         },
       });

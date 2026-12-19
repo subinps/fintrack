@@ -1,5 +1,6 @@
 import express from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -71,7 +72,7 @@ async function resolveUserBackend(
     for (const connection of connections) {
         if (!isStorageProvider(connection.provider)) continue;
         try {
-            const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv);
+            const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
             return { backend: backendFor(connection.provider, creds), connectionId: connection.id };
         } catch {
             // Try the next active connection; a broken row falls back to platform storage.
@@ -136,7 +137,13 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         if (!hasValidAttachmentMagicBytes(req.file.buffer, req.file.mimetype)) {
             return res.status(400).json({ error: 'Uploaded file contents do not match an allowed image or PDF format.' });
         }
-        const transactionId = req.body.transactionId ? Number.parseInt(String(req.body.transactionId), 10) : null;
+        const transactionId =
+            req.body.transactionId === undefined || req.body.transactionId === null || req.body.transactionId === ''
+                ? null
+                : parsePositiveIntId(req.body.transactionId);
+        if (req.body.transactionId && transactionId === null) {
+            return res.status(400).json({ error: 'Invalid transaction id' });
+        }
         const { backend: userBackend } = await resolveUserBackend(req.user!.id);
 
         // Serialize per-user quota checks and 10-attachment-per-transaction caps atomically.
@@ -216,8 +223,11 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         await prisma.attachment.update({ where: { id: attachment.id }, data: { storageKey } });
         res.status(201).json(shape(attachment));
     } catch (error) {
-        const message = error instanceof Error ? error.message : 'Could not attach that file.';
-        res.status(400).json({ error: message });
+        // Generic client message (L3): internals go to the log, not the response.
+        console.error('Attachment upload failed', error);
+        const message =
+            error instanceof StorageProviderError ? error.message : 'Could not attach that file.';
+        res.status(error instanceof StorageProviderError ? error.status : 400).json({ error: message });
     }
 });
 

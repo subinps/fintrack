@@ -613,6 +613,10 @@ export default function WelcomeScreen() {
               />
             </View>
           </View>
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            Offline keeps your ledger only on this phone — it does not sync to an account. You can export it later from
+            Settings → Backups, and signing in later offers to bring it with you.
+          </Text>
 
           <Pressable
             accessibilityRole="link"

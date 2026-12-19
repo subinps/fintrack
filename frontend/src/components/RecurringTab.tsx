@@ -222,9 +222,34 @@ export function RecurringTab() {
 
   const runAction = async (id: string, kind: 'pause' | 'resume' | 'skip-next' | 'run-now') => {
     try {
-      await action.mutateAsync({ id, action: kind });
+      const response = await action.mutateAsync({ id, action: kind });
+      if (kind === 'run-now') {
+        const result = response.data;
+        const rule = rules.find((item) => item.id === id);
+        if (result?.locked) {
+          toast.info('Another run is already in progress for this rule.');
+        } else if (result && result.failed > 0) {
+          toast.error(`${result.failed} occurrence${result.failed === 1 ? '' : 's'} could not be processed. Check the rule and try again.`);
+        } else if (result && result.posted > 0) {
+          toast.success(`Posted ${result.posted} occurrence${result.posted === 1 ? '' : 's'} to your ledger.`);
+        } else if (result && result.pending > 0) {
+          toast.success(`Created ${result.pending} draft${result.pending === 1 ? '' : 's'} for you to review.`);
+        } else if (result && result.skipped > 0) {
+          toast.info(`Skipped ${result.skipped} missed occurrence${result.skipped === 1 ? '' : 's'} (catch-up policy).`);
+        } else if (rule && !rule.isActive) {
+          toast.info('This rule is paused. Resume it before running.');
+        } else {
+          const next = result?.nextRunAt ? ` Next run ${String(result.nextRunAt).slice(0, 10)}.` : '';
+          toast.info(`Nothing is due yet.${next}`);
+        }
+        return;
+      }
       toast.success(
-        kind === 'run-now' ? 'Rule processed' : kind === 'skip-next' ? 'Next occurrence skipped' : kind === 'pause' ? 'Rule paused' : 'Rule resumed'
+        kind === 'skip-next'
+          ? `Next occurrence skipped${response.nextRunAt ? ` · next ${String(response.nextRunAt).slice(0, 10)}` : ''}`
+          : kind === 'pause'
+            ? 'Rule paused'
+            : 'Rule resumed'
       );
     } catch {
       toast.error('That did not work. Try again.');

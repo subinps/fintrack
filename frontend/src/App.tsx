@@ -1,7 +1,10 @@
 import { ThemeProvider, useTheme } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { applyRouteMeta } from './lib/page-meta';
+import { useHashScroll } from './hooks/useHashScroll';
+import { prefersReducedMotion } from './lib/ui-prefs';
 import { applyAccent, readStoredAccent, readStoredCustomHex } from './components/system/accent';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
@@ -18,18 +21,27 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default:
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
 const FinScriptManualPage = lazy(() => import('./pages/FinScriptManualPage').then((m) => ({ default: m.FinScriptManualPage })));
 const AdminApp = lazy(() => import('./pages/admin/AdminApp'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 function AppContent() {
   const { user, isLoading } = useAuth();
 
+  // Keep the focused field above the on-screen keyboard — but only on
+  // coarse-pointer devices where a keyboard actually shrinks the visual
+  // viewport (M57). Desktop tabbing, reduced motion and modal dialogs
+  // that manage their own scroll are left alone.
   useEffect(() => {
     const handleFocus = (e: FocusEvent) => {
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
-        setTimeout(() => {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 300);
-      }
+      if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
+      if (!window.matchMedia('(pointer: coarse)').matches) return;
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      const viewport = window.visualViewport;
+      const keyboardLikely = viewport ? viewport.height < window.innerHeight * 0.85 : true;
+      if (!keyboardLikely) return;
+      setTimeout(() => {
+        target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+      }, 300);
     };
     document.addEventListener('focusin', handleFocus);
     return () => document.removeEventListener('focusin', handleFocus);
@@ -72,9 +84,26 @@ function AppContent() {
         <Route path="/finscript" element={<FinScriptManualPage />} />
         <Route path="/" element={user ? <Dashboard /> : <LandingPage />} />
         <Route path="/admin/*" element={user ? <AdminApp /> : <Navigate to="/login" />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
   );
+}
+
+/** Per-route titles/meta, scroll reset on navigation, and hash scrolling (H15, L25, P2-10). */
+function RouteEffects() {
+  const { pathname, hash } = useLocation();
+  useHashScroll();
+
+  useEffect(() => {
+    applyRouteMeta(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!hash) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [pathname, hash]);
+
+  return null;
 }
 
 /** A custom accent re-derives its tokens whenever light and dark swap. */
@@ -98,6 +127,7 @@ export default function App() {
       <AppearanceSync />
       <BrowserRouter>
         <AuthProvider>
+          <RouteEffects />
           <AppContent />
         </AuthProvider>
       </BrowserRouter>

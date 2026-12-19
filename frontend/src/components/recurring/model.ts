@@ -1,4 +1,5 @@
 import type { RecurringRule } from '../../hooks/useRecurring';
+import { parseRupeesToPaiseDetailed, parseRupeesToPaiseString, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 
 export const WEEKDAYS = [
   { value: 'MO', label: 'Monday' },
@@ -88,7 +89,18 @@ export const toRupeeInput = (paise: string) => {
   return Number.isFinite(value) ? String(value) : '0';
 };
 
-export const toPaise = (rupees: string) => String(Math.round(Number(rupees || '0') * 100));
+/**
+ * Rupee field → paise string via the shared strict parser (M53).
+ * Unparseable input yields '0' for display math only; save-time validation
+ * (parseIssue) blocks it from ever being sent.
+ */
+export const toPaise = (rupees: string) => parseRupeesToPaiseString(rupees) ?? '0';
+
+export const parseIssue = (rupees: string): string | null => {
+  if (!rupees.trim()) return null;
+  const parsed = parseRupeesToPaiseDetailed(rupees);
+  return parsed.ok ? null : PARSE_RUPEES_MESSAGES[parsed.reason];
+};
 
 export const nextDateLabel = (iso: string) => {
   const date = new Date(`${iso}T00:00:00.000Z`);

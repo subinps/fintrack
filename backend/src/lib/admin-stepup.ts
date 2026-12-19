@@ -1,47 +1,43 @@
-import jwt from 'jsonwebtoken';
+import {
+    issueBoundStepUpToken,
+    verifyBoundStepUpToken,
+    STEP_UP_HEADER,
+    STEP_UP_TTL_MS,
+    type StepUpBinding,
+} from './stepup';
 
 /**
- * Step-up authentication.
- *
- * A sensitive admin action needs proof that the human at the keyboard is still
- * the account holder, not just a stale browser session. The admin re-enters the
- * password (or an email OTP when the account has no password) and receives a
- * short-lived, purpose-bound token they must send back on the action itself:
- *
- *     X-Admin-Step-Up: <token>
- *
- * The token is a signed JWT bound to one user id, expires in five minutes and is
- * rejected by every route except the step-up guard, so it cannot stand in for an
- * access token.
+ * Admin step-up tokens (M10, L9): bound to (action, target), single-use for
+ * destructive actions. See lib/stepup.ts for the shared machinery.
  */
 
-export const STEP_UP_HEADER = 'x-admin-step-up';
-export const STEP_UP_TTL_MS = 5 * 60 * 1000;
+export { STEP_UP_HEADER, STEP_UP_TTL_MS };
+export type { StepUpBinding };
 
-interface StepUpClaims {
-    sub: string;
-    type: 'admin-stepup';
+/** Admin actions that consume their step-up token on first use. */
+export const SINGLE_USE_ADMIN_ACTIONS = new Set([
+    'user.deleted',
+    'user.sessions_revoked',
+    'retention.run',
+    'settings.retention_decrease',
+]);
+
+export function adminBinding(action: string, targetId?: string | null): StepUpBinding {
+    return { action, targetId: targetId ?? '', singleUse: SINGLE_USE_ADMIN_ACTIONS.has(action) };
 }
 
-function secret(): string {
-    const value = process.env.JWT_SECRET;
-    if (!value) throw new Error('JWT_SECRET environment variable is required');
-    return value;
+export async function issueStepUpToken(
+    userId: string,
+    binding: StepUpBinding,
+): Promise<{ token: string; expiresAt: string }> {
+    return issueBoundStepUpToken('admin-stepup', userId, binding);
 }
 
-export function issueStepUpToken(userId: string): { token: string; expiresAt: string } {
-    const token = jwt.sign({ sub: userId, type: 'admin-stepup' } satisfies StepUpClaims, secret(), {
-        expiresIn: Math.floor(STEP_UP_TTL_MS / 1000),
-    });
-    return { token, expiresAt: new Date(Date.now() + STEP_UP_TTL_MS).toISOString() };
-}
-
-export function verifyStepUpToken(token: string | undefined, userId: string): boolean {
-    if (!token) return false;
-    try {
-        const decoded = jwt.verify(token, secret()) as Partial<StepUpClaims>;
-        return decoded.type === 'admin-stepup' && decoded.sub === userId;
-    } catch {
-        return false;
-    }
+export async function verifyStepUpToken(
+    token: string | undefined,
+    userId: string,
+    binding: StepUpBinding,
+): Promise<boolean> {
+    const result = await verifyBoundStepUpToken('admin-stepup', token, userId, binding);
+    return result.ok;
 }

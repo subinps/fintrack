@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { createAsyncRouter } from '../lib/async-handler';
+import { parsePositiveIntId } from '../lib/id';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { zonedDateParts } from '../lib/dates';
@@ -80,7 +81,7 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
             for (const account of netWorthAccounts) {
                 const value = runningBalances.get(account.id) ?? 0;
                 if (account.type === 'ASSET') assets += value;
-                else if (account.type === 'LIABILITY') liabilities += Math.abs(value);
+                else if (account.type === 'LIABILITY') liabilities += -value;
             }
             assets = Math.round(assets);
             liabilities = Math.round(liabilities);
@@ -137,8 +138,8 @@ router.post('/net-worth-history/snapshot', authenticateToken, async (req: AuthRe
 
 router.get('/balance-history/:accountId', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const accountId = Number.parseInt(req.params.accountId, 10);
-        if (!Number.isInteger(accountId) || accountId <= 0) {
+        const accountId = parsePositiveIntId(req.params.accountId);
+        if (accountId === null) {
             return res.status(400).json({ error: 'Invalid account id' });
         }
         const period = req.query.period === 'month' ? 'month' : 'day';
@@ -175,7 +176,7 @@ router.get('/balance-history/:accountId', authenticateToken, async (req: AuthReq
             ORDER BY period_key ASC
         `;
 
-        res.json(buckets.map((row) => ({ date: row.bucket, balance: Number(row.balance) })));
+        res.json(buckets.map((row: { bucket: string; balance: bigint }) => ({ date: row.bucket, balance: row.balance.toString(), balancePaise: row.balance.toString() })));
     } catch (error) {
         console.error('Error fetching balance history:', error);
         res.status(500).json({ error: 'Failed to fetch balance history' });

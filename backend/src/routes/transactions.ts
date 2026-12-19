@@ -7,6 +7,7 @@ import multer from 'multer';
 import ExcelJS from 'exceljs';
 import { sheetToRows } from '../services/statements';
 import { loadSafeWorkbook } from '../lib/safe-xlsx';
+import { retentionPolicy } from '../services/retention';
 import {
     approveTransaction,
     assertOwnedAccounts,
@@ -20,7 +21,10 @@ import {
 } from '../services/ledger';
 import { serializeTransaction, serializeTransactions } from '../lib/serialize';
 import { transactionSourceLabel } from '../lib/transaction-sources';
-import { sanitizeTags, writeLimiter } from '../lib/validation';
+import { bulkItemLimiter, sanitizeTags, writeLimiter } from '../lib/validation';
+import { parseBulkIds, parsePositiveIntId } from '../lib/id';
+import { rupeesToPaise } from '../lib/money';
+import { createHash } from 'crypto';
 
 // File upload config with size limit (5MB max)
 const upload = multer({
@@ -37,9 +41,19 @@ router.use((req, res, next) => {
     return writeLimiter(req, res, next);
 });
 
+/** Strict :id parsing (L3): malformed ids are a 400, never a Prisma 500. */
+function txId(req: AuthRequest, res: express.Response): number | null {
+    const id = parsePositiveIntId(req.params.id);
+    if (id === null) {
+        res.status(400).json({ error: 'Invalid transaction id', code: 'VALIDATION_ERROR' });
+        return null;
+    }
+    return id;
+}
+
 const sendLedgerError = (res: express.Response, error: unknown, fallbackMessage: string) => {
     if (error instanceof LedgerError) {
-        return res.status(error.statusCode).json({ error: error.message, code: error.code });
+        return res.status(error.statusCode).json({ error: error.message, code: error.code, ...(error.details ? { details: error.details } : {}) });
     }
     console.error(error);
     return res.status(500).json({ error: fallbackMessage });
@@ -55,7 +69,7 @@ const linesFromBody = (splits: any[]): LedgerLine[] =>
             throw new LedgerError(400, 'INVALID_SPLIT', 'Every split needs an accountId that is a positive whole number');
         }
         const rawAmount = typeof split?.amount === 'string' ? split.amount.trim() : String(split?.amount ?? '');
-        if (!/^-?\d+$/.test(rawAmount)) {
+        if (!/^-?\d{1,19}$/.test(rawAmount)) {
             throw new LedgerError(400, 'INVALID_SPLIT', 'Split amounts are integer paise as a string, e.g. "1250" for ₹12.50');
         }
         return {
@@ -101,11 +115,12 @@ const parseOptionalDate = (raw: unknown, boundary: 'start' | 'end'): Date | unde
 
 const parseOptionalPaise = (raw: unknown, field: string): bigint | undefined => {
     if (raw === undefined || raw === null || raw === '') return undefined;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    let paise: bigint;
+    try { paise = rupeesToPaise(typeof raw === 'number' ? raw : String(raw)); } catch {
         throw new LedgerError(400, 'INVALID_AMOUNT', `${field} must be a non-negative number`);
     }
-    return BigInt(Math.round(parsed * 100));
+    if (paise < 0n) throw new LedgerError(400, 'INVALID_AMOUNT', `${field} must be a non-negative number`);
+    return paise;
 };
 
 // Get all transactions (strictly paginated up to MAX_PAGE=200 with server-side filtering)
@@ -242,6 +257,14 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
 
         res.json({
             data: serializeTransactions(transactions),
+            ...(status === 'VOIDED'
+                ? {
+                      trash: {
+                          retentionDays: retentionPolicy().trashDays,
+                          note: 'Voided and deleted entries stay restorable for this many days, then are permanently purged.',
+                      },
+                  }
+                : {}),
             pagination: {
                 total,
                 page,
@@ -396,8 +419,10 @@ router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
 // Get the full edit/void history of one transaction
 router.get('/:id/history', authenticateToken, async (req: AuthRequest, res) => {
     try {
+        const id = txId(req, res);
+        if (id === null) return;
         const transaction = await prisma.transaction.findFirst({
-            where: { id: parseInt(req.params.id), userId: req.user!.id },
+            where: { id, userId: req.user!.id },
             select: { id: true },
         });
         if (!transaction) {
@@ -421,6 +446,9 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         if (!Array.isArray(splits) || splits.length < 2) {
             return res.status(400).json({ error: 'A transaction needs at least two splits' });
         }
+        // M44: Idempotency-Key header (or body field) makes retries safe.
+        const rawKey = req.headers['idempotency-key'] ?? req.body?.idempotencyKey;
+        const idempotencyKey = typeof rawKey === 'string' && rawKey.trim() ? rawKey.trim().slice(0, 200) : null;
 
         const transaction = await postTransaction({
             userId: req.user!.id,
@@ -429,6 +457,9 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
             lines: linesFromBody(splits),
             tags: sanitizeTags(tags),
             status: status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
+            idempotencyKey,
+            confirmLargeAmount: req.body?.confirmLargeAmount === true,
+            confirmOverdraft: req.body?.confirmOverdraft === true,
         });
 
         res.json(serializeTransaction(transaction));
@@ -443,14 +474,19 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
         const { description, date, splits, status, tags } = req.body;
         const lines = Array.isArray(splits) ? linesFromBody(splits) : undefined;
 
+        const id = txId(req, res);
+        if (id === null) return;
         const updated = await updateTransaction({
             userId: req.user!.id,
-            id: parseInt(req.params.id),
+            id,
             description,
             date,
             lines,
             tags: tags === undefined ? undefined : sanitizeTags(tags),
             status: status === 'DRAFT' || status === 'COMPLETED' ? status : undefined,
+            confirmLargeAmount: req.body?.confirmLargeAmount === true,
+            confirmOverdraft: req.body?.confirmOverdraft === true,
+            allowReconciledEdit: req.body?.allowReconciledEdit === true,
         });
 
         const withAccounts = await prisma.transaction.findUniqueOrThrow({
@@ -468,7 +504,9 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
 router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
         const reason = typeof req.body?.reason === 'string' ? req.body.reason : null;
-        const transaction = await voidTransaction(parseInt(req.params.id), req.user!.id, reason);
+        const id = txId(req, res);
+        if (id === null) return;
+        const transaction = await voidTransaction(id, req.user!.id, reason, 'USER', { allowReconciledVoid: req.body?.allowReconciledEdit === true });
         res.json({
             message: 'Transaction deleted',
             transaction: serializeTransaction(transaction),
@@ -481,7 +519,9 @@ router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
 // Restore a voided transaction
 router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const transaction = await restoreTransaction(parseInt(req.params.id), req.user!.id);
+        const id = txId(req, res);
+        if (id === null) return;
+        const transaction = await restoreTransaction(id, req.user!.id);
         res.json(serializeTransaction(transaction));
     } catch (error) {
         sendLedgerError(res, error, 'Server error');
@@ -490,7 +530,7 @@ router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => 
 
 // Bulk void / approve / restore. Each item is validated on its own so one bad id
 // does not discard the rest of the batch.
-router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/bulk', authenticateToken, bulkItemLimiter(), async (req: AuthRequest, res) => {
     try {
         const { ids, action } = req.body ?? {};
         if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100) {
@@ -500,18 +540,20 @@ router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
             return res.status(400).json({ error: "action must be 'void', 'approve' or 'restore'" });
         }
 
-        const results: { id: number; status: string; error?: string }[] = [];
-        for (const rawId of [...new Set(ids.map((value: unknown) => parseInt(String(value), 10)))]) {
-            if (!Number.isFinite(rawId)) {
-                results.push({ id: rawId, status: 'error', error: 'Invalid id' });
-                continue;
-            }
+        // Strict id parsing (L7): "12abc" is rejected per-item, never read as 12.
+        const { valid, invalid } = parseBulkIds(ids);
+        const results: { id: number | string; status: string; error?: string }[] = invalid.map((value) => ({
+            id: String(value),
+            status: 'error',
+            error: 'Invalid id',
+        }));
+        for (const rawId of valid) {
             try {
                 if (action === 'void') {
                     const transaction = await voidTransaction(rawId, req.user!.id, typeof req.body.reason === 'string' ? req.body.reason : null);
                     results.push({ id: rawId, status: transaction.status });
                 } else if (action === 'approve') {
-                    const transaction = await approveTransaction(rawId, req.user!.id);
+                    const transaction = await approveTransaction(rawId, req.user!.id, 'USER', req.body.confirmLargeAmount === true);
                     results.push({ id: rawId, status: transaction.status });
                 } else {
                     const transaction = await restoreTransaction(rawId, req.user!.id);
@@ -531,7 +573,9 @@ router.post('/bulk', authenticateToken, async (req: AuthRequest, res) => {
 // Approve Draft Transaction
 router.put('/:id/approve', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const approved = await approveTransaction(parseInt(req.params.id), req.user!.id);
+        const id = txId(req, res);
+        if (id === null) return;
+        const approved = await approveTransaction(id, req.user!.id, 'USER', req.body?.confirmLargeAmount === true);
         const transaction = await prisma.transaction.findUniqueOrThrow({
             where: { id: approved.id },
             include: { splits: { include: { account: true } } },
@@ -674,19 +718,32 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             return record;
         });
 
+        const fileHash = createHash('sha256').update(req.file.buffer).digest('hex').slice(0, 32);
+        const confirmLargeAmount = req.body?.confirmLargeAmount === true || req.body?.confirmLargeAmount === 'true';
+        const skipped: { row: number; reason: string }[] = [];
+        let deduped = 0;
         const results = await prisma.$transaction(async (tx) => {
             const importedTransactions = [];
 
-            for (const row of data as any[]) {
+            for (let rowIndex = 0; rowIndex < data.length; rowIndex++) {
+                const row = data[rowIndex] as any;
+                const rowNo = rowIndex + 2;
                 const dateStr = row['Date'];
                 const description = row['Description'];
-                const amount = parseFloat(row['Amount']);
                 const categoryName = row['Category'];
                 const typeStr = row['Type'] ? row['Type'].toUpperCase() : 'EXPENSE';
-                const units = row['Units'] ? parseFloat(row['Units']) : undefined;
+                let amountPaise: bigint;
+                try { amountPaise = rupeesToPaise(String(row['Amount'] ?? '').trim()); } catch {
+                    skipped.push({ row: rowNo, reason: `Amount "${row['Amount'] ?? ''}" is not a valid number` }); continue;
+                }
+                const unitsRaw = row['Units'] ? String(row['Units']).trim() : '';
+                const units = unitsRaw ? unitsRaw : undefined;
+                if (units !== undefined && !/^[+-]?\d+(\.\d+)?$/.test(units.replace(/,/g, ''))) {
+                    skipped.push({ row: rowNo, reason: `Units "${unitsRaw}" is not a valid number` }); continue;
+                }
 
-                if (!dateStr || !description || isNaN(amount) || !categoryName) {
-                    continue; // Skip invalid rows
+                if (!dateStr || !description || !categoryName) {
+                    skipped.push({ row: rowNo, reason: 'Missing Date, Description or Category' }); continue;
                 }
 
                 // Validate Type
@@ -702,6 +759,17 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                     date = new Date(Math.round((numericDate - 25569) * 86400 * 1000));
                 } else {
                     date = new Date(dateStr);
+                }
+                if (Number.isNaN(date.getTime())) {
+                    skipped.push({ row: rowNo, reason: `Date "${dateStr}" is not valid` }); continue;
+                }
+                // M33/H1: content-hash idempotency per file+row; large rows need confirmation.
+                const idempotencyKey = `excel:${fileHash}:${rowIndex}`;
+                const existingImport = await tx.transaction.findFirst({ where: { userId: req.user!.id, idempotencyKey }, select: { id: true } });
+                if (existingImport) { deduped += 1; continue; }
+                const absAmount = amountPaise < 0n ? -amountPaise : amountPaise;
+                if (absAmount >= 100_000_000n && !confirmLargeAmount) {
+                    throw new LedgerError(409, 'LARGE_AMOUNT_CONFIRMATION_REQUIRED', `Row ${rowNo} is ₹10 lakh or more. Confirm large amounts to import.`, { row: rowNo, amountPaise: absAmount.toString(), confirmField: 'confirmLargeAmount' });
                 }
 
                 // Find or create category account
@@ -751,10 +819,10 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                 // Source Account: +100 (Debit)
                 // Category Account: -100 (Credit)
 
-                const transactionAmount = Math.round(amount * 100); // Convert to cents/paisa
-                if (transactionAmount === 0) {
-                    continue; // Skip rows that round to nothing
+                if (amountPaise === 0n) {
+                    skipped.push({ row: rowNo, reason: 'Amount is zero' }); continue;
                 }
+                const transactionAmount = amountPaise;
 
                 const newTx = await postTransaction({
                     client: tx,
@@ -762,14 +830,17 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
                     description,
                     date,
                     source: 'IMPORT',
+                    idempotencyKey,
+                    confirmLargeAmount,
+                    confirmOverdraft: true,
                     lines: [
                         {
                             accountId: parseInt(accountId),
-                            amount: BigInt(transactionAmount), // Source impact matches the sign in Excel
+                            amount: transactionAmount, // Source impact matches the sign in Excel
                         },
                         {
                             accountId: categoryAccount.id,
-                            amount: BigInt(-transactionAmount), // Counter entry
+                            amount: -transactionAmount, // Counter entry
                             units: units ?? null, // Units apply to the category/investment account
                         },
                     ],
@@ -783,9 +854,10 @@ router.post('/import', authenticateToken, upload.single('file'), async (req: Aut
             emitTransactionPosted(imported);
         }
 
-        res.json({ message: `Successfully imported ${results.length} transactions`, count: results.length });
+        res.json({ message: `Successfully imported ${results.length} transactions`, count: results.length, deduped, skipped });
 
     } catch (error) {
+        if (error instanceof LedgerError) return sendLedgerError(res, error, 'Failed to import transactions');
         console.error('Import error:', error);
         res.status(500).json({ error: 'Failed to import transactions' });
     }

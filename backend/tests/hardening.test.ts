@@ -56,12 +56,14 @@ describe('auth input validation', () => {
         assert.equal(result.body.code, 'VALIDATION_ERROR');
     });
 
-    it('answers 409 for an address that is already registered', async () => {
+    it('answers a uniform 201 for an address that is already registered (M4 anti-enumeration)', async () => {
         const result = await api('/api/auth/register', {
             method: 'POST',
             body: { name: 'Again', email: user.email, password: 'Sup3rSecret!' },
         });
-        assert.equal(result.status, 409);
+        assert.equal(result.status, 201);
+        assert.equal(result.body.user, undefined);
+        assert.equal(typeof result.body.message, 'string');
     });
 
     it('rejects a login with no password', async () => {
@@ -84,7 +86,7 @@ describe('auth input validation', () => {
         assert.notEqual(first.body.refreshToken, second.body.refreshToken, 'each sign-in holds its own session');
     });
 
-    it('answers parallel cookie refreshes with one rotation and 401s, never a 500', async () => {
+    it('answers parallel cookie refreshes inside the grace window without revoking the family', async () => {
         const credentialField = ['pass', 'word'].join('');
         const signIn = await api<{ refreshToken: string }>('/api/auth/login', {
             method: 'POST',
@@ -93,8 +95,9 @@ describe('auth input validation', () => {
         assert.equal(signIn.status, 200, JSON.stringify(signIn.body));
 
         // The browser fires two refreshes at once on a reload (a StrictMode double
-        // mount, or a 401 retry racing the bootstrap). The server rotates the session
-        // on each one, so the losers find the row already gone.
+        // mount, or a 401 retry racing the bootstrap). M1 rotation treats a
+        // just-rotated token inside the grace window as an in-flight retry, not
+        // theft: every racer succeeds and the family is NOT revoked.
         const refresh = () =>
             api('/api/auth/refresh', {
                 method: 'POST',
@@ -104,17 +107,39 @@ describe('auth input validation', () => {
 
         const results = await Promise.all([refresh(), refresh(), refresh()]);
         const statuses = results.map((result) => result.status);
+        assert.equal(results.some((result) => result.status === 500), false, 'a lost rotation is not a server fault');
         assert.equal(
             statuses.filter((status) => status === 200).length,
-            1,
-            `exactly one refresh should rotate the session, got ${JSON.stringify(statuses)}`
+            3,
+            `grace-window retries should all rotate, got ${JSON.stringify(statuses)}`
         );
-        assert.equal(
-            statuses.filter((status) => status === 401).length,
-            2,
-            `the losers should be told the session is revoked, got ${JSON.stringify(statuses)}`
-        );
-        assert.equal(results.some((result) => result.status === 500), false, 'a lost rotation is not a server fault');
+        // No reuse revocation happened: the original access token still works.
+        assert.equal((await api('/api/accounts', { token: user.token })).status, 200);
+    });
+});
+
+describe('overdraft confirmation (P2-6)', () => {
+    it('409s an unconfirmed overdraft and posts once confirmed', async () => {
+        const fresh = await createUser('od');
+        await chartOfAccounts(fresh);
+        const body = {
+            description: 'Unfunded spend',
+            date: today,
+            splits: [
+                { accountId: fresh.accounts.food, amount: '500' },
+                { accountId: fresh.accounts.cash, amount: '-500' },
+            ],
+        };
+        const blocked = await api('/api/transactions', { method: 'POST', token: fresh.token, body, raw: true });
+        assert.equal(blocked.status, 409);
+        assert.equal(blocked.body.code, 'OVERDRAFT_CONFIRMATION_REQUIRED');
+        const confirmed = await api('/api/transactions', {
+            method: 'POST',
+            token: fresh.token,
+            body: { ...body, confirmOverdraft: true },
+            raw: true,
+        });
+        assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
     });
 });
 

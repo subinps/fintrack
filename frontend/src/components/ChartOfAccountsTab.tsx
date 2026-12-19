@@ -443,11 +443,7 @@ export function ChartOfAccountsTab() {
     };
 
     const formatCurrency = (value: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(value / 100);
+        return formatINR(value);
     };
 
     const accountTypes = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'];
@@ -827,7 +823,7 @@ export function ChartOfAccountsTab() {
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary-strong"
                                                                         onClick={() => setLedgerDialog({ open: true, accountId: account.id, accountName: account.name })}
                                                                         title="View ledger"
                                                                         aria-label={`Open the ledger for ${account.name}`}
@@ -837,7 +833,7 @@ export function ChartOfAccountsTab() {
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary-strong"
                                                                         onClick={() => handleEdit(account)}
                                                                         title="Edit account"
                                                                         aria-label={`Edit ${account.name}`}
@@ -847,7 +843,7 @@ export function ChartOfAccountsTab() {
                                                                     <Button
                                                                         variant="ghost"
                                                                         size="icon"
-                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                                                                        className="h-9 w-9 text-muted-foreground hover:bg-primary/10 hover:text-primary-strong"
                                                                         onClick={() => handleExportLedger(account.id, account.name)}
                                                                         title="Export this ledger as CSV"
                                                                         aria-label={`Export the ledger for ${account.name}`}

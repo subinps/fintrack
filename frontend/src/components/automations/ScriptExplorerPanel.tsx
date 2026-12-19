@@ -152,7 +152,7 @@ export function ScriptExplorerPanel({ context, onInsert }: ScriptExplorerPanelPr
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <code className="font-mono text-[12px] font-medium text-foreground">{mod.name}</code>
-                      <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9.5px] text-primary">
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9.5px] text-primary-strong">
                         {mod.type}
                       </span>
                     </div>
@@ -174,7 +174,7 @@ export function ScriptExplorerPanel({ context, onInsert }: ScriptExplorerPanelPr
                             `for ${itemVar} in ${mod.name}\n  log(${itemVar}.${fields[0]?.name ?? 'name'})\nend\n`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[10.5px] text-primary transition-colors hover:bg-primary/15"
+                        className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[10.5px] text-primary-strong transition-colors hover:bg-primary/15"
                       >
                         <Sparkles className="h-3 w-3" /> Insert for-loop
                       </button>
@@ -290,7 +290,7 @@ export function ScriptExplorerPanel({ context, onInsert }: ScriptExplorerPanelPr
                     key={v}
                     type="button"
                     onClick={() => onInsert(`vars.${v}`)}
-                    className="rounded-control border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[11px] text-primary transition-colors hover:bg-primary/15"
+                    className="rounded-control border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[11px] text-primary-strong transition-colors hover:bg-primary/15"
                   >
                     vars.{v}
                   </button>

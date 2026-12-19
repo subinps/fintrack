@@ -1,3 +1,6 @@
+import { secureMcpEndpoint } from '@/lib/oauth-url';
+import { useUserStepUp } from '@/components/system/UserStepUp';
+import { extractServerError } from '@/lib/server-error';
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -172,6 +175,7 @@ function KeyEditorDialog({
   const { data: accounts } = useGetAccounts();
   const create = useCreateMcpToken();
   const update = useUpdateMcpToken();
+  const stepUp = useUserStepUp();
   const isEditing = Boolean(editing);
 
   const [name, setName] = useState('');
@@ -184,7 +188,8 @@ function KeyEditorDialog({
     if (!open) return;
     if (editing) {
       setName(editing.name);
-      setExpiry('keep');
+      // Legacy keys without an expiry must pick one now (max a year).
+      setExpiry(editing.expiresAt ? 'keep' : '365');
       setWriteMode(editing.writeMode);
       setCanWrite(editing.scopes.includes('write:transactions'));
       setAllowList(editing.accountAllowList ?? []);
@@ -199,54 +204,53 @@ function KeyEditorDialog({
 
   const pending = create.isPending || update.isPending;
 
-  const submit = () => {
+  const submit = async () => {
     if (!name.trim()) {
       toast.error('Give the key a name so you can recognise it later');
       return;
     }
 
     const scopes = canWrite ? (['read', 'write:transactions'] as const) : (['read'] as const);
-    if (editing) {
-      update.mutate(
-        {
-          id: editing.id,
+    try {
+      if (editing) {
+        await stepUp.run({ action: 'mcp.token_escalate', targetId: editing.id }, (grant) =>
+          update.mutateAsync({
+            id: editing.id,
+            name: name.trim(),
+            scopes: [...scopes],
+            writeMode,
+            accountAllowList: allowList,
+            ...(expiry === 'keep' ? {} : { expiresInDays: Number(expiry) }),
+            ...(grant ? { stepUp: grant } : {}),
+          }),
+        );
+        onOpenChange(false);
+        toast.success('Key permissions updated');
+        return;
+      }
+
+      const data = await stepUp.run({ action: 'mcp.token_create' }, (grant) =>
+        create.mutateAsync({
           name: name.trim(),
           scopes: [...scopes],
           writeMode,
+          expiresInDays: Number(expiry),
           accountAllowList: allowList,
-          ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
-        },
-        {
-          onSuccess: () => {
-            onOpenChange(false);
-            toast.success('Key permissions updated');
-          },
-          onError: () => toast.error('Could not update that key'),
-        }
+          ...(grant ? { stepUp: grant } : {}),
+        }),
       );
-      return;
+      onCreated(data);
+      onOpenChange(false);
+      toast.success('Key created - copy it now, it is shown once');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'cancelled') return;
+      toast.error(extractServerError(error, editing ? 'Could not update that key' : 'Could not create the key').message);
     }
-
-    create.mutate(
-      {
-        name: name.trim(),
-        scopes: [...scopes],
-        writeMode,
-        expiresInDays: expiry === 'never' ? null : Number(expiry),
-        accountAllowList: allowList,
-      },
-      {
-        onSuccess: (data) => {
-          onCreated(data);
-          onOpenChange(false);
-          toast.success('Key created - copy it now, it is shown once');
-        },
-        onError: () => toast.error('Could not create the key'),
-      }
-    );
   };
 
   return (
+    <>
+    {stepUp.dialog}
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[560px]">
         <>
@@ -279,15 +283,13 @@ function KeyEditorDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {isEditing ? (
-                      <SelectItem value="keep">
-                        {editing?.expiresAt ? `Keep (${dateTime(editing.expiresAt)})` : 'Keep (No expiry)'}
-                      </SelectItem>
+                    {isEditing && editing?.expiresAt ? (
+                      <SelectItem value="keep">Keep ({dateTime(editing.expiresAt)})</SelectItem>
                     ) : null}
                     <SelectItem value="30">In 30 days</SelectItem>
                     <SelectItem value="90">In 90 days</SelectItem>
+                    <SelectItem value="180">In 6 months</SelectItem>
                     <SelectItem value="365">In a year</SelectItem>
-                    <SelectItem value="never">Never</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -361,7 +363,7 @@ function KeyEditorDialog({
             <Button variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button onClick={submit} disabled={pending} className="gap-2">
+            <Button onClick={() => void submit()} disabled={pending} className="gap-2">
               {pending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : isEditing ? (
@@ -375,6 +377,7 @@ function KeyEditorDialog({
         </>
       </DialogContent>
     </Dialog>
+    </>
   );
 }
 
@@ -483,6 +486,7 @@ export function ConnectAiTab() {
   const drafts = useDraftTransactions();
   const revoke = useRevokeMcpToken();
   const deleteToken = useDeleteMcpToken();
+  const stepUp = useUserStepUp();
   const updateSettings = useUpdateMcpSettings();
   const clearAudit = useClearMcpAudit();
   const bulk = useBulkTransactionAction();
@@ -792,9 +796,9 @@ export function ConnectAiTab() {
               <>
                 <div className="flex items-center gap-2">
                   <code className="mono min-w-0 flex-1 truncate rounded-lg border border-border bg-muted/40 px-2.5 py-2 text-[11px]">
-                    {setup.data?.url}
+                    {secureMcpEndpoint(setup.data?.url)}
                   </code>
-                  <CopyButton value={setup.data?.url ?? ''} label="Copy" />
+                  <CopyButton value={secureMcpEndpoint(setup.data?.url)} label="Copy" />
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="rounded-lg border border-border bg-muted/30 px-2 py-2.5">
@@ -822,7 +826,7 @@ export function ConnectAiTab() {
                 ['Ask in plain words', '“Move ₹2,000 from savings to rent” arrives as a draft.'],
               ].map(([title, body], index) => (
                 <li key={title} className="flex gap-3">
-                  <span className="mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[10px] text-primary">
+                  <span className="mono mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-[10px] text-primary-strong">
                     {index + 1}
                   </span>
                   <div>
@@ -853,15 +857,17 @@ export function ConnectAiTab() {
               size="sm"
               className="h-9 w-full gap-1.5"
               disabled={createOAuthClient.isPending}
-              onClick={() =>
-                createOAuthClient.mutate(undefined, {
-                  onSuccess: (client) => {
-                    setOauthClient(client);
-                    toast.success('OAuth client credentials generated');
-                  },
-                  onError: () => toast.error('Could not generate OAuth credentials'),
-                })
-              }
+              onClick={async () => {
+                try {
+                  const client = await stepUp.run({ action: 'mcp.oauth_client_create' }, (grant) =>
+                    createOAuthClient.mutateAsync(grant ? { stepUp: grant } : undefined),
+                  );
+                  setOauthClient(client);
+                  toast.success('OAuth client credentials generated');
+                } catch {
+                  toast.error('Could not generate OAuth credentials');
+                }
+              }}
             >
               {createOAuthClient.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
               Generate ChatGPT OAuth Client
@@ -942,13 +948,17 @@ export function ConnectAiTab() {
               disabled={deleteToken.isPending}
               onClick={() => {
                 if (!deleteTarget) return;
-                deleteToken.mutate(deleteTarget.id, {
-                  onSuccess: () => {
-                    toast.success(`${deleteTarget.name} deleted`);
-                    setDeleteTarget(null);
-                  },
-                  onError: () => toast.error('Could not delete that key'),
-                });
+                const target = deleteTarget;
+                setDeleteTarget(null);
+                void stepUp
+                  .run({ action: 'mcp.token_delete', targetId: target.id }, (grant) =>
+                    deleteToken.mutateAsync(grant ? { id: target.id, stepUp: grant } : target.id),
+                  )
+                  .then(() => toast.success(`${target.name} deleted`))
+                  .catch((error: unknown) => {
+                    if (error instanceof Error && error.message === 'cancelled') return;
+                    toast.error(extractServerError(error, 'Could not delete that key').message);
+                  });
               }}
             >
               Delete key
@@ -962,8 +972,8 @@ export function ConnectAiTab() {
           <AlertDialogHeader>
             <AlertDialogTitle>Clear all MCP activity logs?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes {auditCount} stored MCP audit log{auditCount === 1 ? '' : 's'} from your database
-              to free space.
+              This removes {auditCount} stored MCP audit log{auditCount === 1 ? '' : 's'} to free space. One tombstone
+              entry stays behind recording that the log was cleared, so the history never silently disappears.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -974,7 +984,7 @@ export function ConnectAiTab() {
               onClick={() => {
                 clearAudit.mutate(undefined, {
                   onSuccess: (res) => {
-                    toast.success(`Cleared ${res.deletedCount} MCP log${res.deletedCount === 1 ? '' : 's'}`);
+                    toast.success(`Cleared ${res.deletedCount} MCP log${res.deletedCount === 1 ? '' : 's'} — a tombstone entry records the clear`);
                     setClearConfirmOpen(false);
                   },
                   onError: () => toast.error('Could not clear MCP logs'),
@@ -986,6 +996,7 @@ export function ConnectAiTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {stepUp.dialog}
     </div>
   );
 }

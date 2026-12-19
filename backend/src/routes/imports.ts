@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
-import { assertOwnedAccounts, emitTransactionPosted, LedgerError, postTransaction } from '../services/ledger';
-import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, type ColumnMapping, type ImportMode } from '../services/statements';
+import { assertOwnedAccounts, emitTransactionPosted, LedgerError, overdraftWarnings, postTransaction } from '../services/ledger';
+import { matchRules, loadRuleMatcher, normaliseRows, annotateRows, importKey, readFile, suggestMapping, parseStatementAmount, MATCH_TOLERANCE_PAISE, type ColumnMapping, type ImportMode, type ParsedRow } from '../services/statements';
 import { formatPaise, rupeesToPaise } from '../lib/money';
 import { canonicalSubType } from '../lib/categories';
 import { recordSubType } from '../lib/category-store';
@@ -35,14 +35,20 @@ const upload = multer({
 });
 
 const send = (res: express.Response, error: unknown, fallback: string) => {
-    if (error instanceof LedgerError) return res.status(error.statusCode).json({ error: error.message, code: error.code });
-    const message = error instanceof Error ? error.message : fallback;
+    if (error instanceof LedgerError) {
+        return res.status(error.statusCode).json({
+            error: error.message,
+            code: error.code,
+            ...(error.details ? { details: error.details } : {}),
+        });
+    }
+    // Generic client message (L3): Prisma/parse internals stay in the log.
     console.error('[import]', error);
-    return res.status(400).json({ error: message });
+    return res.status(400).json({ error: fallback });
 };
 
 const OWNED_ACCOUNT = async (userId: string, accountId: number) => {
-    const account = await prisma.account.findFirst({ where: { id: accountId, userId }, select: { id: true, name: true, type: true } });
+    const account = await prisma.account.findFirst({ where: { id: accountId, userId, deletedAt: null }, select: { id: true, name: true, type: true } });
     if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
     return account;
 };
@@ -109,11 +115,8 @@ const pickColumn = (headers: string[], candidates: string[]) => {
 const parseOpening = (value: string): bigint | null => {
     const raw = String(value ?? '').trim();
     if (!raw) return 0n;
-    const negative = /^\(.*\)$/.test(raw) || raw.startsWith('-');
-    const digits = raw.replace(/[^0-9.]/g, '');
-    if (!digits || digits === '.') return null;
-    const paise = BigInt(Math.round(Number.parseFloat(digits) * 100));
-    return negative ? -paise : paise;
+    const parsed = parseStatementAmount(raw);
+    return parsed === null ? null : rupeesToPaise(parsed);
 };
 
 router.post('/accounts', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
@@ -129,8 +132,9 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
 
         const subTypeAt = pickColumn(reading.headers, ACCOUNT_HEADERS.subType);
         const openingAt = pickColumn(reading.headers, ACCOUNT_HEADERS.openingBalance);
-        const existing = await prisma.account.findMany({ where: { userId }, select: { name: true, type: true } });
-        const seen = new Set(existing.map((account) => `${account.name.toLowerCase()}|${account.type}`));
+        const existing = await prisma.account.findMany({ where: { userId, deletedAt: null }, select: { name: true, type: true } });
+        const confirmLargeAmount = req.body?.confirmLargeAmount === 'true' || req.body?.confirmLargeAmount === true;
+        const seen = new Set(existing.map((account: { name: string; type: string }) => `${account.name.toLowerCase()}|${account.type}`));
 
         const skipped: string[] = [];
         const errors: { row: number; message: string }[] = [];
@@ -165,23 +169,40 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
             }
             const subType = subTypeAt >= 0 ? String(row[subTypeAt] ?? '').trim().slice(0, 60) || null : null;
 
-            const account = await prisma.account.create({
-                data: { name, type, subType: canonicalSubType(type, subType), userId },
-            });
-            if (subType) {
-                await recordSubType(prisma, { userId, type, subType, label: subType });
-            }
-            if (opening !== 0n) {
-                const equityAccount = await openingBalanceAccount(prisma, { userId, excludeAccountId: account.id });
-                const sign = type === 'ASSET' || type === 'EXPENSE' ? 1n : -1n;
-                await postTransaction({
-                    userId,
-                    description: 'Opening Balance',
-                    lines: [
-                        { accountId: account.id, amount: sign * opening },
-                        { accountId: equityAccount.id, amount: -sign * opening },
-                    ],
+            // M20: account + subtype + opening post land together or not at all;
+            // a failed row is reported and the remaining rows still import.
+            try {
+                await prisma.$transaction(async (tx) => {
+                    const account = await tx.account.create({
+                        data: { name, type, subType: canonicalSubType(type, subType), userId },
+                    });
+                    if (subType) {
+                        await recordSubType(tx, { userId, type, subType, label: subType });
+                    }
+                    if (opening !== 0n) {
+                        const equityAccount = await openingBalanceAccount(tx, { userId, excludeAccountId: account.id });
+                        const sign = type === 'ASSET' || type === 'EXPENSE' ? 1n : -1n;
+                        await postTransaction({
+                            userId,
+                            description: 'Opening Balance',
+                            lines: [
+                                { accountId: account.id, amount: sign * opening },
+                                { accountId: equityAccount.id, amount: -sign * opening },
+                            ],
+                            client: tx,
+                            confirmLargeAmount,
+                            confirmOverdraft: true,
+                        });
+                    }
                 });
+            } catch (error) {
+                errors.push({
+                    row: index + 2,
+                    message: error instanceof LedgerError
+                        ? `${error.message} (${error.code})`
+                        : 'Could not create this account.',
+                });
+                continue;
             }
             seen.add(`${name.toLowerCase()}|${type}`);
             created += 1;
@@ -197,13 +218,45 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
 // File preview
 // ---------------------------------------------------------------------------
 
+const flipRowSigns = (rows: ParsedRow[]): ParsedRow[] =>
+    rows.map((row) => {
+        if (row.error || !row.amount) return row;
+        const paise = rupeesToPaise(row.amount);
+        return { ...row, amount: formatPaise(-paise) };
+    });
+
+/**
+ * M31: decide whether statement signs must flip for the target account.
+ * Card statements list purchases as positive amounts while a LIABILITY
+ * account's ledger balance falls as money is owed, so card-style files flip.
+ * When a balance column is present its movement disambiguates the convention.
+ */
+const decideSignFlip = (accountType: string, rows: ParsedRow[], requested?: string): boolean => {
+    if (requested === 'true') return true;
+    if (requested === 'false') return false;
+    if (accountType !== 'LIABILITY') return false;
+    const valid = rows.filter((row) => !row.error);
+    const withBalance = valid.filter((row) => row.balance != null && row.balance !== '');
+    if (withBalance.length >= 2) {
+        const sumRaw = valid.reduce((sum, row) => sum + rupeesToPaise(row.amount), 0n);
+        const first = withBalance[0];
+        const last = withBalance[withBalance.length - 1];
+        const opening = rupeesToPaise(first.balance!) - rupeesToPaise(first.amount);
+        const balanceChange = rupeesToPaise(last.balance!) - opening;
+        const abs = (v: bigint) => (v < 0n ? -v : v);
+        // Raw amounts already move the statement balance the ledger way: no flip.
+        if (abs(sumRaw + balanceChange) < abs(sumRaw - balanceChange)) return false;
+    }
+    return true;
+};
+
 router.post('/preview', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
     try {
         const accountId = Number.parseInt(String(req.body.accountId ?? ''), 10);
         if (!Number.isFinite(accountId)) throw new LedgerError(400, 'ACCOUNT_REQUIRED', 'Choose the account this file belongs to.');
         if (!req.file) throw new LedgerError(400, 'FILE_REQUIRED', 'Choose a file to import.');
         const mode: ImportMode = req.body.mode === 'statement' ? 'statement' : 'ledger';
-        await OWNED_ACCOUNT(req.user!.id, accountId);
+        const account = await OWNED_ACCOUNT(req.user!.id, accountId);
 
         const reading = await readFile({ buffer: req.file.buffer, originalname: req.file.originalname });
         let mapping = suggestMapping(reading.headers);
@@ -215,21 +268,34 @@ router.post('/preview', authenticateToken, upload.single('file'), async (req: Au
                 /* keep the suggestion */
             }
         }
-        const rows = normaliseRows(reading, mapping).slice(0, 1000);
+        const parsedRows = normaliseRows(reading, mapping).slice(0, 1000);
+        const signFlipped = decideSignFlip(account.type, parsedRows, typeof req.body.flipSigns === 'string' ? req.body.flipSigns : undefined);
+        const rows = signFlipped ? flipRowSigns(parsedRows) : parsedRows;
         const annotated = await annotateRows(req.user!.id, accountId, rows, mode);
         const total = annotated.reduce((sum, row) => (row.error ? sum : sum + rupeesToPaise(row.amount)), 0n);
+        const currentAgg = await prisma.transactionSplit.aggregate({
+            where: { accountId, transaction: { userId: req.user!.id, status: 'COMPLETED', deletedAt: null } },
+            _sum: { amount: true },
+        });
+        const currentBalance = currentAgg._sum.amount ?? 0n;
 
         res.json({
             source: reading.source,
             headers: reading.headers,
             mapping,
             rows: annotated,
+            signFlipped,
             summary: {
                 count: annotated.length,
                 sum: formatPaise(total),
                 duplicates: annotated.filter((row) => row.duplicate).length,
                 matched: annotated.filter((row) => row.match).length,
                 invalid: annotated.filter((row) => row.error).length,
+                largeAmounts: annotated.filter((row) => row.largeAmount).length,
+                // M31: the balance effect of committing these rows, shown before commit.
+                balanceDelta: formatPaise(total),
+                projectedBalance: formatPaise(currentBalance + total),
+                ...(account.type === 'LIABILITY' ? { amountOwedDelta: formatPaise(-total) } : {}),
             },
         });
     } catch (error) {
@@ -245,6 +311,9 @@ const commitSchema = z.object({
     accountId: z.number().int().positive(),
     mode: z.enum(['ledger', 'statement']).default('ledger'),
     skipDuplicates: z.boolean().default(true),
+    confirmLargeAmount: z.boolean().default(false),
+    confirmOverdraft: z.boolean().default(false),
+    flipSigns: z.boolean().default(false),
     rows: z
         .array(
             z.object({
@@ -253,6 +322,7 @@ const commitSchema = z.object({
                 amount: z.string().min(1),
                 categoryAccountId: z.number().int().positive().nullish(),
                 matchSplitId: z.number().int().positive().nullish(),
+                confirmMatch: z.boolean().optional(),
                 externalId: z.string().max(120).nullish(),
             })
         )
@@ -266,7 +336,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
         if (!parsed.success) {
             return res.status(400).json({ error: 'Check the rows you are importing.', details: parsed.error.flatten() });
         }
-        const { accountId, mode, rows, skipDuplicates } = parsed.data;
+        const { accountId, mode, rows, skipDuplicates, confirmLargeAmount, confirmOverdraft, flipSigns } = parsed.data;
         const userId = req.user!.id;
         await OWNED_ACCOUNT(userId, accountId);
 
@@ -276,29 +346,89 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
             const cached = type === 'INCOME' ? uncategorisedIncome : uncategorisedExpense;
             if (cached) return cached;
             const existing = await prisma.account.findFirst({
-                where: { userId, name: 'Uncategorised', type },
+                where: { userId, deletedAt: null, name: 'Uncategorised', type },
                 select: { id: true },
             });
-            const account = existing ?? (await prisma.account.create({ data: { userId, name: 'Uncategorised', type, subType: 'category' }, select: { id: true } }));
+            let account = existing;
+            if (!account) {
+                try {
+                    account = await prisma.account.create({ data: { userId, name: 'Uncategorised', type, subType: 'category' }, select: { id: true } });
+                } catch (error) {
+                    if ((error as { code?: string }).code !== 'P2002') throw error;
+                    account = await prisma.account.findFirst({
+                        where: { userId, deletedAt: null, name: 'Uncategorised', type },
+                        select: { id: true },
+                    });
+                    if (!account) throw error;
+                }
+            }
             if (type === 'INCOME') uncategorisedIncome = account.id;
             else uncategorisedExpense = account.id;
             return account.id;
         };
 
-        const result = { posted: 0, skipped: 0, reconciled: 0, failed: [] as { index: number; error: string }[] };
+        const result = {
+            posted: 0,
+            skipped: 0,
+            reconciled: 0,
+            dedupedRows: [] as number[],
+            matchRejected: [] as { index: number; reason: string }[],
+            failed: [] as { index: number; error: string; code?: string }[],
+        };
 
+        const matchedRowIndexes = new Set<number>();
         if (mode === 'statement') {
-            const matched = rows.filter((row) => row.matchSplitId).map((row) => row.matchSplitId!) ;
-            if (matched.length > 0) {
-                const updated = await prisma.transactionSplit.updateMany({
-                    where: { id: { in: matched }, accountId, transaction: { userId } },
-                    data: { reconciledAt: new Date(), statementRunId: `statement:${new Date().toISOString().slice(0, 10)}` },
+            // M16: client-supplied matchSplitId is re-validated at commit — the
+            // split must belong to this account, be COMPLETED, and equal the row
+            // amount (or sit within tolerance with confirmMatch). Anything else
+            // imports as a new row instead of clearing the wrong split.
+            const statementRunId = `statement:${new Date().toISOString().slice(0, 10)}`;
+            const claimedSplitIds = new Set<number>();
+            for (let index = 0; index < rows.length; index += 1) {
+                const row = rows[index];
+                if (!row.matchSplitId) continue;
+                const reject = (reason: string) => result.matchRejected.push({ index, reason });
+                if (claimedSplitIds.has(row.matchSplitId)) {
+                    reject('Split already matched by another row in this import');
+                    continue;
+                }
+                const split = await prisma.transactionSplit.findFirst({
+                    where: { id: row.matchSplitId, accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+                    select: { id: true, amount: true, reconciledAt: true },
                 });
-                result.reconciled = updated.count;
+                if (!split) {
+                    reject('Matched split not found on this account');
+                    continue;
+                }
+                const rowPaise = rupeesToPaise(row.amount) * (flipSigns ? -1n : 1n);
+                const diff = split.amount - rowPaise;
+                const absDiff = diff < 0n ? -diff : diff;
+                if (absDiff > MATCH_TOLERANCE_PAISE || (absDiff > 0n && row.confirmMatch !== true)) {
+                    reject('Matched split amount differs from the statement row');
+                    continue;
+                }
+                claimedSplitIds.add(split.id);
+                matchedRowIndexes.add(index);
+                if (split.reconciledAt) {
+                    result.skipped += 1;
+                    result.dedupedRows.push(index);
+                    continue;
+                }
+                const updated = await prisma.transactionSplit.updateMany({
+                    where: { id: split.id, reconciledAt: null, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+                    data: { reconciledAt: new Date(), statementRunId },
+                });
+                if (updated.count === 1) result.reconciled += 1;
+                else {
+                    result.skipped += 1;
+                    result.dedupedRows.push(index);
+                }
             }
         }
 
-        const toPost = rows.filter((row) => !(mode === 'statement' && row.matchSplitId));
+        const toPost = rows
+            .map((row, index) => ({ row, index }))
+            .filter(({ index }) => !matchedRowIndexes.has(index));
 
         // BE-A11: load matching rules and existing idempotency keys once for the whole file
         // instead of querying per row.
@@ -313,7 +443,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
         }
 
         const distinctCats = [
-            ...new Set(toPost.map((row) => row.categoryAccountId).filter((id): id is number => id != null)),
+            ...new Set(toPost.map(({ row }) => row.categoryAccountId).filter((id): id is number => id != null)),
         ];
         if (distinctCats.length > 0) {
             await assertOwnedAccounts(userId, distinctCats);
@@ -321,23 +451,28 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
 
         const prepared: {
             index: number;
-            row: (typeof toPost)[number];
+            row: (typeof toPost)[number]['row'];
             paise: bigint;
             key: string;
             categoryId: number;
         }[] = [];
 
-        for (let index = 0; index < toPost.length; index += 1) {
-            const row = toPost[index];
+        const occurrenceByBase = new Map<string, number>();
+        for (const { row, index } of toPost) {
             try {
-                const paise = rupeesToPaise(row.amount);
+                const paise = rupeesToPaise(row.amount) * (flipSigns ? -1n : 1n);
                 if (paise === 0n) {
                     result.skipped += 1;
                     continue;
                 }
-                const key = importKey(accountId, row);
+                // M29: nth identical row in this file gets its own key.
+                const baseKey = importKey(accountId, { ...row, amount: formatPaise(paise) });
+                const occurrence = occurrenceByBase.get(baseKey) ?? 0;
+                occurrenceByBase.set(baseKey, occurrence + 1);
+                const key = importKey(accountId, { ...row, amount: formatPaise(paise) }, occurrence);
                 if (skipDuplicates && knownKeys.has(key)) {
                     result.skipped += 1;
+                    result.dedupedRows.push(index);
                     continue;
                 }
                 const parsedDate = new Date(`${row.date}T12:00:00Z`);
@@ -345,15 +480,44 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     throw new LedgerError(400, 'INVALID_DATE', 'Invalid date on row.');
                 }
 
-                let categoryId = row.categoryAccountId ?? null;
-                if (!categoryId) {
+                let categoryId: number;
+                if (row.categoryAccountId) {
+                    categoryId = row.categoryAccountId;
+                } else {
                     const rule = ruleMatcher(row.description);
                     categoryId = rule?.accountId ?? (await ensureUncategorised(paise < 0n ? 'EXPENSE' : 'INCOME'));
                 }
                 knownKeys.add(key);
                 prepared.push({ index, row, paise, key, categoryId });
             } catch (error) {
-                result.failed.push({ index, error: error instanceof Error ? error.message : 'Could not post this row.' });
+                result.failed.push({
+                    index,
+                    error: error instanceof Error ? error.message : 'Could not post this row.',
+                    ...(error instanceof LedgerError ? { code: error.code } : {}),
+                });
+            }
+        }
+
+        // P2-6 at commit level: if posting these rows in order would take the
+        // target account below zero, surface one 409 for the whole import
+        // instead of letting every row fail silently inside the chunk loop.
+        if (!confirmOverdraft && prepared.length > 0) {
+            let running = 0n;
+            let minDelta = 0n;
+            for (const item of prepared) {
+                running += item.paise;
+                if (running < minDelta) minDelta = running;
+            }
+            if (minDelta < 0n) {
+                const warnings = await overdraftWarnings(prisma, userId, [{ accountId, amount: minDelta }]);
+                if (warnings.length > 0) {
+                    throw new LedgerError(
+                        409,
+                        'OVERDRAFT_CONFIRMATION_REQUIRED',
+                        'This import would take a cash/bank account below zero. Confirm to post anyway.',
+                        { warnings, confirmField: 'confirmOverdraft' },
+                    );
+                }
             }
         }
 
@@ -380,6 +544,8 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                             ],
                             client: tx,
                             skipOwnershipCheck: true,
+                            confirmLargeAmount,
+                            confirmOverdraft,
                         });
                         posted.push({ id: created.id, userId: created.userId, status: created.status });
                     }
@@ -411,6 +577,8 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                                 { accountId: item.categoryId, amount: -item.paise },
                             ],
                             skipOwnershipCheck: true,
+                            confirmLargeAmount,
+                            confirmOverdraft,
                         });
                         if (statementTag) {
                             await prisma.transactionSplit.updateMany({
@@ -425,6 +593,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                         result.failed.push({
                             index: item.index,
                             error: error instanceof Error ? error.message : 'Could not post this row.',
+                            ...(error instanceof LedgerError ? { code: error.code } : {}),
                         });
                     }
                 }

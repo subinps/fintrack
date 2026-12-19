@@ -143,25 +143,44 @@ let counter = 0;
 
 export async function api<T = any>(
     route: string,
-    options: { method?: string; body?: unknown; token?: string; headers?: Record<string, string> } = {}
+    options: { method?: string; body?: unknown; token?: string; headers?: Record<string, string>; raw?: boolean } = {}
 ): Promise<ApiResult<T>> {
-    const response = await fetch(`${BASE_URL}${route}`, {
-        method: options.method ?? 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-            ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-            ...(options.headers ?? {}),
-        },
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
-    let body: unknown = null;
-    const text = await response.text();
-    try {
-        body = text ? JSON.parse(text) : null;
-    } catch {
-        body = text;
+    const doFetch = async (body: unknown): Promise<ApiResult<T>> => {
+        const response = await fetch(`${BASE_URL}${route}`, {
+            method: options.method ?? 'GET',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+                ...(options.headers ?? {}),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        let parsed: unknown = null;
+        const text = await response.text();
+        try {
+            parsed = text ? JSON.parse(text) : null;
+        } catch {
+            parsed = text;
+        }
+        return { status: response.status, body: parsed as T };
+    };
+    const result = await doFetch(options.body);
+    // P2-6: posting from a zero-balance fixture account now needs an explicit
+    // overdraft confirmation. Fixtures represent confirmed postings, so retry
+    // once with the confirmation; tests that assert the 409 itself pass raw.
+    const code = (result.body as { code?: string } | null)?.code;
+    if (
+        !options.raw &&
+        result.status === 409 &&
+        code === 'OVERDRAFT_CONFIRMATION_REQUIRED' &&
+        options.body !== null &&
+        typeof options.body === 'object' &&
+        !Array.isArray(options.body) &&
+        (options.body as Record<string, unknown>).confirmOverdraft === undefined
+    ) {
+        return doFetch({ ...(options.body as Record<string, unknown>), confirmOverdraft: true });
     }
-    return { status: response.status, body: body as T };
+    return result;
 }
 
 export interface TestUser {
@@ -219,7 +238,7 @@ export async function postTransactionViaApi(
     user: TestUser,
     input: { description: string; date: string; lines: { accountId: number; amount: string }[]; status?: string; tags?: string[] }
 ): Promise<ApiResult<{ id: number }>> {
-    return api<{ id: number }>('/api/transactions', {
+    const result = await api<{ id: number }>('/api/transactions', {
         method: 'POST',
         token: user.token,
         body: {
@@ -230,6 +249,12 @@ export async function postTransactionViaApi(
             splits: input.lines,
         },
     });
+    // Seed helper: a silent non-200 here once masked a whole cluster of
+    // fixture failures behind downstream assertions. Fail at the source.
+    if (result.status !== 200) {
+        throw new Error(`postTransactionViaApi failed (${result.status}): ${JSON.stringify(result.body)}`);
+    }
+    return result;
 }
 
 export async function accountBalance(user: TestUser, accountId: number): Promise<bigint> {

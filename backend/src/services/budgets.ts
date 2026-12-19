@@ -84,7 +84,8 @@ export function windowContaining(period: BudgetPeriod, date: Date, budget?: Pick
         case 'CUSTOM':
         default: {
             const start = budget ? startOfUtcDay(budget.startDate) : alignedMonthStart(day);
-            const end = budget?.endDate ? startOfUtcDay(budget.endDate) : new Date(start.getTime() + 30 * 86_400_000);
+            // M22: endDate is inclusive for the user; windows are [start, end) so add a day.
+            const end = budget?.endDate ? new Date(startOfUtcDay(budget.endDate).getTime() + 86_400_000) : new Date(start.getTime() + 30 * 86_400_000);
             return { start, end: end.getTime() > start.getTime() ? end : new Date(start.getTime() + 86_400_000) };
         }
     }
@@ -171,9 +172,23 @@ export async function expenseInWindow(userId: string, window: PeriodWindow): Pro
 
 function baseLimit(item: Pick<BudgetItem, 'amountPaise' | 'percent'>, type: BudgetType, income: bigint): bigint {
     if (type === 'PERCENT_INCOME' && item.percent != null) {
-        return BigInt(Math.round((Number(income) * item.percent) / 100));
+        const scaled = BigInt(Math.round(item.percent * 10_000)); // percent * 1e4
+        const num = income * scaled;
+        const den = 1_000_000n;
+        return num >= 0n ? (num + den / 2n) / den : num / den;
     }
     return item.amountPaise;
+}
+
+/** M21: chronological rollover. Each month's limit is base + carry-in; carry-out clamps at 0 (cap at the end). */
+export function rolloverCarry(base: bigint, priorSpendsOldestFirst: bigint[], cap: bigint | null): bigint {
+    let carry = 0n;
+    for (const spent of priorSpendsOldestFirst) {
+        const remaining = base + carry - spent;
+        carry = remaining > 0n ? remaining : 0n;
+    }
+    if (cap != null && carry > cap) carry = cap;
+    return carry;
 }
 
 interface AccountInfo {
@@ -210,12 +225,14 @@ async function upcomingByAccount(userId: string, window: PeriodWindow, now: Date
     });
 
     for (const occurrence of occurrences) {
+        const edited = (occurrence as { lines?: TemplateLine[] | null }).lines;
         const template = occurrence.rule.template as unknown as { lines?: TemplateLine[] } | null;
-        for (const line of template?.lines ?? []) {
+        for (const line of edited ?? template?.lines ?? []) {
             const accountId = Number(line.accountId);
             const amount = BigInt(line.amountPaise);
-            if (amount >= 0n) continue;
-            totals.set(accountId, (totals.get(accountId) ?? 0n) - amount);
+            // M23: budget items key on the EXPENSE account — the positive (debit) line.
+            if (amount <= 0n) continue;
+            totals.set(accountId, (totals.get(accountId) ?? 0n) + amount);
         }
     }
     return totals;
@@ -295,7 +312,8 @@ export async function computeBudgetStatus(
     now: Date = new Date(),
     accounts?: Map<number, AccountInfo>
 ): Promise<BudgetStatus> {
-    const window = windowContaining(budget.period as BudgetPeriod, await userDay(userId, now), budget);
+    const today = await userDay(userId, now);
+    const window = windowContaining(budget.period as BudgetPeriod, today, budget);
     const type = budget.type as BudgetType;
     const [income, index] = await Promise.all([incomeInWindow(userId, window), accounts ?? accountIndex(userId)]);
 
@@ -304,7 +322,7 @@ export async function computeBudgetStatus(
     const elapsedShare = totalDays === 0 ? 1 : elapsedDays / totalDays;
     const daysLeft = Math.max(0, totalDays - elapsedDays);
 
-    const priorWindows = previousWindows(budget.period as BudgetPeriod, budget.startDate > now ? budget.startDate : now, budget);
+    const priorWindows = previousWindows(budget.period as BudgetPeriod, budget.startDate > today ? budget.startDate : today, budget);
 
     // BE-B3: every (account, tag, window) pair is fetched once, concurrently, instead of one
     // sequential aggregate per item (and per prior window when rollover is on).
@@ -340,12 +358,8 @@ export async function computeBudgetStatus(
 
         let rollover = 0n;
         if (budget.rollover) {
-            for (const prior of priorWindows) {
-                const priorSpent = spentFor(item, prior);
-                const remaining = base - priorSpent;
-                rollover = rollover + remaining < 0n ? 0n : rollover + remaining;
-                if (budget.rolloverCapPaise != null && rollover > budget.rolloverCapPaise) rollover = budget.rolloverCapPaise;
-            }
+            const oldestFirst = [...priorWindows].reverse();
+            rollover = rolloverCarry(base, oldestFirst.map((prior) => spentFor(item, prior)), budget.rolloverCapPaise);
         }
 
         const limit = base + rollover;
@@ -475,17 +489,25 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
 
     const candidates: { itemId: string; itemName: string; periodStart: Date; threshold: number; spentPaise: bigint; limitPaise: bigint }[] = [];
     for (const status of statuses) {
-        const flat: ItemStatus[] = [];
-        const walk = (items: ItemStatus[]) => items.forEach((item) => { flat.push(item); walk(item.children); });
-        walk(status.items);
+        const flat: { item: ItemStatus; parentCrossed: Set<number> }[] = [];
+        const walk = (items: ItemStatus[], parentCrossed: Set<number>) => items.forEach((item) => {
+            flat.push({ item, parentCrossed });
+            const own = new Set<number>();
+            for (const threshold of item.alertAt ?? [50, 80, 100]) if (item.percentUsed >= threshold) own.add(threshold);
+            if (item.spentPaise > item.limitPaise) own.add(101);
+            walk(item.children, own);
+        });
+        walk(status.items, new Set());
 
-        for (const item of flat) {
+        for (const { item, parentCrossed } of flat) {
             if (item.limitPaise <= 0n) continue;
             const crossed = new Set<number>();
             for (const threshold of item.alertAt ?? [50, 80, 100]) {
                 if (item.percentUsed >= threshold) crossed.add(threshold);
             }
             if (item.spentPaise > item.limitPaise) crossed.add(101);
+            // M24: a parent that already alerted at this threshold covers its children.
+            for (const threshold of [...crossed]) if (parentCrossed.has(threshold)) crossed.delete(threshold);
             for (const threshold of crossed) {
                 candidates.push({
                     itemId: item.id,
@@ -512,13 +534,21 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
     const fresh = candidates.filter((c) => !logged.has(`${c.itemId}:${c.periodStart.getTime()}:${c.threshold}`));
     if (fresh.length === 0) return 0;
 
-    await prisma.budgetAlertLog.createMany({
-        data: fresh.map((c) => ({ itemId: c.itemId, periodStart: c.periodStart, threshold: c.threshold })),
-        skipDuplicates: true,
-    });
+    // Claim each alert atomically; notify only rows this run actually inserted (M24).
+    const inserted: typeof fresh = [];
+    for (const c of fresh) {
+        try {
+            await prisma.budgetAlertLog.create({ data: { itemId: c.itemId, periodStart: c.periodStart, threshold: c.threshold } });
+            inserted.push(c);
+        } catch (error) {
+            const code = (error as { code?: string }).code;
+            if (code !== 'P2002') throw error;
+        }
+    }
+    if (inserted.length === 0) return 0;
 
     await Promise.all(
-        fresh.map((c) => {
+        inserted.map((c) => {
             const copy = THRESHOLDS.find((entry) => entry.threshold === c.threshold) ?? THRESHOLDS[THRESHOLDS.length - 1];
             return createNotification({
                 userId,
@@ -530,7 +560,7 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
         }),
     );
 
-    return fresh.length;
+    return inserted.length;
 }
 
 export interface SafeToSpend {
@@ -543,14 +573,13 @@ export interface SafeToSpend {
 }
 
 export async function safeToSpend(userId: string, horizonDays = 30, now: Date = new Date()): Promise<SafeToSpend> {
-    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, type: true, subType: true, dueDate: true } });
+    const accounts = await prisma.account.findMany({ where: { userId, deletedAt: null }, select: { id: true, type: true, subType: true, dueDate: true, emiPaise: true, dueDay: true } });
     const liquidIds = accounts
         .filter((account) => account.type === 'ASSET' && matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
         .map((account) => account.id);
     const horizonEnd = new Date(now.getTime() + horizonDays * 86_400_000);
-    const dueSoonIds = accounts
-        .filter((account) => account.type === 'LIABILITY' && account.dueDate && account.dueDate.getTime() < horizonEnd.getTime())
-        .map((account) => account.id);
+    const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY');
+    const dueSoonIds = liabilityAccounts.map((account) => account.id);
 
     const [liquidAgg, budgets, occurrences, debtRows] = await Promise.all([
         liquidIds.length > 0
@@ -582,21 +611,54 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
     ]);
 
     const liquid = liquidAgg._sum.amount ?? 0n;
-    const reserved = budgets.reduce((sum, budget) => sum + (budget.totalRemainingPaise > 0n ? budget.totalRemainingPaise : 0n), 0n);
 
-    let bills = 0n;
-    for (const occurrence of occurrences) {
-        const template = occurrence.rule.template as unknown as { lines?: TemplateLine[] } | null;
-        for (const line of template?.lines ?? []) {
-            const amount = BigInt(line.amountPaise);
-            if (amount < 0n) bills += -amount;
+    // H7: reserve per expense account/tag, taking the MAX across overlapping
+    // budgets instead of summing the same money twice.
+    const reservedByKey = new Map<string, bigint>();
+    const flatten = (items: ItemStatus[]): ItemStatus[] => items.flatMap((i) => [i, ...flatten(i.children)]);
+    for (const budget of budgets) {
+        for (const item of flatten(budget.items)) {
+            if (item.remainingPaise <= 0n) continue;
+            const key = item.accountId ? `acc:${item.accountId}` : item.tag ? `tag:${item.tag}` : `item:${item.id}`;
+            const prev = reservedByKey.get(key) ?? 0n;
+            if (item.remainingPaise > prev) reservedByKey.set(key, item.remainingPaise);
         }
     }
+    const reserved = [...reservedByKey.values()].reduce((sum, v) => sum + v, 0n);
 
+    // Upcoming bills, minus the part already reserved inside a budget (H7).
+    const billsByAccount = new Map<number, bigint>();
+    for (const occurrence of occurrences) {
+        const edited = (occurrence as { lines?: TemplateLine[] | null }).lines;
+        const template = occurrence.rule.template as unknown as { lines?: TemplateLine[] } | null;
+        for (const line of edited ?? template?.lines ?? []) {
+            const amount = BigInt(line.amountPaise);
+            if (amount > 0n) billsByAccount.set(Number(line.accountId), (billsByAccount.get(Number(line.accountId)) ?? 0n) + amount);
+        }
+    }
+    let bills = 0n;
+    for (const [accountId, bill] of billsByAccount) {
+        const covered = reservedByKey.get(`acc:${accountId}`) ?? 0n;
+        bills += bill > covered ? bill - covered : 0n;
+    }
+
+    // H7: amortising liabilities reserve the next EMI, never the full principal.
+    const owedById = new Map(debtRows.map((row: { accountId: number; _sum: { amount: bigint | null } }) => [row.accountId, -(row._sum.amount ?? 0n)]));
     let debts = 0n;
-    for (const row of debtRows) {
-        const owed = -(row._sum.amount ?? 0n);
-        if (owed > 0n) debts += owed;
+    for (const account of liabilityAccounts) {
+        const owed = owedById.get(account.id) ?? 0n;
+        if (owed <= 0n) continue;
+        const due = account.dueDate?.getTime();
+        const pastDue = due !== undefined && due < startOfUtcDay(now).getTime();
+        const dueWithinHorizon = due !== undefined && due < horizonEnd.getTime();
+        const revolving = matchesAnyKey('LIABILITY', account.subType, ['credit-card', 'overdraft']);
+        if (account.emiPaise && account.emiPaise > 0n) {
+            if (pastDue || dueWithinHorizon || account.dueDay != null) debts += account.emiPaise < owed ? account.emiPaise : owed;
+        } else if (revolving) {
+            if (pastDue || dueWithinHorizon) debts += owed;
+        } else if (pastDue) {
+            debts += owed;
+        }
     }
     return {
         liquidPaise: liquid,

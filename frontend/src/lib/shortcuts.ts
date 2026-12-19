@@ -87,9 +87,11 @@ export function resolveShortcut(input: ShortcutContext): Shortcut {
     const tab = JUMP_TABS[key];
     if (tab) return { type: 'jump', tab };
   }
-  if (key === 'g' && !input.shiftKey) return { type: 'arm-jump' };
+  // Letters are case-insensitive: Shift+G arms the jump like g does, and
+  // Shift+N still opens a new entry (typing fields already returned above).
+  if (key === 'g') return { type: 'arm-jump' };
+  if (key === 'n' || key === 'c') return { type: 'new-transaction' };
   if (input.shiftKey) return NONE;
   if (input.key === '/') return { type: 'open-search' };
-  if (key === 'n' || key === 'c') return { type: 'new-transaction' };
   return NONE;
 }

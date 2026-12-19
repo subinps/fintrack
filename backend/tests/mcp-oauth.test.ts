@@ -32,6 +32,7 @@ const origRefreshCreate = prisma.mcpOAuthRefreshToken.create;
 const origUserFindFirst = prisma.user.findFirst;
 const origUserFindUnique = prisma.user.findUnique;
 const origQueryRaw = prisma.$queryRaw;
+const origOtpCreate = prisma.otpChallenge.create;
 
 function extractRequestToken(html: string): string {
     const match = html.match(/name="request_token" value="([^"]+)"/);
@@ -62,6 +63,7 @@ before(async () => {
         hasPassword: true,
         googleId: null,
         isVerified: true,
+        status: 'ACTIVE',
     };
     const googleUser = {
         id: 'u-google',
@@ -71,6 +73,7 @@ before(async () => {
         hasPassword: false,
         googleId: 'g-sub-123',
         isVerified: true,
+        status: 'ACTIVE',
     };
     const unverifiedUser = {
         id: 'u-unverified',
@@ -80,6 +83,7 @@ before(async () => {
         hasPassword: true,
         googleId: null,
         isVerified: false,
+        status: 'ACTIVE',
     };
     usersByEmail.set(pwUser.email, pwUser);
     usersById.set(pwUser.id, pwUser);
@@ -95,12 +99,12 @@ before(async () => {
     prisma.mcpOAuthClient.findUnique = (async ({ where }: any) => clients.get(where.clientId) ?? null) as any;
 
     prisma.mcpOAuthCode.create = (async ({ data }: any) => {
-        codes.set(data.code, { ...data, usedAt: null });
+        codes.set(data.codeHash, { ...data, usedAt: null });
         return data;
     }) as any;
-    prisma.mcpOAuthCode.findUnique = (async ({ where }: any) => codes.get(where.code) ?? null) as any;
+    prisma.mcpOAuthCode.findUnique = (async ({ where }: any) => codes.get(where.codeHash) ?? null) as any;
     prisma.mcpOAuthCode.updateMany = (async ({ where, data }: any) => {
-        const row = codes.get(where.code);
+        const row = codes.get(where.codeHash);
         if (!row || row.clientId !== where.clientId || row.usedAt !== null || row.expiresAt <= new Date()) {
             return { count: 0 };
         }
@@ -128,6 +132,7 @@ before(async () => {
         return null;
     }) as any;
     prisma.$queryRaw = (async () => []) as any;
+    (prisma as any).otpChallenge.create = async ({ data }: any) => data;
 
     const app = express();
     app.use(buildMcpOAuthRouter());
@@ -153,6 +158,7 @@ after(async () => {
     prisma.user.findFirst = origUserFindFirst;
     prisma.user.findUnique = origUserFindUnique;
     prisma.$queryRaw = origQueryRaw;
+    prisma.otpChallenge.create = origOtpCreate;
 
     for (const [k, v] of Object.entries(originalEnv)) {
         if (v === undefined) delete process.env[k];
@@ -320,7 +326,13 @@ describe('MCP OAuth consent, password submit, CSP & Google Sign-In', () => {
         assert.ok(ctxToken);
 
         const exchangeToken = jwt.sign(
-            { type: 'google_exchange', userId: 'u-google', email: 'googleonly@gmail.com' },
+            {
+                type: 'google_exchange',
+                userId: 'u-google',
+                email: 'googleonly@gmail.com',
+                jti: 'test-exchange-jti-1',
+                codeChallenge: startLoc.searchParams.get('code_challenge'),
+            },
             TEST_JWT_SECRET,
             { algorithm: 'HS256', expiresIn: '60s' },
         );

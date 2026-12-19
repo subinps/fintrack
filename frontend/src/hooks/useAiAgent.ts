@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches, qk } from '../lib/query-keys';
 import api, { getAccessToken } from '../lib/api';
 
 export type WebLlmProviderId =
@@ -116,6 +117,15 @@ export interface StoredAiAgentConfig {
 export interface SyncedAiSettings extends StoredAiAgentConfig {
   memories: string[];
   updatedAt?: string;
+  /** Server probe verdict on save: READY only when the provider answered. */
+  status?: 'READY' | 'SAVED_UNVERIFIED';
+  providerHealth?: {
+    ok?: boolean;
+    message?: string;
+    provider?: string;
+    model?: string;
+    checkedAt?: string;
+  };
 }
 
 const STORAGE_KEY = 'fynd_ai_agent_config';
@@ -501,15 +511,9 @@ export function useAiTools() {
   });
 }
 
-function invalidateLedgerCaches(qc: ReturnType<typeof useQueryClient>) {
-  void qc.invalidateQueries({ queryKey: ['transactions'] });
-  void qc.invalidateQueries({ queryKey: ['accounts'] });
-  void qc.invalidateQueries({ queryKey: ['budgets'] });
-  void qc.invalidateQueries({ queryKey: ['splits'] });
-  void qc.invalidateQueries({ queryKey: ['goals'] });
-  void qc.invalidateQueries({ queryKey: ['debts'] });
-  void qc.invalidateQueries({ queryKey: ['networth'] });
-  void qc.invalidateQueries({ queryKey: ['mcp', 'audit'] });
+function invalidateAiLedgerCaches(qc: ReturnType<typeof useQueryClient>) {
+  invalidateLedgerCaches(qc);
+  void qc.invalidateQueries({ queryKey: qk.mcpAudit() });
 }
 
 export function useListAiModels() {
@@ -633,7 +637,7 @@ export function useRunAiAgent() {
     },
     onSuccess: (data) => {
       if (data.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
-        invalidateLedgerCaches(qc);
+        invalidateAiLedgerCaches(qc);
       }
     },
   });
@@ -652,7 +656,7 @@ export function useExecuteAiTool() {
     },
     onSuccess: (data) => {
       if (!data.isError && data.access === 'write:transactions') {
-        invalidateLedgerCaches(qc);
+        invalidateAiLedgerCaches(qc);
       }
     },
   });

@@ -58,7 +58,8 @@ describe('storage credentials encryption', () => {
     it('masks every credential value', () => {
         const masked = maskCredentials({ botToken: '1234567890abcdef', chatId: '987654' });
         assert.ok(!masked.botToken.includes('7890abcdef'));
-        assert.ok(masked.botToken.startsWith('1234'));
+        // L8: only the last two characters are ever revealed.
+        assert.equal(masked.botToken, '••••ef');
         assert.notEqual(masked.chatId, '987654');
     });
 });

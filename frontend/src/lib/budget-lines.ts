@@ -1,4 +1,5 @@
 import type { PlanLinePayload } from '../hooks/useBudgetPlans';
+import { parseRupeesToPaiseDetailed, parseRupeesToPaiseString, PARSE_RUPEES_MESSAGES } from './money';
 
 /** The editable shape of one budget line row in the plan editor. */
 export interface EditableBudgetLine {
@@ -12,10 +13,35 @@ export interface EditableBudgetLine {
   cap: string;
 }
 
-const toPaise = (value: string) => {
-  const parsed = Number.parseFloat(value.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? Math.round(parsed * 100).toString() : '0';
-};
+const toPaise = (value: string) => parseRupeesToPaiseString(value) ?? '0';
+
+export interface PlanLineIssue {
+  index: number;
+  field: 'percent' | 'target' | 'cap';
+  message: string;
+}
+
+/** Save-time validation (M53): unparseable amounts block the save with a reason. */
+export function planLineIssues(lines: EditableBudgetLine[]): PlanLineIssue[] {
+  const issues: PlanLineIssue[] = [];
+  lines.forEach((line, index) => {
+    if (line.percent.trim()) {
+      const percent = Number(line.percent);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+        issues.push({ index, field: 'percent', message: 'Percent shares need a share between 0 and 100.' });
+      }
+    }
+    if (line.target.trim()) {
+      const parsed = parseRupeesToPaiseDetailed(line.target, { allowZero: true });
+      if (!parsed.ok) issues.push({ index, field: 'target', message: PARSE_RUPEES_MESSAGES[parsed.reason] });
+    }
+    if (line.cap.trim()) {
+      const parsed = parseRupeesToPaiseDetailed(line.cap, { allowZero: true });
+      if (!parsed.ok) issues.push({ index, field: 'cap', message: PARSE_RUPEES_MESSAGES[parsed.reason] });
+    }
+  });
+  return issues;
+}
 
 /**
  * Children spend their parent's share of income, so only top-level lines count toward 100%.

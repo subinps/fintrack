@@ -1,4 +1,4 @@
-import { decryptSecrets, encryptSecrets } from '../services/automation';
+import { decryptSecretsAny, encryptSecrets } from '../services/automation';
 import { logger } from './logger';
 
 export type StorageProviderId = 'google_drive' | 'telegram';
@@ -13,20 +13,21 @@ export type StorageCredentials = Record<string, string>;
 
 export type EncryptedCredentials = { credentialsEncrypted: string; credentialsIv: string };
 
-export function encryptCredentials(creds: StorageCredentials): EncryptedCredentials {
-    const { encryptedSecrets, secretsIv } = encryptSecrets(creds);
+export function encryptCredentials(creds: StorageCredentials, context = 'storage'): EncryptedCredentials {
+    const { encryptedSecrets, secretsIv } = encryptSecrets(creds, context);
     return { credentialsEncrypted: encryptedSecrets, credentialsIv: secretsIv };
 }
 
-export function decryptCredentials(encrypted: string | null, iv: string | null): StorageCredentials {
-    return decryptSecrets(encrypted, iv);
+export function decryptCredentials(encrypted: string | null, iv: string | null, context = 'storage'): StorageCredentials {
+    return decryptSecretsAny(encrypted, iv, [context, 'storage', 'global']);
 }
 
 // Never return raw tokens to clients.
 export function maskCredentials(creds: StorageCredentials): Record<string, string> {
     const masked: Record<string, string> = {};
     for (const [key, value] of Object.entries(creds)) {
-        masked[key] = value ? `${value.slice(0, 4)}…${value.slice(-2)}` : '';
+        // L8: at most the last two characters are ever revealed.
+        masked[key] = value ? `••••${value.slice(-2)}` : '';
     }
     return masked;
 }
@@ -37,7 +38,48 @@ type FetchLikeResult = {
     json: () => Promise<unknown>;
     text: () => Promise<string>;
     arrayBuffer?: () => Promise<ArrayBuffer>;
+    headers?: { get?: (name: string) => string | null };
+    body?: AsyncIterable<Uint8Array> | null;
 };
+
+/** Downloads are capped at the same 5MB the upload path enforces (L8). */
+export const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Reads a provider download with a hard size cap: rejects on a declared
+ * content-length over the cap, streams when a body iterator is available and
+ * aborts the moment the cap is crossed, and never buffers an unbounded file.
+ */
+export async function readCappedDownload(response: FetchLikeResult, maxBytes = MAX_DOWNLOAD_BYTES): Promise<Buffer> {
+    const declared = Number(response.headers?.get?.('content-length') ?? NaN);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+        throw new StorageProviderError('The stored file is larger than the 5 MB limit and cannot be downloaded.', 413);
+    }
+    if (response.body && typeof (response.body as AsyncIterable<Uint8Array>)[Symbol.asyncIterator] === 'function') {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+            total += chunk.byteLength;
+            if (total > maxBytes) {
+                throw new StorageProviderError('The stored file is larger than the 5 MB limit and cannot be downloaded.', 413);
+            }
+            chunks.push(Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks);
+    }
+    if (!response.arrayBuffer) {
+        const text = await response.text();
+        if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+            throw new StorageProviderError('The stored file is larger than the 5 MB limit and cannot be downloaded.', 413);
+        }
+        return Buffer.from(text, 'utf8');
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength > maxBytes) {
+        throw new StorageProviderError('The stored file is larger than the 5 MB limit and cannot be downloaded.', 413);
+    }
+    return buffer;
+}
 
 type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal }) => Promise<FetchLikeResult>;
 
@@ -203,10 +245,7 @@ async function telegramDownload(creds: StorageCredentials, remoteKey: string): P
     const safePath = filePath.split('/').filter((seg) => seg && seg !== '.' && seg !== '..').map(encodeURIComponent).join('/');
     if (!safePath) throw new StorageProviderError('Telegram could not locate that file.');
     const response = await providerRawRequest(`${telegramFileBase(token)}/${safePath}`);
-    if (!response.arrayBuffer) {
-        return Buffer.from(await response.text(), 'utf8');
-    }
-    return Buffer.from(await response.arrayBuffer());
+    return readCappedDownload(response);
 }
 
 async function telegramRemove(creds: StorageCredentials, remoteKey: string): Promise<void> {
@@ -278,10 +317,7 @@ async function driveDownload(creds: StorageCredentials, remoteKey: string): Prom
         { headers: { Authorization: `Bearer ${accessToken}` } },
         'Google Drive access expired. Reconnect your Drive.',
     );
-    if (!response.arrayBuffer) {
-        return Buffer.from(await response.text(), 'utf8');
-    }
-    return Buffer.from(await response.arrayBuffer());
+    return readCappedDownload(response);
 }
 
 async function driveRemove(creds: StorageCredentials, remoteKey: string): Promise<void> {

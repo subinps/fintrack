@@ -48,8 +48,10 @@ describe('database retention & pg-boss queue policies', () => {
     it('uses compact retentionPolicy defaults and honors overrides including 0 to disable', () => {
         for (const key of RETENTION_ENV_KEYS) delete process.env[key];
         assert.deepEqual(retentionPolicy(), {
-            transactionHistoryDays: 60,
-            mcpAuditDays: 30,
+            // L14: transaction history (the void/restore audit trail) keeps a year.
+            transactionHistoryDays: 365,
+            // M5: MCP audit trail also keeps a year by default.
+            mcpAuditDays: 365,
             automationRunDays: 30,
             notificationDays: 30,
             unreadNotificationDays: 90,
@@ -64,6 +66,15 @@ describe('database retention & pg-boss queue policies', () => {
         const custom = retentionPolicy();
         assert.equal(custom.trashDays, 0);
         assert.equal(custom.dailySnapshotDays, 30);
+
+        // L14 floors: positive values below the floor clamp up; 0 still disables.
+        process.env.RETENTION_TRANSACTION_HISTORY_DAYS = '30';
+        process.env.RETENTION_MCP_AUDIT_DAYS = '30';
+        process.env.RETENTION_TRASH_DAYS = '7';
+        const floored = retentionPolicy();
+        assert.equal(floored.transactionHistoryDays, 365);
+        assert.equal(floored.mcpAuditDays, 365);
+        assert.equal(floored.trashDays, 30);
     });
 
     it('configures short deleteAfterSeconds and retentionSeconds on pg-boss queues', () => {
@@ -105,6 +116,10 @@ describe('database retention & pg-boss queue policies', () => {
                             return { count: 1 };
                         },
                     },
+                    splitShare: { updateMany: async () => ({ count: 0 }) },
+                    splitExpense: { updateMany: async () => ({ count: 0 }) },
+                    splitSettlement: { updateMany: async () => ({ count: 0 }) },
+                    splitAdjustmentEntry: { updateMany: async () => ({ count: 0 }) },
                     transaction: {
                         deleteMany: async (args: any) => {
                             deletedTxIds = args.where.id.in;

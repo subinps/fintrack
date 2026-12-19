@@ -60,9 +60,27 @@ describe('splitTotals', () => {
 describe('balance helper', () => {
   it('fills the empty credit leg when debits outweigh credits', () => {
     const splits = [split({ accountId: 'bank', debit: '1200' }), split({ accountId: 'food' })];
-    expect(balanceRemainder(splits)).toEqual({ index: 1, field: 'credit', paise: 120000 });
+    expect(balanceRemainder(splits)).toEqual({ index: 1, field: 'credit', paise: 120000, action: 'fill' });
     const balanced = applyRemainder(splits);
     expect(balanced[1].credit).toBe('1200');
+    expect(splitTotals(balanced).balanced).toBe(true);
+  });
+
+  it('adjusts the largest posting when no empty row exists (P2-11 edit mode)', () => {
+    const splits = [split({ accountId: 'bank', credit: '100' }), split({ accountId: 'food', debit: '90' })];
+    const remainder = balanceRemainder(splits);
+    expect(remainder).toMatchObject({ index: 1, field: 'debit', paise: 10000, action: 'adjust' });
+    const balanced = applyRemainder(splits);
+    expect(balanced[1].debit).toBe('100');
+    expect(splitTotals(balanced).balanced).toBe(true);
+  });
+
+  it('adds a posting when no same-side row can absorb the difference', () => {
+    const splits = [split({ accountId: 'bank', credit: '100' })];
+    const remainder = balanceRemainder(splits);
+    expect(remainder).toMatchObject({ index: 1, field: 'debit', paise: 10000, action: 'add' });
+    const balanced = applyRemainder(splits);
+    expect(balanced).toHaveLength(2);
     expect(splitTotals(balanced).balanced).toBe(true);
   });
 

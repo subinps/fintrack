@@ -16,7 +16,7 @@ export type BadgeTone =
   | 'neutral';
 
 const toneStyles: Record<BadgeTone, string> = {
-  primary: 'bg-primary/10 text-primary ring-primary/20',
+  primary: 'bg-primary/10 text-primary-strong ring-primary/20',
   income: 'bg-income/10 text-income ring-income/25',
   expense: 'bg-expense/10 text-expense ring-expense/25',
   assets: 'bg-assets/10 text-assets ring-assets/25',

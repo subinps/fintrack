@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 
 export interface RecurringLine {
@@ -133,6 +134,7 @@ export type RulePayload = {
   formula?: RecurringFormula | null;
   allocation?: RecurringAllocation | null;
   remindDaysBefore: number;
+  confirmLargeAmount?: boolean;
 };
 
 export function useRecurringRules() {
@@ -166,10 +168,7 @@ export function useRecurringOccurrences(ruleId: string | null) {
 }
 
 const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
-  queryClient.invalidateQueries({ queryKey: ['recurring'] });
-  queryClient.invalidateQueries({ queryKey: ['transactions'] });
-  queryClient.invalidateQueries({ queryKey: ['accounts'] });
-  queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  invalidateLedgerCaches(queryClient);
 };
 
 export function useCreateRecurringRule() {
@@ -197,11 +196,27 @@ export function useDeleteRecurringRule() {
   });
 }
 
+export interface RecurringRunResult {
+  ruleId: string;
+  posted: number;
+  pending: number;
+  skipped: number;
+  failed: number;
+  locked?: boolean;
+  nextRunAt: string | null;
+}
+
+export interface RecurringActionResponse {
+  data?: RecurringRunResult;
+  message?: string;
+  nextRunAt?: string | null;
+}
+
 export function useRecurringAction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, action }: { id: string; action: 'pause' | 'resume' | 'skip-next' | 'run-now' }) =>
-      (await api.post(`/recurring/${id}/${action}`)).data,
+      (await api.post(`/recurring/${id}/${action}`)).data as RecurringActionResponse,
     onSuccess: () => invalidate(queryClient),
   });
 }

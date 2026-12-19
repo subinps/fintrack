@@ -1,6 +1,18 @@
 import { prisma } from '../lib/prisma';
-import { startOfUtcDay } from './recurring';
 import { liquidSubTypes } from '../lib/categories';
+import { rupeesToPaise } from '../lib/money';
+import {
+    balanceSheet as reportingBalanceSheet,
+    profitAndLoss,
+    trialBalance as reportingTrialBalance,
+} from './reporting';
+import { computeNetWorth } from './networth';
+
+/**
+ * MCP-facing report shapes (BigInt paise), implemented over the single
+ * reporting core in `reporting.ts` plus the live net-worth valuation in
+ * `networth.ts`, so MCP, the app UI and the headline net worth always agree.
+ */
 
 export interface DateRange {
     from: Date;
@@ -17,10 +29,6 @@ export interface ReportLine {
     amountPaise: bigint;
 }
 
-function nextDay(date: Date): Date {
-    return new Date(startOfUtcDay(date).getTime() + 86_400_000);
-}
-
 export function rangeForMonth(month: string): DateRange {
     const [year, monthIndex] = month.split('-').map(Number);
     const from = new Date(Date.UTC(year, (monthIndex ?? 1) - 1, 1));
@@ -32,54 +40,25 @@ export function rangeForFinancialYear(startYear: number): DateRange {
     return { from: new Date(Date.UTC(startYear, 3, 1)), to: new Date(Date.UTC(startYear + 1, 3, 1)) };
 }
 
-function natural(type: string, raw: bigint): bigint {
-    return type === 'ASSET' || type === 'EXPENSE' ? raw : -raw;
-}
-
-async function balancesByAccount(userId: string, range?: DateRange): Promise<Map<number, bigint>> {
-    const grouped = await prisma.transactionSplit.groupBy({
-        by: ['accountId'],
-        where: {
-            account: { userId },
-            transaction: {
-                userId,
-                status: 'COMPLETED',
-                deletedAt: null,
-                ...(range ? { date: { gte: range.from, lt: range.to } } : {}),
-            },
-        },
-        _sum: { amount: true },
-    });
-    return new Map(grouped.map((row) => [row.accountId, row._sum.amount ?? 0n]));
-}
-
-async function accountsOf(userId: string) {
-    return prisma.account.findMany({
-        where: { userId },
-        select: { id: true, name: true, type: true, subType: true },
-        orderBy: [{ type: 'asc' }, { name: 'asc' }],
-    });
-}
-
+/**
+ * Trial balance from raw signed splits (debit-positive): debits equal credits
+ * on a healthy ledger. `amountPaise` is the raw signed balance, so its sign
+ * gives the side directly.
+ */
 export async function trialBalance(userId: string, asOf: Date = new Date()): Promise<{ rows: ReportLine[]; totalDebitPaise: bigint; totalCreditPaise: bigint }> {
-    const range = { from: new Date(0), to: nextDay(asOf) };
-    const [accounts, balances] = await Promise.all([accountsOf(userId), balancesByAccount(userId, range)]);
-
-    const rows = accounts
-        .map((account) => {
-            const raw = balances.get(account.id) ?? 0n;
-            return { ...account, accountId: account.id, amountPaise: natural(account.type, raw), rawPaise: raw };
-        })
-        .filter((row) => row.rawPaise !== 0n)
-        .map(({ rawPaise, ...row }) => row);
-
-    let totalDebit = 0n;
-    let totalCredit = 0n;
-    for (const row of rows) {
-        if (row.amountPaise >= 0n) totalDebit += row.amountPaise;
-        else totalCredit += -row.amountPaise;
-    }
-    return { rows, totalDebitPaise: totalDebit, totalCreditPaise: totalCredit };
+    const report = await reportingTrialBalance(userId, asOf);
+    const rows: ReportLine[] = report.rows.map((row) => {
+        const debit = rupeesToPaise(row.debit);
+        const credit = rupeesToPaise(row.credit);
+        return {
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            subType: null,
+            amountPaise: debit - credit,
+        };
+    });
+    return { rows, totalDebitPaise: rupeesToPaise(report.totalDebit), totalCreditPaise: rupeesToPaise(report.totalCredit) };
 }
 
 export interface BalanceSheet {
@@ -95,35 +74,26 @@ export interface BalanceSheet {
 }
 
 export async function balanceSheet(userId: string, asOf: Date = new Date()): Promise<BalanceSheet> {
-    const range = { from: new Date(0), to: nextDay(asOf) };
-    const [accounts, balances] = await Promise.all([accountsOf(userId), balancesByAccount(userId, range)]);
-
-    const pick = (types: string[]): ReportLine[] =>
-        accounts
-            .filter((account) => types.includes(account.type))
-            .map((account) => ({ ...account, accountId: account.id, amountPaise: natural(account.type, balances.get(account.id) ?? 0n) }))
-            .filter((row) => row.amountPaise !== 0n);
-
-    const assets = pick(['ASSET']);
-    const liabilities = pick(['LIABILITY']);
-    const equity = pick(['EQUITY']);
-    const income = pick(['INCOME']);
-    const expenses = pick(['EXPENSE']);
-
-    const total = (rows: ReportLine[]) => rows.reduce((sum, row) => sum + row.amountPaise, 0n);
-    const totalAssets = total(assets);
-    const totalLiabilities = total(liabilities);
-    const retained = total(income) - total(expenses);
-    const equityTotal = total(equity) + retained;
-
+    const sheet = await reportingBalanceSheet(userId, asOf);
+    const lines = (rows: typeof sheet.assets): ReportLine[] =>
+        rows.map((row) => ({
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            subType: row.subType,
+            amountPaise: rupeesToPaise(row.amount),
+        }));
+    const totalAssets = rupeesToPaise(sheet.totalAssets);
+    const totalLiabilities = rupeesToPaise(sheet.totalLiabilities);
+    const retained = rupeesToPaise(sheet.retainedEarnings);
     return {
         asOf,
-        assets,
-        liabilities,
-        equity,
+        assets: lines(sheet.assets),
+        liabilities: lines(sheet.liabilities),
+        equity: lines(sheet.equity),
         totalAssetsPaise: totalAssets,
         totalLiabilitiesPaise: totalLiabilities,
-        totalEquityPaise: equityTotal,
+        totalEquityPaise: rupeesToPaise(sheet.totalEquity) + retained,
         netWorthPaise: totalAssets - totalLiabilities,
         retainedEarningsPaise: retained,
     };
@@ -142,26 +112,25 @@ export interface ProfitLoss {
 }
 
 export async function profitLoss(userId: string, range: DateRange): Promise<ProfitLoss> {
-    const [accounts, balances] = await Promise.all([accountsOf(userId), balancesByAccount(userId, range)]);
-    const rows = (types: string[]) =>
-        accounts
-            .filter((account) => types.includes(account.type))
-            .map((account) => ({ ...account, accountId: account.id, amountPaise: natural(account.type, balances.get(account.id) ?? 0n) }))
-            .filter((row) => row.amountPaise !== 0n);
-
-    const income = rows(['INCOME']);
-    const expenses = rows(['EXPENSE']);
-    const totalIncome = income.reduce((sum, row) => sum + row.amountPaise, 0n);
-    const totalExpense = expenses.reduce((sum, row) => sum + row.amountPaise, 0n);
-
+    const report = await profitAndLoss(userId, range.from, new Date(range.to.getTime() - 1));
+    const lines = (rows: typeof report.income): ReportLine[] =>
+        rows.map((row) => ({
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            subType: row.subType,
+            amountPaise: rupeesToPaise(row.amount),
+        }));
+    const income = lines(report.income);
+    const expenses = lines(report.expenses);
     return {
         from: range.from,
         to: new Date(range.to.getTime() - 86_400_000),
         income,
         expenses,
-        totalIncomePaise: totalIncome,
-        totalExpensePaise: totalExpense,
-        netPaise: totalIncome - totalExpense,
+        totalIncomePaise: rupeesToPaise(report.totalIncome),
+        totalExpensePaise: rupeesToPaise(report.totalExpenses),
+        netPaise: rupeesToPaise(report.netProfit),
         topExpenses: [...expenses].sort((a, b) => Number(b.amountPaise - a.amountPaise)).slice(0, 8),
     };
 }
@@ -175,35 +144,46 @@ export interface CashFlow {
     byMonth: { month: string; inflowPaise: bigint; outflowPaise: bigint }[];
 }
 
-/** Cash flow counts movement on liquid asset accounts, not accrual income. */
+/**
+ * Cash flow counts net movement on liquid asset accounts per transaction, so a
+ * transfer between two of the user's own liquid accounts nets to zero instead
+ * of inflating both inflow and outflow.
+ */
 export async function cashFlow(userId: string, range: DateRange): Promise<CashFlow> {
     const accounts = await prisma.account.findMany({
         where: { userId, type: 'ASSET', subType: { in: liquidSubTypes() } },
         select: { id: true },
     });
-    const ids = accounts.map((account) => account.id);
+    const ids = new Set(accounts.map((account) => account.id));
 
     const splits = await prisma.transactionSplit.findMany({
         where: {
-            accountId: { in: ids },
+            accountId: { in: [...ids] },
             transaction: { userId, status: 'COMPLETED', deletedAt: null, date: { gte: range.from, lt: range.to } },
         },
-        select: { amount: true, transaction: { select: { date: true } } },
+        select: { amount: true, transactionId: true, transaction: { select: { date: true } } },
     });
+
+    const perTransaction = new Map<number, { date: Date; net: bigint }>();
+    for (const split of splits) {
+        const entry = perTransaction.get(split.transactionId) ?? { date: split.transaction.date, net: 0n };
+        entry.net += split.amount;
+        perTransaction.set(split.transactionId, entry);
+    }
 
     let inflow = 0n;
     let outflow = 0n;
     const months = new Map<string, { inflowPaise: bigint; outflowPaise: bigint }>();
-
-    for (const split of splits) {
-        const key = split.transaction.date.toISOString().slice(0, 7);
+    for (const { date, net } of perTransaction.values()) {
+        if (net === 0n) continue;
+        const key = date.toISOString().slice(0, 7);
         const bucket = months.get(key) ?? { inflowPaise: 0n, outflowPaise: 0n };
-        if (split.amount >= 0n) {
-            inflow += split.amount;
-            bucket.inflowPaise += split.amount;
+        if (net > 0n) {
+            inflow += net;
+            bucket.inflowPaise += net;
         } else {
-            outflow += -split.amount;
-            bucket.outflowPaise += -split.amount;
+            outflow += -net;
+            bucket.outflowPaise += -net;
         }
         months.set(key, bucket);
     }
@@ -221,15 +201,26 @@ export async function cashFlow(userId: string, range: DateRange): Promise<CashFl
 }
 
 export async function spendingByCategory(userId: string, range: DateRange): Promise<ReportLine[]> {
-    const [accounts, balances] = await Promise.all([accountsOf(userId), balancesByAccount(userId, range)]);
-    return accounts
-        .filter((account) => account.type === 'EXPENSE')
-        .map((account) => ({ ...account, accountId: account.id, amountPaise: balances.get(account.id) ?? 0n }))
+    const report = await profitAndLoss(userId, range.from, new Date(range.to.getTime() - 1));
+    return report.expenses
+        .map((row) => ({
+            accountId: row.accountId,
+            name: row.name,
+            type: row.type,
+            subType: row.subType,
+            amountPaise: rupeesToPaise(row.amount),
+        }))
         .filter((row) => row.amountPaise !== 0n)
         .sort((a, b) => Number(b.amountPaise - a.amountPaise));
 }
 
+/**
+ * Net worth from the same live valuation the app headline uses. A past `asOf`
+ * uses cost basis, matching the app's timeline, because no historical market
+ * prices are stored.
+ */
 export async function netWorthNow(userId: string, asOf: Date = new Date()): Promise<bigint> {
-    const sheet = await balanceSheet(userId, asOf);
-    return sheet.netWorthPaise;
+    const isLive = asOf.getTime() >= Date.now() - 86_400_000;
+    const totals = isLive ? await computeNetWorth(userId) : await computeNetWorth(userId, asOf);
+    return BigInt(totals.netWorth);
 }

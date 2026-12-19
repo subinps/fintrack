@@ -94,7 +94,13 @@ router.delete('/:id', writeLimiter, async (req: AuthRequest, res) => {
 
 router.post('/:id/contribute', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(
-        z.object({ amountPaise: paiseSchema, fromAccountId: z.coerce.number().int().positive().nullish(), date: isoDateSchema.optional() }),
+        z.object({
+            amountPaise: paiseSchema,
+            fromAccountId: z.coerce.number().int().positive().nullish(),
+            date: isoDateSchema.optional(),
+            confirmOverdraft: z.boolean().optional(),
+            confirmLargeAmount: z.boolean().optional(),
+        }),
         req.body
     );
     if (!parsed.ok) return res.status(400).json(parsed.error);
@@ -104,6 +110,8 @@ router.post('/:id/contribute', writeLimiter, async (req: AuthRequest, res) => {
             amountPaise: BigInt(parsed.data.amountPaise),
             fromAccountId: parsed.data.fromAccountId ?? null,
             date: parsed.data.date ? new Date(parsed.data.date) : null,
+            confirmOverdraft: parsed.data.confirmOverdraft,
+            confirmLargeAmount: parsed.data.confirmLargeAmount,
         });
         res.json({ data: serialiseGoal(goal) });
     } catch (error) {

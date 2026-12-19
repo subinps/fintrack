@@ -18,7 +18,7 @@ const key = (endpoint: { method: string; path: string }) => `${endpoint.method} 
 
 /** The endpoint table, checked against the routes the running server answers. */
 function RouteCatalogCheck() {
-  const { data, isLoading, isError } = useRouteCatalog();
+  const { data, isLoading, isError, refetch } = useRouteCatalog();
   const documented = useMemo(documentedEndpoints, []);
 
   if (isLoading) {
@@ -29,7 +29,19 @@ function RouteCatalogCheck() {
     );
   }
 
-  if (isError || !data) return null;
+  if (isError || !data) {
+    return (
+      <div role="status" className="mb-10 rounded-[4px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] px-4 py-3 text-[12.5px] leading-relaxed">
+        <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground">Live check · GET /api/catalog/routes</p>
+        <p className="mt-1.5 text-foreground">
+          Could not reach the running API to verify this table.{' '}
+          <button type="button" className="font-medium text-primary hover:underline" onClick={() => void refetch()}>
+            Try again
+          </button>
+        </p>
+      </div>
+    );
+  }
 
   const live = data.routes.filter((route) => route.path.startsWith('/api'));
   const liveKeys = new Set(live.map(key));
@@ -73,7 +85,7 @@ function documentedToolNames(): string[] {
 
 /** The tool table, checked against the list the running server registers. */
 function ToolCatalogCheck() {
-  const { data, isError, isLoading } = useMcpToolCatalog();
+  const { data, isError, isLoading, refetch } = useMcpToolCatalog();
   const documented = useMemo(documentedToolNames, []);
 
   if (isLoading) {
@@ -84,7 +96,19 @@ function ToolCatalogCheck() {
     );
   }
 
-  if (isError || !data) return null;
+  if (isError || !data) {
+    return (
+      <div role="status" className="mt-3 rounded-[4px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] px-4 py-3 text-[12.5px] leading-relaxed">
+        <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground">Live check · GET /api/catalog/mcp-tools</p>
+        <p className="mt-1.5 text-foreground">
+          Could not reach the running server to verify this table.{' '}
+          <button type="button" className="font-medium text-primary hover:underline" onClick={() => void refetch()}>
+            Try again
+          </button>
+        </p>
+      </div>
+    );
+  }
 
   const live = new Set(data.tools.map((tool) => tool.name));
   const missing = documented.filter((name) => !live.has(name));
@@ -135,7 +159,7 @@ export function ApiDocsPage() {
           <>
             <span className="ed-chip">Bearer access token</span>
             <span className="ed-chip">paise as strings</span>
-            <span className="ed-chip">cursor pagination</span>
+            <span className="ed-chip">page-based pagination</span>
             <span className="ed-chip">{toolCount} MCP tools</span>
           </>
         }

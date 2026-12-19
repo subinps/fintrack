@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
 import { loadSafeWorkbook, MAX_IMPORT_ROWS } from '../lib/safe-xlsx';
@@ -35,9 +36,23 @@ export interface ParsedRow {
 
 export interface PreviewRow extends ParsedRow {
     duplicate: { transactionId: number; description: string } | null;
-    match: { splitId: number; transactionId: number; description: string; score: number } | null;
+    match: {
+        splitId: number;
+        transactionId: number;
+        description: string;
+        score: number;
+        /** Signed paise difference (split - row) when the match is within tolerance but not exact. */
+        tolerancePaise?: string;
+        /** True when the match amount differs and needs explicit user confirmation (M32). */
+        requiresConfirmation?: boolean;
+    } | null;
     rule: { ruleId: string; name: string; accountId: number; accountName: string } | null;
+    /** H1: |amount| >= ₹10 lakh — the commit needs confirmLargeAmount. */
+    largeAmount?: boolean;
 }
+
+/** M32: statement-to-ledger amount tolerance (bank rounding/fees), in paise. */
+export const MATCH_TOLERANCE_PAISE = 100n;
 
 export interface Reading {
     source: FileSource;
@@ -49,42 +64,106 @@ const HEADER_SYNONYMS: Record<keyof ColumnMapping, string[]> = {
     date: ['date', 'transaction date', 'posting date', 'posted', 'value date', 'txn date', 'trans date', 'book date'],
     description: ['description', 'narration', 'details', 'particulars', 'memo', 'payee', 'name', 'transaction details', 'remarks', 'reference'],
     amount: ['amount', 'transaction amount', 'value', 'amt', 'net amount'],
-    debit: ['debit', 'withdrawal', 'withdrawals', 'debit amount', 'paid out', 'outflow', 'dr'],
-    credit: ['credit', 'deposit', 'deposits', 'credit amount', 'paid in', 'inflow', 'cr'],
+    debit: ['debit', 'withdrawal', 'withdrawals', 'debit amount', 'debitamount', 'paid out', 'outflow', 'dr'],
+    credit: ['credit', 'deposit', 'deposits', 'credit amount', 'creditamount', 'paid in', 'inflow', 'cr'],
     balance: ['balance', 'closing balance', 'running balance', 'bal'],
-    externalId: ['id', 'transaction id', 'reference number', 'ref no', 'cheque no', 'fitid', 'utr'],
+    externalId: ['id', 'transaction id', 'txnid', 'reference number', 'ref no', 'cheque no', 'fitid', 'utr'],
 };
 
 const normaliseHeader = (value: string): string =>
     value
+        // Split camelCase/acronym boundaries so compact headers like
+        // "DebitAmount" and "TxnID" match their spaced synonyms.
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
         .toLowerCase()
         .replace(/[^a-z0-9 ]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
-/** Best-effort mapping from a file's header row to the columns we need. */
+/**
+ * Best-effort mapping from a file's header row to the columns we need.
+ *
+ * Matching is word-boundary aware and each column can be claimed only once.
+ * The previous substring match let the credit synonym 'cr' claim the
+ * "Description" column (des*cr*iption), so amounts were parsed out of the
+ * description text and a generic Date/Description/Amount CSV imported
+ * crore-scale entries. Short synonyms (cr, dr, id, amt, bal) therefore only
+ * match a whole header or a whole word inside it, never part of a word.
+ * Debit/credit are claimed before amount so "Credit Amount" maps to credit,
+ * not to the signed amount column.
+ */
 export function suggestMapping(headers: string[]): ColumnMapping {
     const normalised = headers.map(normaliseHeader);
+    const claimed = new Set<number>();
+
+    const matchesKey = (header: string, key: string): boolean => {
+        if (header === key) return true;
+        const words = header.split(' ');
+        if (!key.includes(' ')) return words.includes(key);
+        // Multi-word synonym: must appear as a whole phrase, not straddling words.
+        return ` ${header} `.includes(` ${key} `);
+    };
+
     const pick = (keys: string[]): string | undefined => {
         for (const key of keys) {
-            const exact = normalised.findIndex((header) => header === key);
-            if (exact >= 0) return headers[exact];
+            const exact = normalised.findIndex((header, index) => !claimed.has(index) && header === key);
+            if (exact >= 0) {
+                claimed.add(exact);
+                return headers[exact];
+            }
         }
         for (const key of keys) {
-            const partial = normalised.findIndex((header) => header.includes(key));
-            if (partial >= 0) return headers[partial];
+            const partial = normalised.findIndex((header, index) => !claimed.has(index) && matchesKey(header, key));
+            if (partial >= 0) {
+                claimed.add(partial);
+                return headers[partial];
+            }
         }
         return undefined;
     };
 
+    const date = pick(HEADER_SYNONYMS.date);
+    // Reserve exact identifier headers before fuzzy description matching:
+    // "Reference Number" must stay the external ID (ext: import key), not be
+    // claimed by description's 'reference' synonym.
+    const externalId = pick(HEADER_SYNONYMS.externalId);
+    const description = pick(HEADER_SYNONYMS.description);
+    // A combined debit/credit column ("Amount (Dr/Cr)") is a signed amount:
+    // claim it as amount before either side can take it, so a credit value is
+    // never silently negated by the debit-minus-credit normalisation.
+    // parseStatementAmount reads the Dr/Cr suffix sign per row.
+    let amount: string | undefined;
+    const combined = normalised.findIndex((header, index) => {
+        if (claimed.has(index)) return false;
+        const words = header.split(' ');
+        const debitSide = words.includes('dr') || words.includes('debit');
+        const creditSide = words.includes('cr') || words.includes('credit');
+        return debitSide && creditSide;
+    });
+    if (combined >= 0) {
+        claimed.add(combined);
+        amount = headers[combined];
+    }
+    const debit = pick(HEADER_SYNONYMS.debit);
+    const credit = pick(HEADER_SYNONYMS.credit);
+    // Balance before amount: "Closing Balance Amount" is a balance, not the
+    // signed amount column.
+    const balance = pick(HEADER_SYNONYMS.balance);
+    amount ??= pick(HEADER_SYNONYMS.amount);
+
+    const firstUnclaimed = headers.find((_, index) => !claimed.has(index));
     const mapping: ColumnMapping = {
-        date: pick(HEADER_SYNONYMS.date) ?? headers[0] ?? '',
-        description: pick(HEADER_SYNONYMS.description) ?? headers[1] ?? '',
-        amount: pick(HEADER_SYNONYMS.amount),
-        debit: pick(HEADER_SYNONYMS.debit),
-        credit: pick(HEADER_SYNONYMS.credit),
-        balance: pick(HEADER_SYNONYMS.balance),
-        externalId: pick(HEADER_SYNONYMS.externalId),
+        date: date ?? firstUnclaimed ?? headers[0] ?? '',
+        // Never reuse a reserved column as the description: an empty mapping
+        // lets the preview ask the user instead of silently importing IDs
+        // or amounts as descriptions.
+        description: description ?? (date ? firstUnclaimed : undefined) ?? '',
+        amount,
+        debit,
+        credit,
+        balance,
+        externalId,
     };
     if (!mapping.amount && !mapping.debit && !mapping.credit) {
         mapping.amount = headers[2] ?? '';
@@ -275,7 +354,21 @@ export function parseStatementDate(value: string): string | null {
 /** "₹1,234.50" -> "1234.50"; "(200)" -> "-200"; "-" or "" -> null. */
 export function parseStatementAmount(value: string | undefined | null): string | null {
     if (value === undefined || value === null) return null;
-    let raw = String(value).replace(/[₹$€£,\s]/g, '').replace(/[^\d.\-()]/g, '');
+    let text = String(value).trim();
+    if (!text) return null;
+    // M30: direction markers first — Indian exports encode sign as a Dr/Cr
+    // suffix or a trailing minus, both of which the old stripper destroyed.
+    let suffixNegative: boolean | null = null;
+    const suffix = text.match(/(dr|cr)\.?$/i);
+    if (suffix && /\d/.test(text.slice(0, suffix.index))) {
+        suffixNegative = suffix[1].toLowerCase() === 'dr';
+        text = text.slice(0, suffix.index).trim();
+    }
+    if (text.length > 1 && text.endsWith('-')) {
+        suffixNegative = true;
+        text = text.slice(0, -1).trim();
+    }
+    let raw = text.replace(/[₹$€£,\s]/g, '').replace(/[^\d.\-()]/g, '');
     if (!raw || raw === '-' || raw === '.') return null;
     let negative = false;
     if (/^\(.*\)$/.test(raw)) {
@@ -286,6 +379,11 @@ export function parseStatementAmount(value: string | undefined | null): string |
         negative = true;
         raw = raw.slice(1);
     }
+    if (raw.endsWith('-')) {
+        negative = true;
+        raw = raw.slice(0, -1);
+    }
+    if (suffixNegative !== null) negative = suffixNegative;
     if (!/^\d*\.?\d*$/.test(raw) || raw === '') return null;
     const paise = rupeesToPaise(raw);
     return formatPaise(negative ? -paise : paise);
@@ -306,8 +404,10 @@ export function normaliseRows(reading: Reading, mapping: ColumnMapping): ParsedR
         const credit = parseStatementAmount(cell(row, reading.headers, mapping.credit));
         let amount: string | null = null;
         if (debit || credit) {
-            const debitPaise = debit ? rupeesToPaise(debit) : 0n;
-            const creditPaise = credit ? rupeesToPaise(credit) : 0n;
+            const debitRaw = debit ? rupeesToPaise(debit) : 0n;
+            const creditRaw = credit ? rupeesToPaise(credit) : 0n;
+            const debitPaise = debitRaw < 0n ? -debitRaw : debitRaw;
+            const creditPaise = creditRaw < 0n ? -creditRaw : creditRaw;
             const net = creditPaise - debitPaise;
             amount = net === 0n ? null : formatPaise(net);
         } else {
@@ -424,9 +524,10 @@ export async function annotateRows(
         prisma.transactionSplit.findMany({
             where: {
                 accountId,
-                transaction: { userId, deletedAt: null, date: { gte: from, lte: to } },
+                // M32/M16: only COMPLETED splits can match or duplicate a statement row.
+                transaction: { userId, status: 'COMPLETED', deletedAt: null, date: { gte: from, lte: to } },
             },
-            include: { transaction: { select: { id: true, date: true, description: true, status: true } } },
+            include: { transaction: { select: { id: true, date: true, description: true, status: true, idempotencyKey: true } } },
         }),
         prisma.importRule.findMany({
             where: { userId, active: true },
@@ -441,27 +542,65 @@ export async function annotateRows(
     }));
 
     const annotated: PreviewRow[] = [];
+    // M32: each existing split can be claimed by at most one statement row.
+    const consumed = new Set<number>();
     for (const row of rows) {
         if (row.error) {
-            annotated.push({ ...row, duplicate: null, match: null, rule: null });
+            annotated.push({ ...row, duplicate: null, match: null, rule: null, largeAmount: false });
             continue;
         }
         const rowPaise = rupeesToPaise(row.amount);
-        const sameAmount = existing.filter((split) => split.amount === rowPaise && split.transaction.status !== 'VOIDED');
+        const largeAmount = (rowPaise < 0n ? -rowPaise : rowPaise) >= 100_000_000n;
+        const candidates = existing.filter((split: { id: number }) => !consumed.has(split.id));
 
         let duplicate: PreviewRow['duplicate'] = null;
         let match: PreviewRow['match'] = null;
-        for (const split of sameAmount) {
-            const iso = split.transaction.date.toISOString().slice(0, 10);
-            const gap = daysApart(iso, row.date);
-            const score = Math.round(100 - gap * 8 + similarity(split.transaction.description, row.description) * 20);
-            if (gap <= 1 && similarity(split.transaction.description, row.description) >= 0.34) {
-                duplicate = { transactionId: split.transaction.id, description: split.transaction.description };
-                break;
+
+        // M32: a FITID/external-id match is a duplicate regardless of description.
+        if (row.externalId) {
+            const fitidKey = importKey(accountId, row);
+            const fitidHit = candidates.find((split: { transaction: { idempotencyKey: string | null } }) => split.transaction.idempotencyKey === fitidKey);
+            if (fitidHit) {
+                duplicate = { transactionId: fitidHit.transaction.id, description: fitidHit.transaction.description };
+                consumed.add(fitidHit.id);
             }
-            if (mode === 'statement' && !split.reconciledAt && gap <= 5) {
-                const candidate = { splitId: split.id, transactionId: split.transaction.id, description: split.transaction.description, score: Math.max(0, Math.min(100, score)) };
-                if (!match || candidate.score > match.score) match = candidate;
+        }
+
+        if (!duplicate) {
+            type Scored = { split: (typeof candidates)[number]; gap: number; sim: number; score: number; diff: bigint };
+            const scored: Scored[] = [];
+            for (const split of candidates) {
+                const diff = split.amount - rowPaise;
+                const absDiff = diff < 0n ? -diff : diff;
+                if (absDiff > MATCH_TOLERANCE_PAISE) continue;
+                const iso = split.transaction.date.toISOString().slice(0, 10);
+                const gap = daysApart(iso, row.date);
+                const sim = similarity(split.transaction.description, row.description);
+                const score = Math.round(100 - gap * 8 + sim * 20 - (absDiff > 0n ? 15 : 0));
+                scored.push({ split, gap, sim, score, diff });
+            }
+            const duplicateCandidate = scored
+                .filter((c) => c.diff === 0n && c.gap <= 1 && c.sim >= 0.34)
+                .sort((a, b) => b.sim - a.sim || a.gap - b.gap)[0];
+            if (duplicateCandidate) {
+                duplicate = { transactionId: duplicateCandidate.split.transaction.id, description: duplicateCandidate.split.transaction.description };
+                consumed.add(duplicateCandidate.split.id);
+            } else if (mode === 'statement') {
+                const matchCandidate = scored
+                    .filter((c) => !c.split.reconciledAt && c.gap <= 5)
+                    .sort((a, b) => b.score - a.score)[0];
+                if (matchCandidate) {
+                    match = {
+                        splitId: matchCandidate.split.id,
+                        transactionId: matchCandidate.split.transaction.id,
+                        description: matchCandidate.split.transaction.description,
+                        score: Math.max(0, Math.min(100, matchCandidate.score)),
+                        ...(matchCandidate.diff !== 0n
+                            ? { tolerancePaise: matchCandidate.diff.toString(), requiresConfirmation: true }
+                            : {}),
+                    };
+                    consumed.add(matchCandidate.split.id);
+                }
             }
         }
 
@@ -474,15 +613,25 @@ export async function annotateRows(
             }
         }
 
-        annotated.push({ ...row, duplicate, match, rule });
+        annotated.push({ ...row, duplicate, match, rule, largeAmount });
     }
     return annotated;
 }
 
 /** Deterministic key so re-importing the same file posts nothing twice. */
-export function importKey(accountId: number, row: { date: string; amount: string; description: string; externalId?: string | null }): string {
+export function importKey(
+    accountId: number,
+    row: { date: string; amount: string; description: string; externalId?: string | null },
+    occurrence = 0,
+): string {
     const base = row.externalId
         ? `ext:${row.externalId}`
         : `row:${row.date}:${row.amount}:${normaliseText(row.description)}`;
-    return `import:${accountId}:${base}`.slice(0, 220);
+    // M29: identical legitimate rows get distinct keys via an occurrence
+    // suffix; long bases are hashed instead of truncated (prefix collisions).
+    const suffix = !row.externalId && occurrence > 0 ? `#${occurrence}` : '';
+    const key = `import:${accountId}:${base}${suffix}`;
+    if (key.length <= 220) return key;
+    const hash = createHash('sha256').update(base).digest('hex').slice(0, 64);
+    return `import:${accountId}:h:${hash}${suffix}`;
 }

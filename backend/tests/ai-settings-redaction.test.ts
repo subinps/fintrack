@@ -22,7 +22,7 @@ describe('SEC-13 backend AI settings redaction & server-side key resolution', ()
     before(async () => {
         process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long-sec13';
         process.env.ENCRYPTION_KEY = 'test-encryption-key-at-least-32-chars-sec13';
-        token = jwt.sign({ id: 'user-sec13', email: 'sec13@example.com' }, process.env.JWT_SECRET, { expiresIn: '5m' });
+        token = jwt.sign({ id: 'user-sec13', email: 'sec13@example.com' , type: 'access' }, process.env.JWT_SECRET, { expiresIn: '5m' });
         const app = express();
         app.use(express.json());
         app.use('/api/ai', aiRoutes);

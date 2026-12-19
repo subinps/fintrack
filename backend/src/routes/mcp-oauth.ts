@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
-import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { InvalidGrantError, InvalidScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
 import { revocationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/revoke.js';
@@ -21,6 +21,10 @@ import { logger } from '../lib/logger';
 import { authenticatePersonalToken, hashToken, issueToken } from '../services/tokens';
 import { isLoopbackHostname, validateSafeExternalUrl } from '../lib/ssrf';
 import { requestOrigin } from './mcp';
+import { checkLoginGate, clearLoginFailures, recordLoginFailureDb } from '../lib/login-attempts';
+import { normalizeEmail } from '../lib/auth-users';
+import { extractClientIp } from '../lib/session-device';
+import { verifyGooglePkceChallenge } from '../lib/oauth-redirect';
 
 const SUPPORTED_SCOPES = ['read', 'write:transactions'] as const;
 const ACCESS_TOKEN_TTL_SECONDS = 30 * 86_400; // 30 days
@@ -49,6 +53,8 @@ type GoogleMcpContextPayload = {
     accessScope: 'read' | 'write:transactions';
     writeMode: 'DRAFT' | 'DIRECT';
     csrfNonce: string;
+    /** PKCE verifier for the Google exchange (L1); the challenge rides the google_state. */
+    codeVerifier: string;
 };
 
 function isGoogleSignInConfigured(): boolean {
@@ -117,11 +123,24 @@ async function issueCodeAndRedirect(
         writeMode: 'DRAFT' | 'DIRECT';
     }
 ): Promise<void> {
-    const scopes = params.accessScope === 'write:transactions' ? ['read', 'write:transactions'] : ['read'];
+    // Consent choices are bound to what the client actually requested (L18):
+    // the user may narrow the scope, never widen it past pending.scopes.
+    const requested = new Set(params.pending.scopes);
+    const grantedWrite = params.accessScope === 'write:transactions' && requested.has('write:transactions');
+    const scopes = grantedWrite ? ['read', 'write:transactions'] : ['read'];
+
+    // Suspended accounts never receive codes (H4).
+    const user = await prisma.user.findUnique({ where: { id: params.userId }, select: { status: true } });
+    if (!user || user.status !== 'ACTIVE') {
+        res.status(403).type('text/plain').send('This account is suspended.');
+        return;
+    }
+
     const code = crypto.randomBytes(32).toString('base64url');
     await prisma.mcpOAuthCode.create({
         data: {
-            code,
+            // Only sha256(code) is stored (L18).
+            codeHash: hashToken(code),
             clientId: params.pending.clientId,
             userId: params.userId,
             redirectUri: params.pending.redirectUri,
@@ -130,7 +149,7 @@ async function issueCodeAndRedirect(
             writeMode: params.writeMode,
             resource: params.pending.resource,
             expiresAt: new Date(Date.now() + AUTH_CODE_TTL_MS),
-        },
+        } as never,
     });
 
     const redirectUrl = new URL(params.pending.redirectUri);
@@ -294,10 +313,15 @@ const clientsStore: OAuthRegisteredClientsStore = {
     async getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
         const row = await prisma.mcpOAuthClient.findUnique({ where: { clientId } });
         if (!row) return undefined;
+        const metadata = { ...(row.metadata as Record<string, unknown>) };
+        delete metadata.client_secret;
         return {
-            ...(row.metadata as Record<string, unknown>),
+            ...metadata,
             client_id: row.clientId,
-            client_secret: row.clientSecret ?? undefined,
+            // The SDK compares the presented secret against this value; the
+            // token endpoint hashes the presented secret first (see
+            // hashPresentedClientSecret), so the stored hash is what matches.
+            client_secret: (row as unknown as { clientSecretHash?: string | null }).clientSecretHash ?? undefined,
             client_secret_expires_at: row.clientSecretExpiresAt ?? undefined,
             client_id_issued_at: row.clientIdIssuedAt,
             redirect_uris: row.redirectUris,
@@ -318,19 +342,21 @@ const clientsStore: OAuthRegisteredClientsStore = {
             client_id_issued_at: issuedAt,
         };
         const metadataPayload = JSON.parse(JSON.stringify(full)) as Record<string, unknown>;
+        // Secrets never persist in metadata (M7).
+        delete metadataPayload.client_secret;
         metadataPayload.registeredVia = 'dcr';
         try {
             await prisma.mcpOAuthClient.create({
                 data: {
                     clientId,
-                    clientSecret: full.client_secret ?? null,
+                    clientSecretHash: full.client_secret ? hashToken(full.client_secret) : null,
                     clientSecretExpiresAt: full.client_secret_expires_at ?? null,
                     clientIdIssuedAt: issuedAt,
                     redirectUris: full.redirect_uris.map(String),
                     clientName: full.client_name ?? null,
                     tokenEndpointAuthMethod: full.token_endpoint_auth_method ?? 'client_secret_post',
                     metadata: metadataPayload as unknown as Record<string, never>,
-                },
+                } as never,
             });
         } catch (err) {
             logger.error({ err, clientId }, 'Failed to persist registered MCP OAuth client');
@@ -379,7 +405,7 @@ const oauthProvider: OAuthServerProvider = {
     },
 
     async challengeForAuthorizationCode(client: OAuthClientInformationFull, authorizationCode: string): Promise<string> {
-        const record = await prisma.mcpOAuthCode.findUnique({ where: { code: authorizationCode } });
+        const record = await prisma.mcpOAuthCode.findUnique({ where: { codeHash: hashToken(authorizationCode) } as never });
         if (!record || record.clientId !== client.client_id || record.usedAt || record.expiresAt < new Date()) {
             throw new InvalidGrantError('Invalid or expired authorization code');
         }
@@ -395,21 +421,25 @@ const oauthProvider: OAuthServerProvider = {
         const now = new Date();
         const claimed = await prisma.mcpOAuthCode.updateMany({
             where: {
-                code: authorizationCode,
+                codeHash: hashToken(authorizationCode),
                 clientId: client.client_id,
                 usedAt: null,
                 expiresAt: { gt: now },
-            },
+            } as never,
             data: { usedAt: now },
         });
         if (claimed.count !== 1) {
             throw new InvalidGrantError('Authorization code is invalid, expired, or already used');
         }
 
-        const record = await prisma.mcpOAuthCode.findUnique({ where: { code: authorizationCode } });
+        const record = await prisma.mcpOAuthCode.findUnique({ where: { codeHash: hashToken(authorizationCode) } as never });
         if (!record) throw new InvalidGrantError('Authorization code not found');
         if (redirectUri && record.redirectUri !== redirectUri) {
             throw new InvalidGrantError('redirect_uri does not match authorization request');
+        }
+        const codeUser = await prisma.user.findUnique({ where: { id: record.userId }, select: { status: true } });
+        if (!codeUser || codeUser.status !== 'ACTIVE') {
+            throw new InvalidGrantError('Account is suspended');
         }
 
         return issueOAuthTokenPair({
@@ -438,11 +468,51 @@ const oauthProvider: OAuthServerProvider = {
             data: { revokedAt: now },
         });
         if (claimed.count !== 1) {
+            // Reuse detection (L18): replaying an already-rotated/revoked
+            // refresh token revokes the whole family and its access tokens.
+            const replayed = (await prisma.mcpOAuthRefreshToken.findUnique({
+                where: { tokenHash: refreshHash },
+            })) as unknown as { clientId: string; familyId: string | null; patId: string | null; userId: string } | null;
+            if (replayed && replayed.clientId === client.client_id) {
+                const familyWhere = replayed.familyId
+                    ? { familyId: replayed.familyId }
+                    : { userId: replayed.userId, clientId: replayed.clientId };
+                const family = (await prisma.mcpOAuthRefreshToken.findMany({
+                    where: familyWhere as never,
+                    select: { patId: true },
+                })) as unknown as { patId: string | null }[];
+                await prisma.mcpOAuthRefreshToken.updateMany({
+                    where: { ...(familyWhere as object), revokedAt: null } as never,
+                    data: { revokedAt: now },
+                });
+                const patIds = family.map((row) => row.patId).filter((id): id is string => Boolean(id));
+                if (patIds.length) {
+                    await prisma.personalAccessToken.updateMany({
+                        where: { id: { in: patIds }, revokedAt: null },
+                        data: { revokedAt: now },
+                    });
+                }
+                logger.warn(
+                    { userId: replayed.userId, clientId: replayed.clientId, alert: 'oauth_refresh_reuse' },
+                    'MCP OAuth refresh token reuse detected; family revoked',
+                );
+            }
             throw new InvalidGrantError('Invalid or expired refresh token');
         }
 
-        const existing = await prisma.mcpOAuthRefreshToken.findUnique({ where: { tokenHash: refreshHash } });
+        const existing = (await prisma.mcpOAuthRefreshToken.findUnique({ where: { tokenHash: refreshHash } })) as unknown as {
+            userId: string;
+            patId: string | null;
+            scopes: string[];
+            writeMode: string;
+            familyId: string | null;
+        } | null;
         if (!existing) throw new InvalidGrantError('Invalid refresh token');
+
+        const refreshUser = await prisma.user.findUnique({ where: { id: existing.userId }, select: { status: true } });
+        if (!refreshUser || refreshUser.status !== 'ACTIVE') {
+            throw new InvalidGrantError('Account is suspended');
+        }
 
         if (existing.patId) {
             await prisma.personalAccessToken
@@ -453,10 +523,17 @@ const oauthProvider: OAuthServerProvider = {
                 .catch(() => undefined);
         }
 
-        const effectiveScopes = requestedScopes?.length
-            ? existing.scopes.filter((scope) => requestedScopes.includes(scope))
-            : existing.scopes;
-        const scopes = effectiveScopes.length > 0 ? effectiveScopes : existing.scopes;
+        // Strict scope intersection (L18): a disjoint or widening request is
+        // an error, never a silent fallback to the granted scopes.
+        let scopes = existing.scopes;
+        if (requestedScopes?.length) {
+            const intersection = existing.scopes.filter((scope) => requestedScopes.includes(scope));
+            const widening = requestedScopes.some((scope) => !existing.scopes.includes(scope));
+            if (intersection.length === 0 || widening) {
+                throw new InvalidScopeError('Requested scope exceeds the granted scope');
+            }
+            scopes = intersection;
+        }
 
         return issueOAuthTokenPair({
             userId: existing.userId,
@@ -464,6 +541,7 @@ const oauthProvider: OAuthServerProvider = {
             clientName: client.client_name ?? 'OAuth Client',
             scopes,
             writeMode: existing.writeMode === 'DIRECT' ? 'DIRECT' : 'DRAFT',
+            familyId: existing.familyId ?? refreshHash,
         });
     },
 
@@ -502,6 +580,7 @@ async function issueOAuthTokenPair(params: {
     clientName: string;
     scopes: string[];
     writeMode: 'DRAFT' | 'DIRECT';
+    familyId?: string;
 }): Promise<OAuthTokens> {
     const issued = issueToken();
     const accessExpiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_SECONDS * 1000);
@@ -528,10 +607,11 @@ async function issueOAuthTokenPair(params: {
             clientId: params.clientId,
             userId: params.userId,
             patId: pat.id,
+            familyId: params.familyId ?? crypto.randomUUID(),
             scopes: params.scopes,
             writeMode: params.writeMode,
             expiresAt: refreshExpiresAt,
-        },
+        } as never,
     });
 
     return {
@@ -541,6 +621,18 @@ async function issueOAuthTokenPair(params: {
         scope: params.scopes.join(' '),
         refresh_token: refreshRaw,
     };
+}
+
+/**
+ * Client secrets are stored as sha256 hashes (M7). The SDK compares the
+ * presented secret with clientsStore's client_secret, so the presented value
+ * is hashed here first and the comparison becomes hash === hash.
+ */
+function hashPresentedClientSecret(req: Request, _res: Response, next: NextFunction) {
+    if (req.body && typeof req.body === 'object' && typeof req.body.client_secret === 'string' && req.body.client_secret) {
+        req.body.client_secret = hashToken(req.body.client_secret);
+    }
+    next();
 }
 
 /** Supports client_secret_basic in addition to client_secret_post/none for OAuth clients like ChatGPT. */
@@ -787,18 +879,21 @@ export function buildMcpOAuthRouter(): express.Router {
             );
         }
 
+        const codeVerifier = crypto.randomBytes(32).toString('base64url');
+        const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
         const ctxPayload: GoogleMcpContextPayload = {
             type: 'mcp_google_ctx',
             requestToken: parsed.data.request_token,
             accessScope: parsed.data.access_scope,
             writeMode: parsed.data.write_mode,
             csrfNonce: pending.csrfNonce,
+            codeVerifier,
         };
         const ctxToken = jwt.sign(ctxPayload, process.env.JWT_SECRET!, { algorithm: 'HS256', expiresIn: '10m' });
         const origin = requestOrigin(req);
         const base = req.baseUrl || '';
         const completeUrl = `${origin}${base}/authorize/google/complete?ctx=${encodeURIComponent(ctxToken)}`;
-        const googleStartUrl = `${origin}/api/auth/google/start?redirect=${encodeURIComponent(completeUrl)}`;
+        const googleStartUrl = `${origin}/api/auth/google/start?redirect=${encodeURIComponent(completeUrl)}&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`;
         return res.redirect(302, googleStartUrl);
     });
 
@@ -861,8 +956,26 @@ export function buildMcpOAuthRouter(): express.Router {
             const decoded = jwt.verify(exchange, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as {
                 type?: string;
                 userId?: string;
+                jti?: string;
+                codeChallenge?: string;
             };
-            if (decoded.type !== 'google_exchange' || !decoded.userId) throw new Error('Invalid exchange token');
+            if (decoded.type !== 'google_exchange' || !decoded.userId || !decoded.jti || !decoded.codeChallenge) {
+                throw new Error('Invalid exchange token');
+            }
+            if (!ctx.codeVerifier || !verifyGooglePkceChallenge(decoded.codeChallenge, ctx.codeVerifier)) {
+                throw new Error('PKCE verification failed');
+            }
+            // Single-use claim, shared with /api/auth/google/exchange (L1).
+            await prisma.otpChallenge.create({
+                data: {
+                    id: decoded.jti,
+                    userId: decoded.userId,
+                    purpose: 'google_exchange',
+                    codeHash: hashToken(decoded.jti),
+                    consumedAt: new Date(),
+                    expiresAt: new Date(Date.now() + 60 * 1000),
+                },
+            });
             userId = decoded.userId;
         } catch {
             return res.status(401).type('html').send(
@@ -878,8 +991,8 @@ export function buildMcpOAuthRouter(): express.Router {
             );
         }
 
-        const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, isVerified: true } });
-        if (!user || !user.isVerified) {
+        const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, isVerified: true, status: true } });
+        if (!user || !user.isVerified || user.status !== 'ACTIVE') {
             return res.status(403).type('html').send(
                 renderConsentPage({
                     requestToken: ctx.requestToken,
@@ -935,6 +1048,22 @@ export function buildMcpOAuthRouter(): express.Router {
         const password = parsed.data.password ?? '';
         const redirectHost = redirectHostOf(pending.redirectUri);
 
+        const clientIp = extractClientIp(req);
+        const gate = email ? await checkLoginGate(normalizeEmail(email), clientIp) : { allowed: true, retryAfterMs: 0, failures: 0 };
+        if (!gate.allowed) {
+            return res.status(429).type('html').send(
+                renderConsentPage({
+                    requestToken: parsed.data.request_token,
+                    clientName: pending.clientName,
+                    redirectHost,
+                    defaultScope: parsed.data.access_scope,
+                    defaultWriteMode: parsed.data.write_mode,
+                    actionBase: req.baseUrl,
+                    email,
+                    error: 'Too many failed attempts. Try again in a few minutes.',
+                })
+            );
+        }
         const user = email ? await findUserByEmail(email) : null;
         if (user && !user.hasPassword) {
             return res.status(401).type('html').send(
@@ -952,8 +1081,10 @@ export function buildMcpOAuthRouter(): express.Router {
                 })
             );
         }
-        const passwordOk = user ? await bcrypt.compare(password, user.password) : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).then(() => false);
+        const passwordOk = user && user.hasPassword ? await bcrypt.compare(password, user.password) : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).then(() => false);
         if (!user || !passwordOk) {
+            // Consent password guessing counts toward the login lockout (L18).
+            if (email) await recordLoginFailureDb(normalizeEmail(email), clientIp);
             return res.status(401).type('html').send(
                 renderConsentPage({
                     requestToken: parsed.data.request_token,
@@ -967,7 +1098,7 @@ export function buildMcpOAuthRouter(): express.Router {
                 })
             );
         }
-        if (!user.isVerified) {
+        if (!user.isVerified || user.status !== 'ACTIVE') {
             return res.status(403).type('html').send(
                 renderConsentPage({
                     requestToken: parsed.data.request_token,
@@ -977,10 +1108,13 @@ export function buildMcpOAuthRouter(): express.Router {
                     defaultWriteMode: parsed.data.write_mode,
                     actionBase: req.baseUrl,
                     email,
-                    error: 'Please verify your email address before authorizing AI access.',
+                    error: user.status !== 'ACTIVE'
+                        ? 'This account is suspended.'
+                        : 'Please verify your email address before authorizing AI access.',
                 })
             );
         }
+        await clearLoginFailures(normalizeEmail(email), clientIp);
 
         await issueCodeAndRedirect(res, {
             pending,
@@ -998,6 +1132,7 @@ export function buildMcpOAuthRouter(): express.Router {
         express.urlencoded({ extended: false }),
         express.json(),
         extractBasicClientAuth,
+        hashPresentedClientSecret,
         tokenHandler({ provider: oauthProvider })
     );
 
@@ -1007,6 +1142,7 @@ export function buildMcpOAuthRouter(): express.Router {
         express.urlencoded({ extended: false }),
         express.json(),
         extractBasicClientAuth,
+        hashPresentedClientSecret,
         revocationHandler({ provider: oauthProvider })
     );
 

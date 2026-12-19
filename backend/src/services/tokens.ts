@@ -36,9 +36,11 @@ export async function authenticatePersonalToken(raw: string): Promise<Authentica
     if (!raw.startsWith(TOKEN_PREFIX)) return null;
     const record = await prisma.personalAccessToken.findUnique({
         where: { tokenHash: hashToken(raw) },
-        include: { user: { select: { mcpAuditEnabled: true } } },
+        include: { user: { select: { mcpAuditEnabled: true, status: true } } },
     });
     if (!record || record.revokedAt) return null;
+    // Suspension bites on the MCP boundary too (H4), not just REST/refresh.
+    if (record.user.status !== 'ACTIVE') return null;
     if (record.expiresAt && record.expiresAt.getTime() < Date.now()) return null;
 
     prisma.personalAccessToken

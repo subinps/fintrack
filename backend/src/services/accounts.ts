@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma';
-import { zonedDateParts } from '../lib/dates';
+import { storedDayKey, storedMonthKey } from '../lib/dates';
 import { recordSubType } from '../lib/category-store';
 import { emitLedgerEvent } from '../lib/events';
 import { openingBalanceAccount } from '../lib/opening-balance';
@@ -32,9 +32,15 @@ export type AccountPatch = Partial<AccountInput>;
  * Creates an account and, when an opening balance is given, posts it against the single
  * opening-balance equity account in the same transaction.
  */
-export async function createAccount(userId: string, input: AccountInput & { openingPaise?: bigint }) {
+export async function createAccount(userId: string, input: AccountInput & { openingPaise?: bigint; confirmLargeAmount?: boolean }) {
     const openingPaise = input.openingPaise ?? 0n;
     const account = await prisma.$transaction(async (tx) => {
+        // M45: one active account per (name, type) — name-based resolution must stay unambiguous.
+        const duplicate = await tx.account.findFirst({
+            where: { userId, name: { equals: input.name.trim(), mode: 'insensitive' }, type: input.type, deletedAt: null },
+            select: { id: true },
+        });
+        if (duplicate) throw new LedgerError(409, 'ACCOUNT_NAME_TAKEN', 'An account with that name and type already exists');
         // One category per canonical key, whether it arrived as "mutual-fund" or "Mutual Fund".
         const canonical = await recordSubType(tx, { userId, type: input.type, subType: input.subType });
         const resolvedDueDate = input.dueDate
@@ -78,6 +84,8 @@ export async function createAccount(userId: string, input: AccountInput & { open
                     { accountId: equityAccount.id, amount: debit ? -openingPaise : openingPaise },
                 ],
                 client: tx,
+                confirmLargeAmount: input.confirmLargeAmount,
+                confirmOverdraft: true,
             });
         }
 
@@ -92,6 +100,23 @@ export async function updateAccount(userId: string, accountId: number, patch: Ac
     const account = await prisma.$transaction(async (tx) => {
         const existing = await tx.account.findFirst({ where: { id: accountId, userId } });
         if (!existing) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+        // M45: type is structural — changing it reinterprets all history. Block when splits exist.
+        if (patch.type !== undefined && patch.type !== existing.type) {
+            const splitCount = await tx.transactionSplit.count({ where: { accountId: existing.id } });
+            if (splitCount > 0) {
+                throw new LedgerError(409, 'ACCOUNT_TYPE_LOCKED', 'This account has transactions, so its type cannot be changed. Create a new account and transfer the balance instead.');
+            }
+        }
+        // M45: renaming into an existing active (name, type) is a duplicate.
+        const nextName = patch.name ?? existing.name;
+        const nextType = patch.type ?? existing.type;
+        if (patch.name !== undefined || patch.type !== undefined) {
+            const duplicate = await tx.account.findFirst({
+                where: { userId, id: { not: existing.id }, name: { equals: nextName.trim(), mode: 'insensitive' }, type: nextType, deletedAt: null },
+                select: { id: true },
+            });
+            if (duplicate) throw new LedgerError(409, 'ACCOUNT_NAME_TAKEN', 'An account with that name and type already exists');
+        }
         const effectiveType = patch.type ?? existing.type;
         const canonical =
             patch.subType === undefined
@@ -148,6 +173,8 @@ export interface TransferInput {
     amountPaise: bigint;
     date?: Date;
     description?: string;
+    confirmLargeAmount?: boolean;
+    confirmOverdraft?: boolean;
 }
 
 /** A transfer is one transaction with two lines, so both balances move together. */
@@ -173,6 +200,8 @@ export async function transferBetweenAccounts(userId: string, input: TransferInp
             { accountId: input.fromAccountId, amount: -input.amountPaise },
             { accountId: input.toAccountId, amount: input.amountPaise },
         ],
+        confirmLargeAmount: input.confirmLargeAmount,
+        confirmOverdraft: input.confirmOverdraft,
     });
 }
 
@@ -194,9 +223,8 @@ export async function accountBalanceHistory(
     const account = await prisma.account.findFirst({ where: { id: accountId, userId }, select: { id: true } });
     if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
 
-    const zone = (await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
     const splits = await prisma.transactionSplit.findMany({
-        where: { accountId, transaction: { status: 'COMPLETED' } },
+        where: { accountId, transaction: { status: 'COMPLETED', deletedAt: null } },
         select: { amount: true, transaction: { select: { date: true } } },
         orderBy: { transaction: { date: 'asc' } },
     });
@@ -205,10 +233,8 @@ export async function accountBalanceHistory(
     const history = new Map<string, bigint>();
     for (const split of splits) {
         running += BigInt(split.amount);
-        const { year, month, day } = zonedDateParts(new Date(split.transaction.date), zone);
-        const key = period === 'month'
-            ? `${year}-${String(month).padStart(2, '0')}`
-            : `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        // M28: bucket on stored (pseudo-UTC) fields, never re-convert by zone.
+        const key = period === 'month' ? storedMonthKey(new Date(split.transaction.date)) : storedDayKey(new Date(split.transaction.date));
         history.set(key, running);
     }
 
