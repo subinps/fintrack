@@ -95,22 +95,17 @@ export default function ReportsScreen() {
       />
 
       {kind !== 'BALANCE' && kind !== 'TRIAL' ? (
-        <View style={styles.chips}>
-          {(
-            [
-              { value: 'MONTH', label: 'This month' },
-              { value: 'QUARTER', label: 'This quarter' },
-              { value: 'YEAR', label: 'This year' },
-            ] as { value: Period; label: string }[]
-          ).map((option) => (
-            <Chip
-              key={option.value}
-              label={option.label}
-              selected={period === option.value}
-              onPress={() => setPeriod(option.value)}
-            />
-          ))}
-        </View>
+        <SegmentedControl<Period>
+          options={[
+            { value: 'MONTH', label: 'This month' },
+            { value: 'QUARTER', label: 'This quarter' },
+            { value: 'YEAR', label: 'This year' },
+          ]}
+          value={period}
+          onChange={setPeriod}
+          dense
+          accessibilityLabel="Report period"
+        />
       ) : null}
 
       {error ? (

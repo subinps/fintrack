@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -181,7 +181,11 @@ export default function AutomationsScreen() {
           placeholder="Search name, trigger, or FinScript…"
           icon="search-outline"
         />
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+        >
           {(
             [
               { id: 'ALL', label: `All (${counts.ALL})` },
@@ -198,7 +202,7 @@ export default function AutomationsScreen() {
               onPress={() => setFilter(entry.id)}
             />
           ))}
-        </View>
+        </ScrollView>
 
         {list.isError ? (
           <ErrorState message="Could not load automations." onRetry={() => void list.refetch()} />

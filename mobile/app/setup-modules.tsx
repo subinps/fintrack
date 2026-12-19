@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -762,19 +762,21 @@ export default function SetupModulesScreen() {
 
             <View style={{ gap: space.sm }}>
               <SectionHeader title="Font family" />
-              <Card padding={space.md}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                  {FONT_PRESETS.map((entry) => (
-                    <Chip
-                      key={entry.id}
-                      label={entry.label}
-                      compact
-                      selected={fontPreset === entry.id}
-                      onPress={() => setFontPreset(entry.id)}
-                    />
-                  ))}
-                </View>
-              </Card>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+              >
+                {FONT_PRESETS.map((entry) => (
+                  <Chip
+                    key={entry.id}
+                    label={entry.label}
+                    compact
+                    selected={fontPreset === entry.id}
+                    onPress={() => setFontPreset(entry.id)}
+                  />
+                ))}
+              </ScrollView>
             </View>
 
             <View style={{ gap: space.sm }}>
@@ -1101,17 +1103,21 @@ export default function SetupModulesScreen() {
             <View style={{ gap: space.sm }}>
               <SectionHeader title="Currency & number format" />
               <Card padding={space.lg} style={{ gap: space.md }}>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                  {CURRENCIES.map((entry) => (
-                    <Chip
-                      key={entry.code}
-                      label={`${entry.code} · ${entry.label}`}
-                      compact
-                      selected={currency === entry.code}
-                      onPress={() => setCurrency(entry.code)}
-                    />
-                  ))}
-                </View>
+                <SelectField
+                  label="Currency"
+                  value={currency}
+                  options={CURRENCIES.map(
+                    (entry) => ({
+                      value: entry.code,
+                      label: `${entry.code} · ${entry.label}`,
+                    }),
+                  )}
+                  onChange={setCurrency}
+                  placeholder="Choose currency"
+                  icon="cash-outline"
+                  searchable
+                  sheetTitle="Currency"
+                />
                 <SegmentedControl<NumberSystem>
                   value={numberSystem}
                   onChange={setNumberSystem}

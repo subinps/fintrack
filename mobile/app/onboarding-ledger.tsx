@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
@@ -913,7 +913,11 @@ export default function LedgerOnboardingScreen() {
                 icon="flash-outline"
                 iconTone={colors.assets}
               />
-              <View style={styles.chipWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+              >
                 {BANK_SUGGESTIONS.map((item) => {
                   const exists = banks.some(
                     (b) => b.name.trim().toLowerCase() === item.label.toLowerCase(),
@@ -929,7 +933,7 @@ export default function LedgerOnboardingScreen() {
                     />
                   );
                 })}
-              </View>
+              </ScrollView>
             </View>
 
             <View style={styles.sectionHeaderBlock}>
@@ -1213,7 +1217,11 @@ export default function LedgerOnboardingScreen() {
                     icon="sparkles-outline"
                     iconTone={colors.investments}
                   />
-                  <View style={styles.chipWrap}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+                  >
                     {INVESTMENT_SUGGESTIONS.map((item) => {
                       const exists = investments.some(
                         (inv) => inv.name.trim().toLowerCase() === item.name.toLowerCase(),
@@ -1230,7 +1238,7 @@ export default function LedgerOnboardingScreen() {
                         />
                       );
                     })}
-                  </View>
+                  </ScrollView>
                 </View>
 
                 <View style={styles.sectionHeaderBlock}>

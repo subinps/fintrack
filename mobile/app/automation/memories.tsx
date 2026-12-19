@@ -281,21 +281,22 @@ export default function AiMemoriesScreen() {
           />
 
           {availableTemplates.length > 0 ? (
-            <View style={{ gap: space.xs + 2, paddingTop: space.xs }}>
+            <View style={{ gap: space.xs, paddingTop: space.xs }}>
               <Text variant="caption" tone="muted">
-                Tap a starter rule to add it right away
+                Starter rules (tap to add)
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                {availableTemplates.map((tpl) => (
-                  <Chip
+              <Card padding={0}>
+                {availableTemplates.map((tpl, idx) => (
+                  <ListItem
                     key={tpl}
-                    label={tpl}
+                    title={tpl}
                     icon="add-circle-outline"
-                    compact
+                    iconTone={colors.primary}
+                    divider={idx < availableTemplates.length - 1}
                     onPress={() => void handleSaveRule(tpl)}
                   />
                 ))}
-              </View>
+              </Card>
             </View>
           ) : null}
         </Card>

@@ -14,9 +14,11 @@ import {
   InfoButton,
   ListItem,
   Money,
+  MultiSelectField,
   Screen,
   SegmentedControl,
   SectionHeader,
+  SelectField,
   Sheet,
   SkeletonList,
   Text,
@@ -24,6 +26,7 @@ import {
   toLocalIsoDate,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../../src/design-system';
 import { radius, space } from '../../src/design-system/tokens';
 import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
@@ -1487,27 +1490,27 @@ export default function SplitGroupScreen() {
                 : `${activeMembers.find((member) => member.id === payerId)?.name ?? 'They'} paid - your share is booked to your chosen account and they are credited what they fronted.`}
             </Text>
           )}
-          <View style={{ gap: space.sm }}>
-            <Text variant="label" tone="muted">
-              {entryType === 'INCOME' ? 'Received by' : 'Paid by'}
-            </Text>
-            <View style={styles.chips}>
-              {activeMembers.map((member) => (
-                <Chip
-                  key={member.id}
-                  label={
-                    member.id === me?.id
-                      ? 'You'
-                      : member.status === 'INVITED'
-                        ? `${member.name} (invited)`
-                        : member.name
-                  }
-                  selected={payerId === member.id}
-                  onPress={() => setPaidById(member.id)}
-                />
-              ))}
-            </View>
-          </View>
+          <SelectField
+            label={entryType === 'INCOME' ? 'Received by' : 'Paid by'}
+            value={payerId ?? ''}
+            options={activeMembers.map(
+              (member): SelectOption => ({
+                value: member.id,
+                label:
+                  member.id === me?.id
+                    ? 'You'
+                    : member.status === 'INVITED'
+                      ? `${member.name} (invited)`
+                      : member.name,
+                icon: member.id === me?.id ? 'person-circle-outline' : 'person-outline',
+              }),
+            )}
+            onChange={(val) => setPaidById(val)}
+            placeholder="Select member"
+            icon="person-outline"
+            searchable={activeMembers.length > 5}
+            sheetTitle={entryType === 'INCOME' ? 'Received by' : 'Paid by'}
+          />
           <View style={{ gap: space.sm }}>
             <Text variant="label" tone="muted">
               Split method
@@ -1524,32 +1527,30 @@ export default function SplitGroupScreen() {
             />
           </View>
           {splitMode === 'EQUAL' ? (
-            <View style={{ gap: space.sm }}>
-              <Text variant="label" tone="muted">
-                Included in split ({equalMemberIds.length})
-              </Text>
-              <View style={styles.chips}>
-                {activeMembers.map((member) => (
-                  <Chip
-                    key={member.id}
-                    label={
+            <View style={{ gap: space.xs }}>
+              <MultiSelectField
+                label={`Included in split (${equalMemberIds.length})`}
+                values={equalMemberIds}
+                options={activeMembers.map(
+                  (member): SelectOption => ({
+                    value: member.id,
+                    label:
                       member.id === me?.id
                         ? 'You'
                         : member.status === 'INVITED'
                           ? `${member.name} (invited)`
-                          : member.name
-                    }
-                    selected={equalMemberIds.includes(member.id)}
-                    onPress={() =>
-                      setIncluded((current) =>
-                        current.includes(member.id)
-                          ? current.filter((value) => value !== member.id)
-                          : [...current, member.id],
-                      )
-                    }
-                  />
-                ))}
-              </View>
+                          : member.name,
+                    icon: member.id === me?.id ? 'person-circle-outline' : 'person-outline',
+                  }),
+                )}
+                onChange={(next) => setIncluded(next)}
+                placeholder="Select members"
+                icon="people-outline"
+                searchable={activeMembers.length > 5}
+                sheetTitle="Included in split"
+                sheetDescription="Choose who shares this expense equally."
+                emptyApplyLabel="Done"
+              />
               {totalPaise > 0 && equalMemberIds.length > 0 ? (
                 <Text variant="caption" tone="muted">
                   ~{symbol}

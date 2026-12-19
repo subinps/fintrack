@@ -48,6 +48,8 @@ export interface MultiSelectFieldProps<T extends string = string> {
   emptyLabel?: string;
   containerStyle?: StyleProp<ViewStyle>;
   disabled?: boolean;
+  /** Label for the footer confirm button when zero items are selected. */
+  emptyApplyLabel?: string;
   /** Optional custom trigger (e.g. a filter chip in a horizontal bar). */
   renderTrigger?: (args: { open: () => void; count: number; summary: string }) => React.ReactNode;
 }
@@ -218,6 +220,7 @@ export function MultiSelectField<T extends string = string>({
   emptyLabel = 'No options available',
   containerStyle,
   disabled = false,
+  emptyApplyLabel = 'Show all',
   renderTrigger,
 }: MultiSelectFieldProps<T>) {
   const { colors } = useTheme();
@@ -336,7 +339,7 @@ export function MultiSelectField<T extends string = string>({
               style={styles.footerBtn}
             />
             <Button
-              label={draft.length > 0 ? `Apply (${draft.length})` : 'Show all'}
+              label={draft.length > 0 ? `Apply (${draft.length})` : emptyApplyLabel}
               onPress={() => {
                 Keyboard.dismiss();
                 onChange(draft);

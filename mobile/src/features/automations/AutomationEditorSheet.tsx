@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import {
   Button,
   Card,
   Chip,
   Money,
+  MultiSelectField,
   SectionHeader,
+  SegmentedControl,
+  SelectField,
   Sheet,
   Text,
   TextField,
   useScaledTextMetrics,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../../design-system';
 import { radius, space } from '../../design-system/tokens';
 import {
@@ -137,12 +141,29 @@ export function AutomationEditorSheet({
     setTestTxId(null);
   }, [visible, editing, template]);
 
-  const txChoices = useMemo(() => (recentTx.data ?? []).slice(0, 8), [recentTx.data]);
+  const txChoices = useMemo(() => (recentTx.data ?? []).slice(0, 15), [recentTx.data]);
+  const eventOptions = useMemo<SelectOption[]>(
+    () =>
+      AUTOMATION_EVENTS.map((ev) => ({
+        value: ev,
+        label: ev,
+        icon: 'flash-outline',
+      })),
+    [],
+  );
+  const txOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'None (synthetic event)', icon: 'remove-circle-outline' },
+      ...txChoices.map((tx) => ({
+        value: String(tx.id),
+        label: `#${tx.id} ${tx.description || 'Untitled'}`,
+        subtitle: tx.date?.slice(0, 10),
+        icon: 'receipt-outline' as const,
+      })),
+    ],
+    [txChoices],
+  );
   const saving = createAutomation.isPending || updateAutomation.isPending;
-
-  const toggleEvent = (ev: string) => {
-    setEvents((prev) => (prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev]));
-  };
 
   const buildPayload = (): AutomationInput | null => {
     if (!name.trim()) {
@@ -256,20 +277,21 @@ export function AutomationEditorSheet({
           <Text variant="caption" tone="muted">
             Trigger
           </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            {(['MANUAL', 'SCHEDULE', 'EVENT', 'WEBHOOK'] as const).map((kind) => (
-              <Chip
-                key={kind}
-                label={kind === 'MANUAL' ? 'Manual' : kind === 'SCHEDULE' ? 'Schedule' : kind === 'EVENT' ? 'Event' : 'Webhook'}
-                compact
-                selected={triggerType === kind}
-                onPress={() => {
-                  setTriggerType(kind);
-                  if (kind === 'EVENT') setTestEventMode('EVENT');
-                }}
-              />
-            ))}
-          </View>
+          <SegmentedControl<TriggerType>
+            value={triggerType}
+            onChange={(kind) => {
+              setTriggerType(kind);
+              if (kind === 'EVENT') setTestEventMode('EVENT');
+            }}
+            dense
+            accessibilityLabel="Automation trigger"
+            options={[
+              { value: 'MANUAL', label: 'Manual' },
+              { value: 'SCHEDULE', label: 'Schedule' },
+              { value: 'EVENT', label: 'Event' },
+              { value: 'WEBHOOK', label: 'Webhook' },
+            ]}
+          />
         </View>
 
         {triggerType === 'SCHEDULE' ? (
@@ -282,7 +304,11 @@ export function AutomationEditorSheet({
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+            >
               {CRON_PRESETS.map((preset) => (
                 <Chip
                   key={preset.cron}
@@ -292,27 +318,23 @@ export function AutomationEditorSheet({
                   onPress={() => setCron(preset.cron)}
                 />
               ))}
-            </View>
+            </ScrollView>
           </View>
         ) : null}
 
         {triggerType === 'EVENT' ? (
-          <View style={{ gap: space.xs }}>
-            <Text variant="caption" tone="muted">
-              Ledger events to listen to
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-              {AUTOMATION_EVENTS.map((ev) => (
-                <Chip
-                  key={ev}
-                  label={ev}
-                  compact
-                  selected={events.includes(ev)}
-                  onPress={() => toggleEvent(ev)}
-                />
-              ))}
-            </View>
-          </View>
+          <MultiSelectField
+            label="Ledger events"
+            values={events}
+            options={eventOptions}
+            onChange={setEvents}
+            placeholder="Select events…"
+            icon="flash-outline"
+            searchable={eventOptions.length > 5}
+            sheetTitle="Ledger events"
+            sheetDescription="Choose which events run this automation."
+            emptyApplyLabel="Done"
+          />
         ) : null}
 
         {triggerType === 'WEBHOOK' ? (
@@ -471,38 +493,29 @@ export function AutomationEditorSheet({
 
         <View style={{ gap: space.sm }}>
           <SectionHeader title="Rehearse script" hint="Dry-run without posting transactions" />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-            <Chip
-              label="Manual run"
-              compact
-              selected={testEventMode === 'MANUAL'}
-              onPress={() => setTestEventMode('MANUAL')}
-            />
-            <Chip
-              label="Test with transaction event"
-              compact
-              selected={testEventMode === 'EVENT'}
-              onPress={() => setTestEventMode('EVENT')}
-            />
-          </View>
+          <SegmentedControl<'MANUAL' | 'EVENT'>
+            value={testEventMode}
+            onChange={setTestEventMode}
+            dense
+            accessibilityLabel="Rehearsal event mode"
+            options={[
+              { value: 'MANUAL', label: 'Manual run' },
+              { value: 'EVENT', label: 'Transaction event' },
+            ]}
+          />
 
           {testEventMode === 'EVENT' && txChoices.length > 0 ? (
-            <View style={{ gap: space.xs }}>
-              <Text variant="caption" tone="muted">
-                Pick a transaction for event.transaction
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                {txChoices.map((tx) => (
-                  <Chip
-                    key={tx.id}
-                    label={`#${tx.id} ${tx.description || 'Untitled'}`}
-                    compact
-                    selected={testTxId === tx.id}
-                    onPress={() => setTestTxId((cur) => (cur === tx.id ? null : tx.id))}
-                  />
-                ))}
-              </View>
-            </View>
+            <SelectField
+              label="Sample transaction"
+              value={testTxId ? String(testTxId) : ''}
+              options={txOptions}
+              onChange={(val) => setTestTxId(val ? Number(val) : null)}
+              placeholder="Choose a transaction…"
+              icon="receipt-outline"
+              searchable={txChoices.length > 5}
+              sheetTitle="Pick sample transaction"
+              sheetDescription="Passed as event.transaction during the dry run."
+            />
           ) : null}
 
           <Button

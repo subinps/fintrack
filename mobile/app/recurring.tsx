@@ -18,6 +18,7 @@ import {
   Screen,
   SectionHeader,
   SegmentedControl,
+  SelectField,
   Sheet,
   SkeletonList,
   Text,
@@ -881,22 +882,19 @@ export default function RecurringScreen() {
             onChangeText={setSetupName}
           />
 
-          <View style={{ gap: space.xs }}>
-            <Text variant="eyebrow" tone="muted">
-              FREQUENCY
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-              {FREQ_OPTIONS.map((option) => (
-                <Chip
-                  key={option.value}
-                  label={option.label}
-                  compact
-                  selected={setupRrule === option.value}
-                  onPress={() => setSetupRrule(option.value)}
-                />
-              ))}
-            </View>
-          </View>
+          <SelectField
+            label="Frequency"
+            value={setupRrule}
+            options={FREQ_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+              icon: 'repeat-outline' as const,
+            }))}
+            onChange={setSetupRrule}
+            placeholder="Choose frequency"
+            icon="repeat-outline"
+            sheetTitle="Frequency"
+          />
 
           <View style={{ gap: space.xs }}>
             <Text variant="eyebrow" tone="muted">

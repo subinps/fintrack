@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Share, StyleSheet, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -9,15 +9,18 @@ import {
   ErrorState,
   InfoButton,
   ListItem,
+  MultiSelectField,
   NeedsServer,
   Screen,
   SectionHeader,
+  SegmentedControl,
   Sheet,
   SkeletonList,
   Text,
   TextField,
   useSnackbar,
   useTheme,
+  type SelectOption,
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
 import {
@@ -63,6 +66,17 @@ export default function ConnectAiScreen() {
   const setup = useMcpSetup(online);
   const settings = useMcpSettings(online);
   const accounts = useGetAccounts();
+
+  const accountOptions = useMemo<SelectOption[]>(
+    () =>
+      (accounts.data ?? []).map((acct) => ({
+        value: String(acct.id),
+        label: acct.name,
+        subtitle: acct.subType || acct.type,
+        icon: acct.type === 'LIABILITY' ? 'card-outline' : acct.type === 'EXPENSE' ? 'cart-outline' : acct.type === 'INCOME' ? 'trending-up-outline' : 'wallet-outline',
+      })),
+    [accounts.data],
+  );
 
   const createToken = useCreateMcpToken();
   const updateToken = useUpdateMcpToken();
@@ -430,58 +444,65 @@ export default function ConnectAiScreen() {
             <Text variant="caption" tone="muted">
               Access
             </Text>
-            <View style={styles.chipRow}>
-              <Chip label="Read only" selected={scope === 'read'} onPress={() => setScope('read')} />
-              <Chip label="Read + write" selected={scope === 'write:transactions'} onPress={() => setScope('write:transactions')} />
-            </View>
+            <SegmentedControl<McpScope>
+              value={scope}
+              onChange={setScope}
+              dense
+              accessibilityLabel="Token access"
+              options={[
+                { value: 'read', label: 'Read only' },
+                { value: 'write:transactions', label: 'Read + write' },
+              ]}
+            />
           </View>
           {scope === 'write:transactions' ? (
             <View style={{ gap: space.xs }}>
               <Text variant="caption" tone="muted">
                 Write mode
               </Text>
-              <View style={styles.chipRow}>
-                <Chip label="Drafts" selected={writeMode === 'DRAFT'} onPress={() => setWriteMode('DRAFT')} />
-                <Chip label="Direct" selected={writeMode === 'DIRECT'} onPress={() => setWriteMode('DIRECT')} />
-              </View>
+              <SegmentedControl<McpWriteMode>
+                value={writeMode}
+                onChange={setWriteMode}
+                dense
+                accessibilityLabel="Token write mode"
+                options={[
+                  { value: 'DRAFT', label: 'Drafts' },
+                  { value: 'DIRECT', label: 'Direct' },
+                ]}
+              />
             </View>
           ) : null}
           <View style={{ gap: space.xs }}>
             <Text variant="caption" tone="muted">
               Expires
             </Text>
-            <View style={styles.chipWrap}>
-              {editing ? <Chip label="Keep" selected={expiry === 'keep'} onPress={() => setExpiry('keep')} /> : null}
-              <Chip label="30d" selected={expiry === '30'} onPress={() => setExpiry('30')} />
-              <Chip label="90d" selected={expiry === '90'} onPress={() => setExpiry('90')} />
-              <Chip label="1y" selected={expiry === '365'} onPress={() => setExpiry('365')} />
-              <Chip label="Never" selected={expiry === 'never'} onPress={() => setExpiry('never')} />
-            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}
+            >
+              {editing ? <Chip label="Keep" compact selected={expiry === 'keep'} onPress={() => setExpiry('keep')} /> : null}
+              <Chip label="30d" compact selected={expiry === '30'} onPress={() => setExpiry('30')} />
+              <Chip label="90d" compact selected={expiry === '90'} onPress={() => setExpiry('90')} />
+              <Chip label="1y" compact selected={expiry === '365'} onPress={() => setExpiry('365')} />
+              <Chip label="Never" compact selected={expiry === 'never'} onPress={() => setExpiry('never')} />
+            </ScrollView>
           </View>
-          {(accounts.data ?? []).length > 0 ? (
-            <View style={{ gap: space.xs }}>
-              <Text variant="caption" tone="muted">
-                Accounts (none = all)
-              </Text>
-              <View style={styles.chipWrap}>
-                {(accounts.data ?? []).map((acct) => {
-                  const selected = allowList.includes(acct.id);
-                  return (
-                    <Chip
-                      key={acct.id}
-                      label={acct.name}
-                      compact
-                      selected={selected}
-                      onPress={() =>
-                        setAllowList((prev) =>
-                          prev.includes(acct.id) ? prev.filter((id) => id !== acct.id) : [...prev, acct.id],
-                        )
-                      }
-                    />
-                  );
-                })}
-              </View>
-            </View>
+          {accountOptions.length > 0 ? (
+            <MultiSelectField
+              label="Limit to accounts"
+              values={allowList.map(String)}
+              options={accountOptions}
+              onChange={(next) =>
+                setAllowList(next.map(Number).filter((id) => Number.isFinite(id) && id > 0))
+              }
+              placeholder="All accounts"
+              icon="wallet-outline"
+              searchable={accountOptions.length > 5}
+              sheetTitle="Allowed accounts"
+              sheetDescription="Leave empty to allow access to every account."
+              emptyApplyLabel="All accounts"
+            />
           ) : null}
           <Button
             label={editing ? 'Save' : 'Create token'}

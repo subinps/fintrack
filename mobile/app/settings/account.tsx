@@ -10,6 +10,7 @@ import {
   ListItem,
   Screen,
   SectionHeader,
+  SelectField,
   Sheet,
   Text,
   TextField,
@@ -366,25 +367,19 @@ export default function AccountSettingsScreen() {
             autoCorrect={false}
             error={timezoneError ?? undefined}
           />
-          <View style={{ gap: space.xs }}>
-            <Text variant="caption" color={colors.mutedForeground}>
-              Quick presets
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-              {suggestedTimezones.map((tz) => (
-                <Chip
-                  key={tz}
-                  label={tz}
-                  compact
-                  selected={editTimezone.trim() === tz}
-                  onPress={() => {
-                    setEditTimezone(tz);
-                    setTimezoneError(null);
-                  }}
-                />
-              ))}
-            </View>
-          </View>
+          <SelectField
+            label="Quick presets"
+            value={suggestedTimezones.includes(editTimezone.trim()) ? editTimezone.trim() : ''}
+            options={suggestedTimezones.map((tz) => ({ value: tz, label: tz, icon: 'globe-outline' as const }))}
+            onChange={(tz) => {
+              setEditTimezone(tz);
+              setTimezoneError(null);
+            }}
+            placeholder="Pick a common timezone…"
+            icon="globe-outline"
+            searchable
+            sheetTitle="Select timezone"
+          />
           <Button label="Save timezone" fullWidth loading={savingTimezone} onPress={() => void handleUpdateTimezone()} />
         </View>
       </Sheet>

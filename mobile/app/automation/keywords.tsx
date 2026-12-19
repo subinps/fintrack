@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import {
   Button,
   Card,
@@ -167,11 +167,15 @@ export default function KeywordFilterSettingsScreen() {
                 <Text variant="caption" tone="muted">
                   Quick add
                 </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+                >
                   {extraSuggested.map((kw) => (
                     <Chip key={kw} label={`+ ${kw}`} compact onPress={() => void handleAdd(kw)} />
                   ))}
-                </View>
+                </ScrollView>
               </View>
             ) : null}
 
