@@ -12,6 +12,7 @@ export interface PendingNotification {
     appName: string;
     title: string;
     text: string;
+    matchedKeyword?: string;
     fullData: any;
 }
 

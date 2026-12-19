@@ -180,6 +180,7 @@ export interface CaptureCheckInput {
 export interface CaptureCheckResult {
   capture: boolean;
   reason?: 'empty' | 'ignored' | 'app_not_selected' | 'keyword_mismatch';
+  matchedKeyword?: string;
 }
 
 export function findMatchingKeyword(
@@ -229,6 +230,7 @@ export function shouldCaptureNotification(input: CaptureCheckInput): CaptureChec
     if (!matched) {
       return { capture: false, reason: 'keyword_mismatch' };
     }
+    return { capture: true, matchedKeyword: matched };
   }
 
   return { capture: true };

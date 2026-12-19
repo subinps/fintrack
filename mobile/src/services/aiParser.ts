@@ -34,6 +34,16 @@ export interface ActiveAiParserInfo {
   setupHint: string;
 }
 
+export interface DraftedEntrySummary {
+  transactionId?: number;
+  description: string;
+  amount?: number;
+  kind?: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+  paidFrom?: string;
+  category?: string;
+  draftAccountNames?: string[];
+}
+
 export interface AgenticNotificationResult {
   mode: AiEngineId;
   model: string;
@@ -42,6 +52,7 @@ export interface AgenticNotificationResult {
   accountProposalCount: number;
   accountProposals: DraftAccountProposal[];
   createdTransactionIds: number[];
+  draftedSummaries: DraftedEntrySummary[];
   executedTools: MobileExecutedTool[];
 }
 
@@ -50,6 +61,7 @@ export interface QueueAutoRunResult {
   draftedCount: number;
   accountProposalCount: number;
   createdTransactionIds: number[];
+  draftedSummaries: DraftedEntrySummary[];
   reply: string;
 }
 
@@ -155,6 +167,130 @@ function extractCreatedTransactionIds(executedTools: MobileExecutedTool[]): numb
   return ids;
 }
 
+function formatInrShort(amount: number): string {
+  const hasDecimals = Math.abs(amount - Math.round(amount)) > 0.001;
+  return `₹${amount.toLocaleString('en-IN', {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: hasDecimals ? 2 : 0,
+  })}`;
+}
+
+function extractDraftedSummaries(
+  executedTools: MobileExecutedTool[],
+  accountProposals: DraftAccountProposal[],
+): DraftedEntrySummary[] {
+  const summaries: DraftedEntrySummary[] = [];
+  const seenTxIds = new Set<number>();
+
+  for (const tool of executedTools) {
+    if (tool.isError || tool.access !== 'write:transactions') continue;
+    const res = tool.result as Record<string, unknown> | null | undefined;
+    const args = (tool.arguments ?? {}) as Record<string, unknown>;
+    if (!res || typeof res !== 'object') continue;
+    const createdObj =
+      res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+    const rawId = Number(res.id ?? createdObj?.id);
+    if (!Number.isFinite(rawId) || rawId <= 0 || seenTxIds.has(rawId)) continue;
+    seenTxIds.add(rawId);
+
+    const rawAmount = Number(args.amount ?? res.amount ?? createdObj?.amount);
+    const description = String(
+      args.description ?? res.description ?? createdObj?.description ?? 'Transaction',
+    ).trim();
+    const rawKind = String(args.kind ?? args.type ?? '').toUpperCase();
+    const kind: DraftedEntrySummary['kind'] =
+      rawKind === 'INCOME' || rawKind === 'TRANSFER' || rawKind === 'EXPENSE'
+        ? rawKind
+        : tool.tool === 'quick_add_expense'
+          ? 'EXPENSE'
+          : undefined;
+    const paidFrom = typeof (args.paid_from ?? args.paidFrom) === 'string'
+      ? String(args.paid_from ?? args.paidFrom).trim() || undefined
+      : undefined;
+    const category = typeof args.category === 'string' ? args.category.trim() || undefined : undefined;
+
+    summaries.push({
+      transactionId: rawId,
+      description: description || 'Transaction',
+      amount: Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : undefined,
+      kind,
+      paidFrom,
+      category,
+    });
+  }
+
+  for (const proposal of accountProposals) {
+    const tx = proposal.pendingTransaction;
+    const draftAccountNames = proposal.accounts.map((a) => a.name.trim()).filter(Boolean);
+    summaries.push({
+      description: tx?.description?.trim() || draftAccountNames.join(', ') || 'New entry',
+      amount: tx && Number.isFinite(tx.amount) && tx.amount > 0 ? tx.amount : undefined,
+      kind: tx?.kind,
+      paidFrom: tx?.paidFrom,
+      category: tx?.category,
+      draftAccountNames,
+    });
+  }
+
+  return summaries;
+}
+
+export function buildDraftNotificationMessage(summaries: DraftedEntrySummary[]): {
+  title: string;
+  body: string;
+  route: string;
+} {
+  if (summaries.length === 1) {
+    const entry = summaries[0];
+    const amtText = entry.amount ? `${formatInrShort(entry.amount)} · ` : '';
+    const title = `Entry drafted: ${amtText}${entry.description}`;
+    const hasDraftAccounts = (entry.draftAccountNames?.length ?? 0) > 0;
+    const route =
+      entry.transactionId && !hasDraftAccounts
+        ? `/edit-transaction/${entry.transactionId}`
+        : '/(tabs)/transactions?view=drafts';
+
+    if (hasDraftAccounts) {
+      const accNames = entry.draftAccountNames!.join(', ');
+      return {
+        title,
+        body: `The entry is drafted with new draft account${entry.draftAccountNames!.length > 1 ? 's' : ''} "${accNames}". Approve to create & post the entry.`,
+        route,
+      };
+    }
+
+    const flowParts = [entry.category, entry.paidFrom].filter(Boolean);
+    const flowText =
+      entry.category && entry.paidFrom
+        ? ` (${entry.category} ← ${entry.paidFrom})`
+        : flowParts.length > 0
+          ? ` (${flowParts[0]})`
+          : '';
+    return {
+      title,
+      body: `The entry is drafted${flowText}. Approve to post the entry.`,
+      route,
+    };
+  }
+
+  const preview = summaries
+    .slice(0, 2)
+    .map((entry) => (entry.amount ? `${formatInrShort(entry.amount)} ${entry.description}` : entry.description))
+    .join(', ');
+  const moreCount = Math.max(0, summaries.length - 2);
+  const moreSuffix = moreCount > 0 ? ` +${moreCount} more` : '';
+  const hasDraftAccounts = summaries.some((s) => (s.draftAccountNames?.length ?? 0) > 0);
+  return {
+    title: `${summaries.length} entries drafted · Approve to post`,
+    body: `${preview}${moreSuffix}. ${
+      hasDraftAccounts
+        ? 'The entries are drafted (includes new draft accounts). Tap to review and approve to post.'
+        : 'The entries are drafted. Tap to review and approve to post.'
+    }`,
+    route: '/(tabs)/transactions?view=drafts',
+  };
+}
+
 /**
  * Processes captured bank/payment notifications autonomously through the fynd.money AI agent
  * and MCP/local ledger tools, creating DRAFT transactions ready for user review & approval.
@@ -173,6 +309,7 @@ export async function processNotificationsWithAgenticAi(
       accountProposalCount: 0,
       accountProposals: [],
       createdTransactionIds: [],
+      draftedSummaries: [],
       executedTools: [],
     };
   }
@@ -207,7 +344,7 @@ export async function processNotificationsWithAgenticAi(
     '2. Skip OTPs, promos, balance checks, or failed/declined alerts. Merge duplicate alerts for the same payment, and pair debit+credit transfers cleanly.',
     '3. Match bank/card/wallet names and merchants semantically to existing accounts and saved user memories (for example HDFC -> HDFC Savings, Zomato -> Food & Dining).',
     '4. When matching accounts exist, call quick_add_expense (for expenses) or create_transaction / post_transaction (for income or transfers) so the transaction is saved as a DRAFT immediately.',
-    '5. When an alert clearly names a bank account, card, wallet, income source, or distinct expense category that does NOT exist in list_accounts yet, DO NOT guess a wrong account: call suggest_create_account with prefilled accounts (name, type, subType, reason) AND pendingTransaction (kind: EXPENSE|INCOME|TRANSFER, amount, description, paid_from, category, to_account, date, sourceApp, notificationText) so I can approve creating the account + drafting the transaction together.',
+    '5. When an alert clearly names a bank account, card, wallet, income source, or distinct expense category that does NOT exist in list_accounts yet, DO NOT guess a wrong account: call suggest_create_account with prefilled accounts (name, type, subType, reason) AND ALWAYS include pendingTransaction (kind: EXPENSE|INCOME|TRANSFER, amount, description, paid_from, category, to_account, date, sourceApp, notificationText) so approving the single entry creates the draft account(s) and posts the entry together.',
     '',
     '<untrusted_notification>',
     formattedList,
@@ -229,6 +366,7 @@ export async function processNotificationsWithAgenticAi(
     turn.pendingActions ?? [],
     notifications,
   );
+  const draftedSummaries = extractDraftedSummaries(turn.executedTools, accountProposals);
 
   return {
     mode: turn.provider,
@@ -238,6 +376,7 @@ export async function processNotificationsWithAgenticAi(
     accountProposalCount: accountProposals.length,
     accountProposals,
     createdTransactionIds,
+    draftedSummaries,
     executedTools: turn.executedTools,
   };
 }
@@ -302,6 +441,7 @@ export async function runAgenticQueueProcessing(options?: {
         draftedCount: 0,
         accountProposalCount: 0,
         createdTransactionIds: [],
+        draftedSummaries: [],
         reply: 'No pending notifications.',
       };
     }
@@ -332,7 +472,7 @@ export async function runAgenticQueueProcessing(options?: {
       summaryParts.push(`${result.accountProposalCount} account proposal(s)`);
     }
 
-    await AutomationHistoryService.addLog({
+    const createdLog = await AutomationHistoryService.addLog({
       notificationText:
         toProcess.length === 1
           ? `${toProcess[0].title || toProcess[0].appName}: ${toProcess[0].text}`
@@ -344,7 +484,7 @@ export async function runAgenticQueueProcessing(options?: {
           : 'IGNORED',
       result:
         summaryParts.length > 0
-          ? `Agent staged ${summaryParts.join(' & ')} for review.`
+          ? `Entry drafted (${summaryParts.join(' & ')}). Approve to post.`
           : result.reply || 'No financial transactions found in alerts.',
       transactionIds: result.createdTransactionIds,
       details: {
@@ -352,8 +492,19 @@ export async function runAgenticQueueProcessing(options?: {
         model: result.model,
         batchSize: toProcess.length,
         accountProposalCount: result.accountProposalCount,
+        draftedSummaries: result.draftedSummaries,
+        matchedKeywords: Array.from(
+          new Set(toProcess.map((n) => n.matchedKeyword).filter((k): k is string => Boolean(k))),
+        ),
       },
     });
+
+    if (createdLog?.id && result.accountProposals.length > 0) {
+      await DraftAccountProposalStore.attachLogId(
+        result.accountProposals.map((p) => p.id),
+        createdLog.id,
+      );
+    }
 
     if (!hasWriteFailure) {
       await NotificationStore.removePending(toProcess.map((n) => n.id));
@@ -364,6 +515,7 @@ export async function runAgenticQueueProcessing(options?: {
       draftedCount: result.draftedCount,
       accountProposalCount: result.accountProposalCount,
       createdTransactionIds: result.createdTransactionIds,
+      draftedSummaries: result.draftedSummaries,
       reply: result.reply,
     };
   })();

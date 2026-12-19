@@ -4,6 +4,7 @@ import { getApiBaseUrl } from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 import { syncAiSettingsFromServer } from './aiProviders';
 import {
+  buildDraftNotificationMessage,
   describeAiProcessingError,
   getActiveAiParserInfo,
   getAutoProcessNotificationsEnabled,
@@ -85,6 +86,7 @@ export const headlessNotificationHandler = async (data: any) => {
       appName: matchedApp?.appName || appName,
       title,
       text,
+      matchedKeyword: check.matchedKeyword,
       fullData: notification,
     });
 
@@ -113,28 +115,17 @@ export const headlessNotificationHandler = async (data: any) => {
 
     try {
       const res = await runAgenticQueueProcessing({ respectFilter: true });
-      if (res.draftedCount > 0 || res.accountProposalCount > 0) {
-        const parts: string[] = [];
-        if (res.draftedCount > 0) {
-          parts.push(`${res.draftedCount} Transaction Draft${res.draftedCount > 1 ? 's' : ''}`);
-        }
-        if (res.accountProposalCount > 0) {
-          parts.push(
-            `${res.accountProposalCount} Account Proposal${res.accountProposalCount > 1 ? 's' : ''}`,
-          );
-        }
+      if (res.draftedSummaries.length > 0) {
+        const msg = buildDraftNotificationMessage(res.draftedSummaries);
         await ensureNotificationChannelsAsync().catch(() => undefined);
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: `${parts.join(' & ')} Ready`,
-            body:
-              res.accountProposalCount > 0
-                ? 'Tap to approve suggested accounts and review your drafted alerts in Drafts.'
-                : 'fynd.money AI drafted your alert using your accounts. Tap to review and approve.',
+            title: msg.title,
+            body: msg.body,
             sound: 'default',
             data: {
-              route: '/(tabs)/transactions?view=drafts',
-              url: '/(tabs)/transactions?view=drafts',
+              route: msg.route,
+              url: msg.route,
             },
             ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
           },

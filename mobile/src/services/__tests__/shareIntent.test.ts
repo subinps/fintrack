@@ -166,10 +166,27 @@ class MainActivity : ReactActivity() {
     expect(ktSource).toContain('class FyndShareActivity');
     expect(ktSource).toContain('class FyndShareHeadlessService');
     expect(ktSource).toContain('CountDownLatch');
-    expect(ktSource).toContain('Receipt sent to fynd.money AI');
-    expect(ktSource).toContain('Message sent to fynd.money AI');
-    expect(ktSource).toContain('Open fynd.money');
-    expect(ktSource).toContain('Done');
+    expect(ktSource).toContain('Share receipt');
+    expect(ktSource).toContain('Share payment text');
+    expect(ktSource).toContain('Add context for AI (optional)');
+    expect(ktSource).toContain('mergeUserNote');
+    expect(ktSource).toContain('Open in chat');
+    expect(ktSource).toContain('Send & Draft');
+  });
+
+  it('preserves userNote context inside parsed payloads and AI prompts', () => {
+    const parsed = parseSharedIntentPayload(
+      JSON.stringify({
+        id: 'share_note_1',
+        createdAt: 1734100000000,
+        userNote: 'Split bill - Team lunch paid via ICICI card',
+        files: [{ uri: 'file:///tmp/bill.jpg', name: 'bill.jpg', mimeType: 'image/jpeg' }],
+      }),
+    );
+    expect(parsed?.userNote).toBe('Split bill - Team lunch paid via ICICI card');
+    const prompt = buildSharedTransactionPrompt(parsed!);
+    expect(prompt).toContain('Additional context / instructions from me:');
+    expect(prompt).toContain('Split bill - Team lunch paid via ICICI card');
   });
 
   it('prebuilt Android manifest and styles include FyndShareActivity, FyndShareHeadlessService, and Theme.FyndShareDialog', () => {
@@ -181,6 +198,7 @@ class MainActivity : ReactActivity() {
       const manifest = fs.readFileSync(manifestPath, 'utf8');
       expect(manifest).toContain('android:name=".FyndShareActivity"');
       expect(manifest).toContain('android:theme="@style/Theme.FyndShareDialog"');
+      expect(manifest).toContain('android:windowSoftInputMode="adjustResize|stateHidden"');
       expect(manifest).toContain('android:name=".FyndShareHeadlessService"');
     }
     if (fs.existsSync(stylesPath)) {

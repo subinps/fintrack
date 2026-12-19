@@ -12,11 +12,17 @@ import {
   SegmentedControl,
   SkeletonList,
   Text,
+  TextField,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useAlert } from '../../src/context/AlertContext';
+import {
+  useTransactionDrafts,
+  useTransactionFeed,
+  type Transaction,
+} from '../../src/hooks/useQueries';
 import {
   getChatThreads,
   shareChatId,
@@ -33,7 +39,7 @@ import {
   type ShareHistoryStatus,
 } from '../../src/services/shareIntent';
 
-type FilterTab = 'ALL' | 'DRAFTED' | 'ATTENTION' | 'FAILED';
+type FilterTab = 'ALL' | 'POSTED' | 'DRAFTED' | 'ATTENTION' | 'FAILED';
 
 const STATUS_LABELS: Record<ShareHistoryStatus, string> = {
   queued: 'Queued',
@@ -101,8 +107,27 @@ export default function ShareHistoryScreen() {
   const [entries, setEntries] = useState<ShareHistoryEntry[]>([]);
   const [threadsById, setThreadsById] = useState<Map<string, ChatThread>>(new Map());
   const [filter, setFilter] = useState<FilterTab>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const feedQuery = useTransactionFeed({ limit: 200 });
+  const draftsQuery = useTransactionDrafts();
+
+  const txById = useMemo(() => {
+    const map = new Map<number, Transaction>();
+    for (const tx of feedQuery.data ?? []) map.set(tx.id, tx);
+    for (const tx of draftsQuery.data?.data ?? []) map.set(tx.id, tx);
+    return map;
+  }, [feedQuery.data, draftsQuery.data?.data]);
+
+  const isEntryPosted = useCallback(
+    (entry: ShareHistoryEntry, thread?: ChatThread): boolean => {
+      const ids = entry.draftTransactionIds ?? thread?.draftTransactionIds ?? [];
+      return ids.some((id) => txById.get(id)?.status === 'COMPLETED');
+    },
+    [txById],
+  );
 
   const load = useCallback(async () => {
     const [list, threads] = await Promise.all([getShareHistory(), getChatThreads()]);
@@ -134,16 +159,19 @@ export default function ShareHistoryScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load();
+    await Promise.all([load(), feedQuery.refetch(), draftsQuery.refetch()]);
     setRefreshing(false);
   };
 
   const counts = useMemo(() => {
+    let posted = 0;
     let drafted = 0;
     let attention = 0;
     let failed = 0;
     for (const item of entries) {
-      if (item.status === 'drafted') drafted += 1;
+      const thread = threadsById.get(item.chatId ?? shareChatId(item.id));
+      if (isEntryPosted(item, thread)) posted += 1;
+      else if (item.status === 'drafted') drafted += 1;
       else if (
         item.status === 'needs_input' ||
         item.status === 'needs_auth' ||
@@ -155,21 +183,32 @@ export default function ShareHistoryScreen() {
         failed += 1;
       }
     }
-    return { all: entries.length, drafted, attention, failed };
-  }, [entries]);
+    return { all: entries.length, posted, drafted, attention, failed };
+  }, [entries, threadsById, isEntryPosted]);
 
   const filtered = useMemo(() => {
-    if (filter === 'ALL') return entries;
-    if (filter === 'DRAFTED') return entries.filter((item) => item.status === 'drafted');
-    if (filter === 'FAILED') return entries.filter((item) => item.status === 'error');
-    return entries.filter(
-      (item) =>
-        item.status === 'needs_input' ||
-        item.status === 'needs_auth' ||
-        item.status === 'processing' ||
-        item.status === 'queued',
-    );
-  }, [entries, filter]);
+    const q = searchQuery.trim().toLowerCase();
+    return entries.filter((item) => {
+      const thread = threadsById.get(item.chatId ?? shareChatId(item.id));
+      const posted = isEntryPosted(item, thread);
+      if (filter === 'POSTED' && !posted) return false;
+      if (filter === 'DRAFTED' && (item.status !== 'drafted' || posted)) return false;
+      if (filter === 'FAILED' && item.status !== 'error') return false;
+      if (
+        filter === 'ATTENTION' &&
+        item.status !== 'needs_input' &&
+        item.status !== 'needs_auth' &&
+        item.status !== 'processing' &&
+        item.status !== 'queued'
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return `${item.summary ?? ''} ${item.userNote ?? ''} ${item.previewText ?? ''} ${item.message ?? ''} ${item.fileNames.join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [entries, filter, searchQuery, threadsById, isEntryPosted]);
 
   const handleClear = () => {
     showAlert('Clear share history', 'Remove all local Share-to-fynd history records from this device?', [
@@ -241,11 +280,21 @@ export default function ShareHistoryScreen() {
         accessibilityLabel="Filter share history"
         options={[
           { value: 'ALL', label: 'All', count: counts.all },
+          { value: 'POSTED', label: 'Posted', count: counts.posted },
           { value: 'DRAFTED', label: 'Drafted', count: counts.drafted },
           { value: 'ATTENTION', label: 'Pending', count: counts.attention },
           { value: 'FAILED', label: 'Failed', count: counts.failed },
         ]}
       />
+
+      {entries.length > 0 ? (
+        <TextField
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search shared receipts, notes, or errors…"
+          icon="search"
+        />
+      ) : null}
 
       {loading ? (
         <SkeletonList rows={4} />
@@ -270,7 +319,9 @@ export default function ShareHistoryScreen() {
             {filtered.map((entry) => {
               const cid = entry.chatId ?? shareChatId(entry.id);
               const linkedThread = threadsById.get(cid);
-              const tone = statusToneColor(entry.status);
+              const posted = isEntryPosted(entry, linkedThread);
+              const tone = posted ? colors.income : statusToneColor(entry.status);
+              const statusLabel = posted ? 'Posted' : STATUS_LABELS[entry.status];
               const activeInFlight = entry.status === 'processing' && isShareActiveInFlight(entry.id);
               const title =
                 entry.summary ||
@@ -333,10 +384,27 @@ export default function ShareHistoryScreen() {
                       >
                         {activeInFlight ? <ActivityIndicator size="small" color={tone} /> : null}
                         <Text variant="caption" color={tone} style={{ fontWeight: '700' }}>
-                          {STATUS_LABELS[entry.status]}
+                          {statusLabel}
                         </Text>
                       </View>
                     </View>
+
+                    {entry.userNote ? (
+                      <View
+                        style={[
+                          styles.messageBanner,
+                          {
+                            backgroundColor: alpha(colors.primary, 0.08),
+                            borderColor: alpha(colors.primary, 0.24),
+                          },
+                        ]}
+                      >
+                        <Ionicons name="chatbox-ellipses-outline" size={14} color={colors.primaryStrong} style={{ marginTop: 1 }} />
+                        <Text variant="caption" color={colors.primaryStrong} style={styles.flex} numberOfLines={2}>
+                          Note: {entry.userNote}
+                        </Text>
+                      </View>
+                    ) : null}
 
                     {entry.previewText ? (
                       <Text variant="caption" tone="muted" numberOfLines={2}>
@@ -377,10 +445,10 @@ export default function ShareHistoryScreen() {
                         selected
                         onPress={() => openChatForEntry(entry)}
                       />
-                      {entry.status === 'drafted' ? (
+                      {entry.status === 'drafted' || posted ? (
                         <Chip
-                          label={draftIds.length > 0 ? 'Review draft' : 'View drafts'}
-                          icon="open-outline"
+                          label={posted ? 'View transaction' : draftIds.length > 0 ? 'Review draft' : 'View drafts'}
+                          icon={posted ? 'checkmark-circle-outline' : 'open-outline'}
                           compact
                           tone={colors.income}
                           onPress={() => openDraftForEntry(entry, linkedThread)}

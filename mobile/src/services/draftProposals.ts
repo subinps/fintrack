@@ -22,6 +22,7 @@ export interface DraftAccountProposal {
   question?: string;
   sourceApp?: string;
   notificationText?: string;
+  sourceLogId?: string;
   pendingTransaction?: PendingDraftTxTemplate;
 }
 
@@ -235,6 +236,21 @@ export const DraftAccountProposalStore = {
     await writeProposalsFile(filtered);
   },
 
+  async attachLogId(proposalIds: string[], logId: string): Promise<void> {
+    if (!proposalIds.length || !logId) return;
+    const idSet = new Set(proposalIds);
+    const existing = await readProposalsFile();
+    let changed = false;
+    const updated = existing.map((item) => {
+      if (!idSet.has(item.id)) return item;
+      changed = true;
+      return { ...item, sourceLogId: logId };
+    });
+    if (changed) {
+      await writeProposalsFile(updated);
+    }
+  },
+
   async clearAll(): Promise<void> {
     await writeProposalsFile([]);
   },
@@ -276,7 +292,7 @@ function findByNameOrType(
 export interface DraftTransactionCreatePayload {
   description: string;
   date: string;
-  status: 'DRAFT';
+  status: 'DRAFT' | 'COMPLETED';
   source: 'MCP';
   splits: Array<{ accountId: number; amount: string }>;
 }
@@ -285,11 +301,13 @@ export function buildDraftTxFromProposal(params: {
   proposal: DraftAccountProposal;
   resolvedAccounts: MinimalLedgerAccount[];
   allAccounts: MinimalLedgerAccount[];
+  status?: 'DRAFT' | 'COMPLETED';
 }): DraftTransactionCreatePayload | null {
   const tx = params.proposal.pendingTransaction;
   if (!tx || !Number.isFinite(tx.amount) || tx.amount <= 0 || !tx.description.trim()) {
     return null;
   }
+  const txStatus: 'DRAFT' | 'COMPLETED' = params.status ?? 'DRAFT';
 
   const combined = [...params.resolvedAccounts, ...params.allAccounts];
   const deduped: MinimalLedgerAccount[] = [];
@@ -327,7 +345,7 @@ export function buildDraftTxFromProposal(params: {
     return {
       description: tx.description.trim(),
       date: resolvedDate,
-      status: 'DRAFT',
+      status: txStatus,
       source: 'MCP',
       splits: [
         { accountId: expenseAcc.id, amount: amtStr },
@@ -351,7 +369,7 @@ export function buildDraftTxFromProposal(params: {
     return {
       description: tx.description.trim(),
       date: resolvedDate,
-      status: 'DRAFT',
+      status: txStatus,
       source: 'MCP',
       splits: [
         { accountId: toAcc.id, amount: amtStr },
@@ -376,7 +394,7 @@ export function buildDraftTxFromProposal(params: {
   return {
     description: tx.description.trim(),
     date: resolvedDate,
-    status: 'DRAFT',
+    status: txStatus,
     source: 'MCP',
     splits: [
       { accountId: toAcc.id, amount: amtStr },
@@ -390,6 +408,7 @@ export async function approveDraftAccountProposal(params: {
   editedAccounts?: MobileSuggestedAccountSpec[];
   extraPayloadByIdx?: Record<number, Record<string, unknown>>;
   existingAccounts: MinimalLedgerAccount[];
+  transactionStatus?: 'DRAFT' | 'COMPLETED';
   createAccount: (payload: Record<string, unknown>) => Promise<MinimalLedgerAccount>;
   createDraftTransaction: (payload: DraftTransactionCreatePayload) => Promise<{ id?: number } | unknown>;
 }): Promise<{
@@ -432,6 +451,7 @@ export async function approveDraftAccountProposal(params: {
     proposal: params.proposal,
     resolvedAccounts: createdAccounts,
     allAccounts: params.existingAccounts,
+    status: params.transactionStatus ?? 'DRAFT',
   });
   if (txPayload) {
     const res = (await params.createDraftTransaction(txPayload)) as { id?: number } | undefined;
@@ -448,6 +468,7 @@ export async function resolveDraftProposalWithExistingAccount(params: {
   proposal: DraftAccountProposal;
   selectedAccount: MinimalLedgerAccount;
   existingAccounts: MinimalLedgerAccount[];
+  transactionStatus?: 'DRAFT' | 'COMPLETED';
   createDraftTransaction: (payload: DraftTransactionCreatePayload) => Promise<{ id?: number } | unknown>;
 }): Promise<{ draftedTransactionId: number | null }> {
   let draftedTransactionId: number | null = null;
@@ -455,6 +476,7 @@ export async function resolveDraftProposalWithExistingAccount(params: {
     proposal: params.proposal,
     resolvedAccounts: [params.selectedAccount],
     allAccounts: params.existingAccounts,
+    status: params.transactionStatus ?? 'DRAFT',
   });
   if (txPayload) {
     const res = (await params.createDraftTransaction(txPayload)) as { id?: number } | undefined;

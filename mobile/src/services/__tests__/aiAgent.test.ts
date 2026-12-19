@@ -314,7 +314,7 @@ describe('Mobile AI agent & BYOK providers', () => {
         keywords: ['debited', 'spent'],
         keywordFilterEnabled: true,
       }),
-    ).toEqual({ capture: true });
+    ).toEqual({ capture: true, matchedKeyword: 'debited' });
 
     // Captures any non-empty notification from selected app when keyword filter is off or empty
     expect(

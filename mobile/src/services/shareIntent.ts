@@ -21,6 +21,7 @@ export interface SharedIntentPayload {
   createdAt: number;
   text?: string;
   subject?: string;
+  userNote?: string;
   files: SharedIntentFile[];
 }
 
@@ -41,6 +42,7 @@ export interface ShareHistoryEntry {
   kind: 'image' | 'text' | 'mixed';
   previewText?: string;
   subject?: string;
+  userNote?: string;
   fileCount: number;
   fileNames: string[];
   status: ShareHistoryStatus;
@@ -127,6 +129,8 @@ export function parseSharedIntentPayload(raw: unknown): SharedIntentPayload | nu
   const text = typeof record.text === 'string' && record.text.trim() ? record.text.trim() : undefined;
   const subject =
     typeof record.subject === 'string' && record.subject.trim() ? record.subject.trim() : undefined;
+  const userNote =
+    typeof record.userNote === 'string' && record.userNote.trim() ? record.userNote.trim().slice(0, 1000) : undefined;
 
   if (files.length === 0 && !text) return null;
 
@@ -138,6 +142,7 @@ export function parseSharedIntentPayload(raw: unknown): SharedIntentPayload | nu
         : Date.now(),
     ...(text ? { text } : {}),
     ...(subject ? { subject } : {}),
+    ...(userNote ? { userNote } : {}),
     files,
   };
 }
@@ -148,25 +153,28 @@ export function parseSharedIntentPayload(raw: unknown): SharedIntentPayload | nu
 export function buildSharedTransactionPrompt(payload: SharedIntentPayload): string {
   const imageCount = payload.files.length;
   const sharedText = [payload.subject, payload.text].filter(Boolean).join(' - ');
+  const noteBlock = payload.userNote
+    ? `\n\nAdditional context / instructions from me:\n"${payload.userNote}"`
+    : '';
 
   if (imageCount > 0 && sharedText) {
     return (
       `I shared ${imageCount === 1 ? 'a payment screenshot' : `${imageCount} payment screenshots`} from another app ` +
-      `along with this note:\n"${sharedText}"\n\n` +
+      `along with this shared text:\n"${sharedText}"${noteBlock}\n\n` +
       'Extract the amount, merchant/recipient, bank/card/UPI account, UPI reference/note, date, and category, ' +
-      'and draft the transaction. If anything essential is unclear or not in my saved accounts/memories, ask a quick question.'
+      'and draft the transaction. Follow my additional context if provided. If anything essential is unclear or not in my saved accounts/memories, ask a quick question.'
     );
   }
 
   if (imageCount > 0) {
     return imageCount === 1
-      ? 'I shared this UPI / payment screenshot directly to fynd.money. Extract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Ask a quick question only if something essential is missing.'
-      : `I shared ${imageCount} payment screenshots directly to fynd.money. Extract the details and prepare draft transactions, asking a quick question if anything is unclear.`;
+      ? `I shared this UPI / payment screenshot directly to fynd.money.${noteBlock}\n\nExtract the amount, merchant/payee, bank or UPI account, reference/note, date, and expense category, then draft the transaction. Follow my additional context if provided. Ask a quick question only if something essential is missing.`
+      : `I shared ${imageCount} payment screenshots directly to fynd.money.${noteBlock}\n\nExtract the details and prepare draft transactions, following my additional context if provided and asking a quick question if anything is unclear.`;
   }
 
   return (
-    `I shared this text directly to fynd.money:\n"${sharedText}"\n\n` +
-    'Process this text: extract any transaction(s) (expense, income, refund, or transfer - amount, merchant/description, paying/receiving account, date, and category) and draft them. Ask a short question only if anything essential is unclear.'
+    `I shared this text directly to fynd.money:\n"${sharedText}"${noteBlock}\n\n` +
+    'Process this text: extract any transaction(s) (expense, income, refund, or transfer - amount, merchant/description, paying/receiving account, date, and category) and draft them. Follow my additional context if provided. Ask a short question only if anything essential is unclear.'
   );
 }
 
@@ -387,6 +395,7 @@ export async function recordShareHistoryStart(
       kind: inferShareKind(payload),
       ...(preview ? { previewText: preview } : {}),
       ...(payload.subject ? { subject: payload.subject } : {}),
+      ...(payload.userNote ? { userNote: payload.userNote } : {}),
       fileCount: payload.files.length,
       fileNames: payload.files.map((f) => f.name).slice(0, 5),
       status: 'processing',

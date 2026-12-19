@@ -44,6 +44,7 @@ import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
+import { useNotificationCaptureStatus } from '../../src/hooks/useNotificationCaptureStatus';
 import { useSplitInvites } from '../../src/hooks/useSplits';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
@@ -105,6 +106,7 @@ function HomeScreenContent() {
 
   const { isLocalMode } = useAuth();
   const { swipeNextTab, swipePrevTab } = useTabNavigation('index');
+  const captureStatus = useNotificationCaptureStatus();
   const accounts = useGetAccounts();
   const splitInvites = useSplitInvites(enabledModules.splits && !isLocalMode);
   const points = useNetWorthPoints();
@@ -371,6 +373,72 @@ function HomeScreenContent() {
           </Pressable>
         ))}
       </View>
+
+      {captureStatus.enabled ? (
+        <Card
+          onPress={() => router.push('/automation')}
+          padding={space.md}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            borderColor:
+              captureStatus.pendingCount + captureStatus.proposalCount > 0
+                ? alpha(colors.warning, 0.38)
+                : alpha(colors.income, 0.28),
+            backgroundColor:
+              captureStatus.pendingCount + captureStatus.proposalCount > 0
+                ? alpha(colors.warning, 0.08)
+                : alpha(colors.income, 0.06),
+          }}
+        >
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: radius.pill,
+              backgroundColor:
+                captureStatus.pendingCount + captureStatus.proposalCount > 0
+                  ? alpha(colors.warning, 0.18)
+                  : alpha(colors.income, 0.16),
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons
+              name={
+                captureStatus.pendingCount + captureStatus.proposalCount > 0
+                  ? 'sparkles-outline'
+                  : 'notifications-outline'
+              }
+              size={18}
+              color={
+                captureStatus.pendingCount + captureStatus.proposalCount > 0
+                  ? colors.warning
+                  : colors.income
+              }
+            />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="label">Alert Capture</Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {captureStatus.pendingCount + captureStatus.proposalCount > 0
+                ? [
+                    captureStatus.pendingCount > 0
+                      ? `${captureStatus.pendingCount} alert${captureStatus.pendingCount === 1 ? '' : 's'} queued`
+                      : null,
+                    captureStatus.proposalCount > 0
+                      ? `${captureStatus.proposalCount} draft${captureStatus.proposalCount === 1 ? '' : 's'} to approve`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : `Active · Monitoring ${captureStatus.appCount} app${captureStatus.appCount === 1 ? '' : 's'}`}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.mutedForeground} />
+        </Card>
+      ) : null}
 
       {enabledModules.splits && (splitInvites.data?.length ?? 0) > 0 ? (
         <Card

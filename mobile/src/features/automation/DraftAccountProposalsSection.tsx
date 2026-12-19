@@ -27,6 +27,7 @@ import {
   type AccountInputPayload,
 } from '../../hooks/useQueries';
 import type { MobileSuggestedAccountSpec } from '../../services/aiAgent';
+import { AutomationHistoryService } from '../../services/automationHistory';
 import {
   approveDraftAccountProposal,
   DraftAccountProposalStore,
@@ -60,6 +61,7 @@ function ProposalCard({
 
   const [specs, setSpecs] = useState<MobileSuggestedAccountSpec[]>(proposal.accounts);
   const [termsByIdx, setTermsByIdx] = useState<Record<number, CategoryAccountTerms>>({});
+  const [editingAccounts, setEditingAccounts] = useState(!proposal.pendingTransaction);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -96,24 +98,32 @@ function ProposalCard({
         editedAccounts: specs,
         extraPayloadByIdx,
         existingAccounts: accounts,
+        transactionStatus: proposal.pendingTransaction ? 'COMPLETED' : 'DRAFT',
         createAccount: async (payload) => {
           const created = await addAccount.mutateAsync(payload as unknown as AccountInputPayload);
           return created as Account;
         },
         createDraftTransaction: async (txPayload) => {
           const created = await api.post('/transactions', txPayload, {
-            headers: { 'Idempotency-Key': generateIdempotencyKey('draft') },
+            headers: { 'Idempotency-Key': generateIdempotencyKey('draft-approve') },
           });
           return created.data;
         },
       });
+
+      if (res.draftedTransactionId && proposal.sourceLogId) {
+        await AutomationHistoryService.linkTransactionToLog(
+          proposal.sourceLogId,
+          res.draftedTransactionId,
+        );
+      }
 
       void impactHaptic(ImpactFeedbackStyle.Medium);
       invalidateAll();
       const createdNames = res.createdAccounts.map((a) => a.name).join(', ');
       snackbar.show({
         message: res.draftedTransactionId
-          ? `Created ${createdNames} & staged draft transaction`
+          ? `Entry posted${createdNames ? ` · created ${createdNames}` : ''}`
           : `Created account: ${createdNames}`,
         tone: 'income',
       });
@@ -133,8 +143,9 @@ function ProposalCard({
   };
 
   const tx = proposal.pendingTransaction;
+  const draftAccountNames = specs.map((s) => s.name.trim()).filter(Boolean).join(', ');
   const primaryLabel = tx
-    ? `Create & Draft ₹${Number(tx.amount).toLocaleString('en-IN')}`
+    ? `Approve & Post ₹${Number(tx.amount).toLocaleString('en-IN')}`
     : specs.length > 1
       ? 'Create Accounts'
       : 'Create Account';
@@ -142,19 +153,39 @@ function ProposalCard({
   return (
     <Card padding={space.lg} style={styles.card}>
       <View style={styles.headerRow}>
-        <View style={[styles.badgeIcon, { backgroundColor: alpha(colors.primary, 0.14) }]}>
-          <Ionicons name="sparkles-outline" size={18} color={colors.primaryStrong} />
+        <View
+          style={[
+            styles.badgeIcon,
+            { backgroundColor: alpha(tx ? colors.income : colors.primary, 0.14) },
+          ]}
+        >
+          <Ionicons
+            name={tx ? 'document-text-outline' : 'sparkles-outline'}
+            size={18}
+            color={tx ? colors.income : colors.primaryStrong}
+          />
         </View>
         <View style={styles.headerText}>
           <Text variant="title" numberOfLines={1}>
-            New Account Needed
+            {tx ? tx.description : 'Draft Account'}
           </Text>
           <Text variant="caption" tone="muted" numberOfLines={1}>
             {relativeDay(proposal.createdAt, locale)}
             {proposal.sourceApp ? ` · ${proposal.sourceApp}` : ''}
+            {tx ? ` · ${tx.kind.toLowerCase()}` : ''}
           </Text>
         </View>
-        <Chip label={specs.length > 1 ? `${specs.length} accounts` : specs[0]?.type ?? 'NEW'} compact selected />
+        {tx ? (
+          <Text
+            variant="title"
+            tabular
+            color={tx.kind === 'INCOME' ? colors.income : tx.kind === 'EXPENSE' ? colors.expense : colors.foreground}
+          >
+            {tx.kind === 'EXPENSE' ? '-' : tx.kind === 'INCOME' ? '+' : ''}₹{Number(tx.amount).toLocaleString('en-IN')}
+          </Text>
+        ) : (
+          <Chip label={specs.length > 1 ? `${specs.length} accounts` : specs[0]?.type ?? 'NEW'} compact selected />
+        )}
       </View>
 
       {proposal.notificationText ? (
@@ -171,48 +202,53 @@ function ProposalCard({
         </View>
       ) : null}
 
-      {tx ? (
+      {draftAccountNames ? (
         <View
           style={[
             styles.txPreview,
-            { backgroundColor: alpha(colors.income, 0.08), borderColor: alpha(colors.income, 0.25) },
+            { backgroundColor: alpha(colors.primary, 0.08), borderColor: alpha(colors.primary, 0.22) },
           ]}
         >
-          <Ionicons name="document-text-outline" size={15} color={colors.income} />
+          <Ionicons name="wallet-outline" size={15} color={colors.primaryStrong} />
           <Text variant="caption" style={{ flex: 1 }}>
-            Waiting draft: ₹{Number(tx.amount).toLocaleString('en-IN')} · {tx.description} ({tx.kind.toLowerCase()})
+            Approving also creates draft account{specs.length > 1 ? 's' : ''}:{' '}
+            <Text variant="caption" weight="600" color={colors.primaryStrong}>
+              {draftAccountNames}
+            </Text>
           </Text>
         </View>
       ) : null}
 
-      <View style={styles.editorsStack}>
-        {specs.map((spec, idx) => (
-          <View
-            key={`${proposal.id}-${idx}`}
-            style={[
-              styles.editorBox,
-              { backgroundColor: alpha(colors.background, 0.5), borderColor: colors.border },
-            ]}
-          >
-            <SuggestedAccountEditor
-              spec={spec}
-              dynamicCategories={categoriesQuery.data ?? []}
-              terms={termsByIdx[idx] ?? EMPTY_CATEGORY_TERMS}
-              disabled={submitting}
-              onChange={(patch) =>
-                setSpecs((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)))
-              }
-              onTermsChange={(nextTerms) =>
-                setTermsByIdx((prev) => ({ ...prev, [idx]: nextTerms }))
-              }
-              onCreateCategory={async (name, type) => {
-                await addCategory.mutateAsync({ name, type });
-                snackbar.show({ message: `Category "${name}" added`, tone: 'income' });
-              }}
-            />
-          </View>
-        ))}
-      </View>
+      {editingAccounts ? (
+        <View style={styles.editorsStack}>
+          {specs.map((spec, idx) => (
+            <View
+              key={`${proposal.id}-${idx}`}
+              style={[
+                styles.editorBox,
+                { backgroundColor: alpha(colors.background, 0.5), borderColor: colors.border },
+              ]}
+            >
+              <SuggestedAccountEditor
+                spec={spec}
+                dynamicCategories={categoriesQuery.data ?? []}
+                terms={termsByIdx[idx] ?? EMPTY_CATEGORY_TERMS}
+                disabled={submitting}
+                onChange={(patch) =>
+                  setSpecs((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)))
+                }
+                onTermsChange={(nextTerms) =>
+                  setTermsByIdx((prev) => ({ ...prev, [idx]: nextTerms }))
+                }
+                onCreateCategory={async (name, type) => {
+                  await addCategory.mutateAsync({ name, type });
+                  snackbar.show({ message: `Category "${name}" added`, tone: 'income' });
+                }}
+              />
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       <View style={styles.actionsRow}>
         <Button
@@ -223,9 +259,19 @@ function ProposalCard({
           disabled={submitting || specs.some((s) => !s.name.trim())}
           onPress={() => void handleApprove()}
         />
+        {tx ? (
+          <Button
+            label={editingAccounts ? 'Hide accounts' : 'Edit accounts'}
+            size="sm"
+            variant="outline"
+            icon="create-outline"
+            disabled={submitting}
+            onPress={() => setEditingAccounts((prev) => !prev)}
+          />
+        ) : null}
         {tx && accounts.length > 0 ? (
           <Button
-            label="Use Existing"
+            label="Use existing"
             size="sm"
             variant="outline"
             icon="swap-horizontal-outline"
@@ -246,7 +292,7 @@ function ProposalCard({
 }
 
 export function DraftAccountProposalsSection({
-  title = 'Suggested New Accounts',
+  title = 'Drafts With New Accounts',
 }: {
   title?: string;
 }) {
@@ -279,17 +325,26 @@ export function DraftAccountProposalsSection({
         proposal: target,
         selectedAccount: account,
         existingAccounts: accounts,
+        transactionStatus: target.pendingTransaction ? 'COMPLETED' : 'DRAFT',
         createDraftTransaction: async (txPayload) => {
           const created = await api.post('/transactions', txPayload, {
-            headers: { 'Idempotency-Key': generateIdempotencyKey('draft') },
+            headers: { 'Idempotency-Key': generateIdempotencyKey('draft-approve') },
           });
           return created.data;
         },
       });
+      if (res.draftedTransactionId && target.sourceLogId) {
+        await AutomationHistoryService.linkTransactionToLog(
+          target.sourceLogId,
+          res.draftedTransactionId,
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      void queryClient.invalidateQueries({ queryKey: ['networth'] });
       snackbar.show({
         message: res.draftedTransactionId
-          ? `Staged draft using ${account.name}`
+          ? `Entry posted using ${account.name}`
           : `Linked to ${account.name}`,
         tone: 'income',
       });
@@ -305,7 +360,7 @@ export function DraftAccountProposalsSection({
     <View style={styles.section}>
       <SectionHeader
         title={`${title} (${proposals.length})`}
-        hint="Detected in alerts - approve to create the account and auto-stage its draft"
+        hint="Approve the entry once to create its draft account(s) and post it"
       />
       {proposals.map((proposal) => (
         <ProposalCard

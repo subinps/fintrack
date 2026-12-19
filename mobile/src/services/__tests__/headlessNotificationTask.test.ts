@@ -174,7 +174,8 @@ describe('background notification parser & keyword filter', () => {
     expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         content: expect.objectContaining({
-          title: '1 Transaction Draft Ready',
+          title: 'Entry drafted: ₹450 · Blue Tokai',
+          body: expect.stringContaining('Approve to post the entry.'),
         }),
       }),
     );

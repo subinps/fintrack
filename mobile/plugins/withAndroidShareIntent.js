@@ -14,25 +14,36 @@ function buildShareIntentKotlinSource(safePkg) {
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.ReactPackage
@@ -97,14 +108,14 @@ internal object FyndShareStore {
     context: Context,
     intent: Intent?,
     autoEmit: Boolean = false,
-    onReady: ((json: String?, previewImagePath: String?, previewText: String?, hasImages: Boolean) -> Unit)? = null
+    onReady: ((json: String?, previewImagePath: String?, previewText: String?, imageCount: Int) -> Unit)? = null
   ) {
     if (intent == null) {
-      onReady?.invoke(null, null, null, false)
+      onReady?.invoke(null, null, null, 0)
       return
     }
     val action = intent.action ?: run {
-      onReady?.invoke(null, null, null, false)
+      onReady?.invoke(null, null, null, 0)
       return
     }
     val isShareAction =
@@ -112,12 +123,12 @@ internal object FyndShareStore {
       action == Intent.ACTION_SEND_MULTIPLE ||
       action == Intent.ACTION_PROCESS_TEXT
     if (!isShareAction) {
-      onReady?.invoke(null, null, null, false)
+      onReady?.invoke(null, null, null, 0)
       return
     }
     if (intent.getBooleanExtra(EXTRA_HANDLED, false)) {
       val existing = pendingPayloadJson
-      onReady?.invoke(existing, null, null, existing != null)
+      onReady?.invoke(existing, null, null, if (existing != null) 1 else 0)
       return
     }
     intent.putExtra(EXTRA_HANDLED, true)
@@ -175,7 +186,7 @@ internal object FyndShareStore {
       ?.take(MAX_TEXT_CHARS)
 
     if (uris.isEmpty() && text == null) {
-      onReady?.invoke(null, null, null, false)
+      onReady?.invoke(null, null, null, 0)
       return
     }
 
@@ -187,7 +198,7 @@ internal object FyndShareStore {
     executor.execute {
       var resultJson: String? = null
       var firstLocalPath: String? = null
-      var hasImages = false
+      var fileCount = 0
       try {
         val shareDir = File(appContext.cacheDir, "fynd-share")
         if (!shareDir.exists()) shareDir.mkdirs()
@@ -207,8 +218,8 @@ internal object FyndShareStore {
           }
         }
 
-        hasImages = filesJson.length() > 0
-        if (!hasImages && text == null) return@execute
+        fileCount = filesJson.length()
+        if (fileCount == 0 && text == null) return@execute
 
         val now = System.currentTimeMillis()
         val id = "share_\${now}_\${UUID.randomUUID().toString().take(8)}"
@@ -235,13 +246,24 @@ internal object FyndShareStore {
         if (onReady != null) {
           val finalJson = resultJson
           val finalPath = firstLocalPath
-          val finalHasImages = hasImages
-          val previewSnippet = listOfNotNull(subject, text).joinToString(" - ").take(140).takeIf { it.isNotBlank() }
+          val finalCount = fileCount
+          val previewSnippet = listOfNotNull(subject, text).joinToString(" - ").take(180).takeIf { it.isNotBlank() }
           mainHandler.post {
-            onReady(finalJson, finalPath, previewSnippet, finalHasImages)
+            onReady(finalJson, finalPath, previewSnippet, finalCount)
           }
         }
       }
+    }
+  }
+
+  fun mergeUserNote(payloadJson: String, userNote: String?): String {
+    val clean = userNote?.trim()?.take(1000)?.takeIf { it.isNotEmpty() } ?: return payloadJson
+    return try {
+      val obj = JSONObject(payloadJson)
+      obj.put("userNote", clean)
+      obj.toString()
+    } catch (_: Throwable) {
+      payloadJson
     }
   }
 
@@ -347,7 +369,7 @@ internal object FyndShareStore {
 
     val ts = System.currentTimeMillis()
     val rawTemp = File(shareDir, "raw-\${ts}-\${index}.tmp")
-    val baseName = rawName.replace(Regex("\\\\.[^.]+$"), "")
+    val baseName = rawName.replace(Regex("\\\\.[^.]+\$"), "")
     val safeBase = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "shared-image" }
     val outFile = File(shareDir, "share-\${ts}-\${index}-\${safeBase}.jpg")
 
@@ -468,18 +490,49 @@ class FyndShareActivity : Activity() {
   private val handler = Handler(Looper.getMainLooper())
   private var preparedJson: String? = null
   private var headlessStarted = false
+  private var submitted = false
   private var previewBitmap: Bitmap? = null
+  private val selectedTags = LinkedHashSet<String>()
+  private val chipViews = LinkedHashMap<String, TextView>()
+
+  private var backdropView: FrameLayout? = null
+  private var sheetCard: LinearLayout? = null
   private var titleView: TextView? = null
   private var subtitleView: TextView? = null
   private var previewBox: LinearLayout? = null
+  private var previewThumbWrap: FrameLayout? = null
   private var previewThumb: ImageView? = null
+  private var previewCountBadge: TextView? = null
+  private var previewLabelView: TextView? = null
   private var previewTextView: TextView? = null
+  private var noteWrap: LinearLayout? = null
+  private var noteInput: EditText? = null
+  private var chipsScroll: HorizontalScrollView? = null
+  private var helperView: TextView? = null
   private var spinnerView: ProgressBar? = null
+  private var sendBtn: TextView? = null
   private var openBtn: TextView? = null
-  private var doneBtn: TextView? = null
+  private var actionRow: LinearLayout? = null
+  private var confirmBanner: LinearLayout? = null
+  private var confirmTextView: TextView? = null
 
-  private val autoStartRunnable = Runnable {
-    triggerHeadlessIfNeeded()
+  private val finishAfterConfirmRunnable = Runnable {
+    finish()
+  }
+
+  private val quickTags = listOf(
+    "Split bill",
+    "Work expense",
+    "Personal",
+    "Cash",
+    "Credit card",
+    "Refund",
+    "Transfer"
+  )
+
+  private fun isDarkMode(): Boolean {
+    val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    return night == Configuration.UI_MODE_NIGHT_YES
   }
 
   private fun dp(value: Int): Int =
@@ -500,66 +553,167 @@ class FyndShareActivity : Activity() {
     }
   }
 
+  private fun topRoundedBg(fillHex: String, radiusDp: Int, strokeHex: String? = null): GradientDrawable {
+    val r = dp(radiusDp).toFloat()
+    return GradientDrawable().apply {
+      shape = GradientDrawable.RECTANGLE
+      cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+      setColor(Color.parseColor(fillHex))
+      if (strokeHex != null) {
+        setStroke(dp(1), Color.parseColor(strokeHex))
+      }
+    }
+  }
+
+  private fun accentGradientBg(radiusDp: Int): GradientDrawable {
+    return GradientDrawable(
+      GradientDrawable.Orientation.TL_BR,
+      intArrayOf(Color.parseColor("#D97A4A"), Color.parseColor("#B5552C"))
+    ).apply {
+      shape = GradientDrawable.RECTANGLE
+      cornerRadius = dp(radiusDp).toFloat()
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    buildPopupUi()
+    buildSheetUi()
     processIncomingIntent(intent)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    handler.removeCallbacks(autoStartRunnable)
+    handler.removeCallbacks(finishAfterConfirmRunnable)
     headlessStarted = false
+    submitted = false
     preparedJson = null
+    selectedTags.clear()
+    noteInput?.setText("")
+    updateChipStyles()
+    confirmBanner?.visibility = View.GONE
+    actionRow?.visibility = View.VISIBLE
+    noteWrap?.visibility = View.VISIBLE
+    chipsScroll?.visibility = View.VISIBLE
+    helperView?.visibility = View.VISIBLE
     processIncomingIntent(intent)
   }
 
-  private fun buildPopupUi() {
+  private fun updateChipStyles() {
+    val dark = isDarkMode()
+    for ((tag, view) in chipViews) {
+      val active = selectedTags.contains(tag)
+      if (active) {
+        view.background = roundedBg(if (dark) "#3A241A" else "#FCECE3", 999, "#C86A3E", 1)
+        view.setTextColor(Color.parseColor(if (dark) "#F5B08B" else "#9E4620"))
+      } else {
+        view.background = roundedBg(if (dark) "#1B1F29" else "#F2F4F7", 999, if (dark) "#2C3240" else "#DDE2EA", 1)
+        view.setTextColor(Color.parseColor(if (dark) "#C7CDD9" else "#475467"))
+      }
+    }
+  }
+
+  private fun composeCombinedNote(): String? {
+    val typed = noteInput?.text?.toString()?.trim().orEmpty()
+    val tagLine = if (selectedTags.isNotEmpty()) selectedTags.joinToString(", ") else ""
+    val combined = when {
+      tagLine.isNotEmpty() && typed.isNotEmpty() -> "\$tagLine - \$typed"
+      tagLine.isNotEmpty() -> tagLine
+      typed.isNotEmpty() -> typed
+      else -> ""
+    }
+    return combined.takeIf { it.isNotBlank() }
+  }
+
+  private fun buildSheetUi() {
+    val dark = isDarkMode()
+    val sheetFill = if (dark) "#111319" else "#FFFFFF"
+    val sheetStroke = if (dark) "#262B38" else "#E4E7EC"
+    val textPrimary = if (dark) "#F9FAFB" else "#101828"
+    val textSecondary = if (dark) "#9AA3B5" else "#667085"
+    val brandText = if (dark) "#EA966B" else "#B8562C"
+    val cardFill = if (dark) "#181C25" else "#F7F8FA"
+    val cardStroke = if (dark) "#252B39" else "#E5E7EB"
+    val inputFill = if (dark) "#151922" else "#F9FAFB"
+    val inputBorder = if (dark) "#2D3445" else "#D0D5DD"
+    val closeFill = if (dark) "#1D222E" else "#F2F4F7"
+    val closeText = if (dark) "#CBD2DF" else "#475467"
+    val outlineFill = if (dark) "#181C25" else "#FFFFFF"
+    val outlineBorder = if (dark) "#30374A" else "#D0D5DD"
+    val outlineText = if (dark) "#E5E7EB" else "#1D2939"
+    val handleHex = if (dark) "#323848" else "#D0D5DD"
+
     val backdrop = FrameLayout(this).apply {
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
       )
-      setBackgroundColor(Color.parseColor("#8A000000"))
-      setPadding(dp(20), dp(24), dp(20), dp(24))
-      setOnClickListener { dismissToBackground() }
+      setBackgroundColor(Color.parseColor("#8F000000"))
+      alpha = 0f
+      setOnClickListener { cancelAndClose() }
     }
+    backdropView = backdrop
 
-    val card = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      background = roundedBg("#12141A", 24, "#292E3B", 1)
-      setPadding(dp(20), dp(20), dp(20), dp(20))
-      elevation = dp(12).toFloat()
-      isClickable = true
-      setOnClickListener { /* Consume taps inside card */ }
-    }
-
-    val cardLp = FrameLayout.LayoutParams(
+    val sheetLp = FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT,
-      Gravity.CENTER
+      Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
     )
-    val maxWidthPx = dp(380)
-    if (resources.displayMetrics.widthPixels > maxWidthPx + dp(40)) {
-      cardLp.width = maxWidthPx
+    val maxWidthPx = dp(480)
+    if (resources.displayMetrics.widthPixels > maxWidthPx) {
+      sheetLp.width = maxWidthPx
     }
 
-    // Header row: copper AI badge + title
+    val sheet = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      background = topRoundedBg(sheetFill, 26, sheetStroke)
+      setPadding(dp(20), dp(10), dp(20), dp(22))
+      elevation = dp(16).toFloat()
+      isClickable = true
+      setOnClickListener { /* Consume taps inside sheet */ }
+      translationY = dp(160).toFloat()
+    }
+    sheetCard = sheet
+
+    // Drag handle pill
+    val handle = View(this).apply {
+      layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        bottomMargin = dp(14)
+      }
+      background = roundedBg(handleHex, 999)
+    }
+    sheet.addView(handle)
+
+    val scroll = ScrollView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      )
+      isVerticalScrollBarEnabled = false
+      overScrollMode = View.OVER_SCROLL_NEVER
+    }
+    val content = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+    }
+    scroll.addView(content)
+    sheet.addView(scroll)
+
+    // Header row
     val headerRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
 
     val badge = FrameLayout(this).apply {
-      val size = dp(40)
+      val size = dp(42)
       layoutParams = LinearLayout.LayoutParams(size, size).apply {
         marginEnd = dp(12)
       }
-      background = roundedBg("#C86A3E", 12)
+      background = accentGradientBg(13)
     }
     val badgeIcon = ImageView(this).apply {
-      layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+      layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
       setImageResource(R.mipmap.ic_launcher)
     }
     badge.addView(badgeIcon)
@@ -570,15 +724,15 @@ class FyndShareActivity : Activity() {
     }
     val brandTag = TextView(this).apply {
       text = "FYND.MONEY AI"
-      setTextColor(Color.parseColor("#E38B5F"))
-      textSize = 11f
+      setTextColor(Color.parseColor(brandText))
+      textSize = 10.5f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-      letterSpacing = 0.08f
+      letterSpacing = 0.1f
     }
     val title = TextView(this).apply {
-      text = "Receipt sent to fynd.money AI"
-      setTextColor(Color.parseColor("#F9FAFB"))
-      textSize = 17f
+      text = "Preparing share..."
+      setTextColor(Color.parseColor(textPrimary))
+      textSize = 19f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     titleView = title
@@ -587,35 +741,51 @@ class FyndShareActivity : Activity() {
 
     val spinner = ProgressBar(this).apply {
       val s = dp(20)
-      layoutParams = LinearLayout.LayoutParams(s, s)
+      layoutParams = LinearLayout.LayoutParams(s, s).apply {
+        marginEnd = dp(8)
+      }
     }
     spinnerView = spinner
+
+    val closeBtn = TextView(this).apply {
+      val s = dp(32)
+      layoutParams = LinearLayout.LayoutParams(s, s)
+      gravity = Gravity.CENTER
+      text = "X"
+      textSize = 13f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      setTextColor(Color.parseColor(closeText))
+      background = roundedBg(closeFill, 999)
+      contentDescription = "Cancel share"
+      setOnClickListener { cancelAndClose() }
+    }
 
     headerRow.addView(badge)
     headerRow.addView(titleCol)
     headerRow.addView(spinner)
-    card.addView(headerRow)
+    headerRow.addView(closeBtn)
+    content.addView(headerRow)
 
     val subtitle = TextView(this).apply {
       layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT
       ).apply {
-        topMargin = dp(12)
+        topMargin = dp(8)
       }
-      text = "Drafting your transaction in the background. You'll be notified once your draft is ready."
-      setTextColor(Color.parseColor("#A1A7B5"))
-      textSize = 13.5f
-      setLineSpacing(dp(3).toFloat(), 1f)
+      text = "Add optional context below, or send right away to draft automatically."
+      setTextColor(Color.parseColor(textSecondary))
+      textSize = 13f
+      setLineSpacing(dp(2).toFloat(), 1f)
     }
     subtitleView = subtitle
-    card.addView(subtitle)
+    content.addView(subtitle)
 
-    // Preview box (thumbnail or text snippet)
+    // Preview card
     val preview = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      background = roundedBg("#191D26", 14, "#252A36", 1)
+      background = roundedBg(cardFill, 16, cardStroke, 1)
       setPadding(dp(12), dp(10), dp(12), dp(10))
       visibility = View.GONE
       layoutParams = LinearLayout.LayoutParams(
@@ -627,29 +797,233 @@ class FyndShareActivity : Activity() {
     }
     previewBox = preview
 
-    val thumb = ImageView(this).apply {
-      layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-        marginEnd = dp(10)
+    val thumbWrap = FrameLayout(this).apply {
+      val size = dp(58)
+      layoutParams = LinearLayout.LayoutParams(size, size).apply {
+        marginEnd = dp(12)
       }
-      scaleType = ImageView.ScaleType.CENTER_CROP
       visibility = View.GONE
+      clipToOutline = true
+      outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+          outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+        }
+      }
+    }
+    previewThumbWrap = thumbWrap
+
+    val thumb = ImageView(this).apply {
+      layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+      )
+      scaleType = ImageView.ScaleType.CENTER_CROP
     }
     previewThumb = thumb
+    thumbWrap.addView(thumb)
 
-    val previewTxt = TextView(this).apply {
+    val countBadge = TextView(this).apply {
+      layoutParams = FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.BOTTOM or Gravity.END
+      ).apply {
+        setMargins(0, 0, dp(4), dp(4))
+      }
+      setPadding(dp(6), dp(2), dp(6), dp(2))
+      setTextColor(Color.WHITE)
+      textSize = 10f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      background = roundedBg("#CC111319", 999)
+      visibility = View.GONE
+    }
+    previewCountBadge = countBadge
+    thumbWrap.addView(countBadge)
+
+    val previewTextCol = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
       layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-      setTextColor(Color.parseColor("#D5DAE4"))
-      textSize = 12.5f
+    }
+    val previewLabel = TextView(this).apply {
+      text = "Receipt attached"
+      setTextColor(Color.parseColor(textPrimary))
+      textSize = 13f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    previewLabelView = previewLabel
+    val previewTxt = TextView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(2)
+      }
+      setTextColor(Color.parseColor(textSecondary))
+      textSize = 12f
       maxLines = 2
       ellipsize = TextUtils.TruncateAt.END
     }
     previewTextView = previewTxt
+    previewTextCol.addView(previewLabel)
+    previewTextCol.addView(previewTxt)
 
-    preview.addView(thumb)
-    preview.addView(previewTxt)
-    card.addView(preview)
+    preview.addView(thumbWrap)
+    preview.addView(previewTextCol)
+    content.addView(preview)
 
-    // Buttons row: Done (dismiss & process) + Open fynd.money (optional open app)
+    // Note / info input section
+    val noteContainer = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(16)
+      }
+    }
+    noteWrap = noteContainer
+
+    val noteLabel = TextView(this).apply {
+      text = "Add context for AI (optional)"
+      setTextColor(Color.parseColor(textPrimary))
+      textSize = 12.5f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    noteContainer.addView(noteLabel)
+
+    val noteBox = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      background = roundedBg(inputFill, 14, inputBorder, 1)
+      setPadding(dp(12), dp(10), dp(12), dp(10))
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(6)
+      }
+    }
+    val editNote = EditText(this).apply {
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      )
+      background = null
+      minLines = 2
+      maxLines = 3
+      hint = "e.g. Team lunch, split with Raj, paid via ICICI card..."
+      setHintTextColor(Color.parseColor(if (dark) "#667085" else "#98A2B3"))
+      setTextColor(Color.parseColor(textPrimary))
+      textSize = 13.5f
+      gravity = Gravity.TOP or Gravity.START
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+      imeOptions = EditorInfo.IME_ACTION_DONE
+      setOnFocusChangeListener { _, hasFocus ->
+        noteBox.background = roundedBg(
+          inputFill,
+          14,
+          if (hasFocus) "#C86A3E" else inputBorder,
+          if (hasFocus) 2 else 1
+        )
+      }
+      setOnEditorActionListener { _, actionId, _ ->
+        if (actionId == EditorInfo.IME_ACTION_DONE) {
+          submitToBackground()
+          true
+        } else {
+          false
+        }
+      }
+    }
+    noteInput = editNote
+    noteBox.addView(editNote)
+    noteContainer.addView(noteBox)
+    content.addView(noteContainer)
+
+    // Quick context chips
+    val chipScroller = HorizontalScrollView(this).apply {
+      isHorizontalScrollBarEnabled = false
+      overScrollMode = View.OVER_SCROLL_NEVER
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(10)
+      }
+    }
+    chipsScroll = chipScroller
+    val chipRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+    }
+    chipViews.clear()
+    for (tag in quickTags) {
+      val chip = TextView(this).apply {
+        text = tag
+        textSize = 12f
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        layoutParams = LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+          marginEnd = dp(8)
+        }
+        setOnClickListener {
+          performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+          if (selectedTags.contains(tag)) {
+            selectedTags.remove(tag)
+          } else {
+            selectedTags.add(tag)
+          }
+          updateChipStyles()
+        }
+      }
+      chipViews[tag] = chip
+      chipRow.addView(chip)
+    }
+    updateChipStyles()
+    chipScroller.addView(chipRow)
+    content.addView(chipScroller)
+
+    // Confirmation banner (shown after tapping Send & Draft)
+    val confirm = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      background = roundedBg(if (dark) "#10281F" else "#ECFDF3", 14, if (dark) "#1F6F52" else "#ABEFC6", 1)
+      setPadding(dp(14), dp(12), dp(14), dp(12))
+      visibility = View.GONE
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(16)
+      }
+    }
+    val checkDot = TextView(this).apply {
+      val s = dp(24)
+      layoutParams = LinearLayout.LayoutParams(s, s).apply {
+        marginEnd = dp(10)
+      }
+      gravity = Gravity.CENTER
+      text = "OK"
+      textSize = 10f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      setTextColor(Color.WHITE)
+      background = roundedBg("#16A34A", 999)
+    }
+    val confirmText = TextView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+      text = "Sent to fynd.money AI. We will notify you once drafted."
+      setTextColor(Color.parseColor(if (dark) "#A7F3D0" else "#067647"))
+      textSize = 13f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    confirmTextView = confirmText
+    confirm.addView(checkDot)
+    confirm.addView(confirmText)
+    confirmBanner = confirm
+    content.addView(confirm)
+
+    // Bottom buttons
     val btnRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       layoutParams = LinearLayout.LayoutParams(
@@ -659,53 +1033,94 @@ class FyndShareActivity : Activity() {
         topMargin = dp(18)
       }
     }
+    actionRow = btnRow
 
-    val done = TextView(this).apply {
-      layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+    val open = TextView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
         marginEnd = dp(10)
       }
       gravity = Gravity.CENTER
-      text = "Done"
-      setTextColor(Color.parseColor("#E5E7EB"))
+      text = "Open in chat"
+      setTextColor(Color.parseColor(outlineText))
       textSize = 14f
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-      background = roundedBg("#1E232E", 14, "#2F3545", 1)
-      setOnClickListener { dismissToBackground() }
-    }
-    doneBtn = done
-
-    val open = TextView(this).apply {
-      layoutParams = LinearLayout.LayoutParams(0, dp(44), 1.35f)
-      gravity = Gravity.CENTER
-      text = "Open fynd.money"
-      setTextColor(Color.WHITE)
-      textSize = 14f
-      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-      background = roundedBg("#C86A3E", 14)
+      background = roundedBg(outlineFill, 14, outlineBorder, 1)
+      isEnabled = false
+      alpha = 0.55f
       setOnClickListener { openAppNow() }
     }
     openBtn = open
 
-    btnRow.addView(done)
-    btnRow.addView(open)
-    card.addView(btnRow)
+    val send = TextView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(0, dp(48), 1.35f)
+      gravity = Gravity.CENTER
+      text = "Send & Draft"
+      setTextColor(Color.WHITE)
+      textSize = 14.5f
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      background = accentGradientBg(14)
+      isEnabled = false
+      alpha = 0.55f
+      setOnClickListener { submitToBackground() }
+    }
+    sendBtn = send
 
-    backdrop.addView(card, cardLp)
+    btnRow.addView(open)
+    btnRow.addView(send)
+    content.addView(btnRow)
+
+    val helper = TextView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      ).apply {
+        topMargin = dp(10)
+      }
+      gravity = Gravity.CENTER
+      text = "Drafts stay unposted until you approve them."
+      setTextColor(Color.parseColor(textSecondary))
+      textSize = 11.5f
+    }
+    helperView = helper
+    content.addView(helper)
+
+    backdrop.addView(sheet, sheetLp)
     setContentView(backdrop)
+
+    // Animate in smoothly
+    backdrop.animate().alpha(1f).setDuration(200L).start()
+    sheet.animate()
+      .translationY(0f)
+      .setDuration(260L)
+      .setInterpolator(DecelerateInterpolator(2.2f))
+      .start()
+  }
+
+  private fun setButtonsEnabled(enabled: Boolean) {
+    sendBtn?.isEnabled = enabled
+    sendBtn?.alpha = if (enabled) 1f else 0.55f
+    openBtn?.isEnabled = enabled
+    openBtn?.alpha = if (enabled) 1f else 0.55f
   }
 
   private fun processIncomingIntent(incoming: Intent?) {
-    FyndShareStore.prepareShare(this, incoming, autoEmit = false) { json, previewPath, previewText, hasImages ->
+    FyndShareStore.prepareShare(this, incoming, autoEmit = false) { json, previewPath, previewText, imageCount ->
       if (isFinishing || isDestroyed) return@prepareShare
       spinnerView?.visibility = View.GONE
       if (json == null) {
-        titleView?.text = "Could not read shared item"
-        subtitleView?.text = "Try sharing a receipt image or transaction text message directly."
+        titleView?.text = "Could not read item"
+        subtitleView?.text = "Try sharing a receipt image or payment message directly."
+        setButtonsEnabled(false)
         return@prepareShare
       }
 
       preparedJson = json
-      titleView?.text = if (hasImages) "Receipt sent to fynd.money AI" else "Message sent to fynd.money AI"
+      setButtonsEnabled(true)
+      titleView?.text = when {
+        imageCount > 1 -> "Share \$imageCount receipts"
+        imageCount == 1 -> "Share receipt"
+        else -> "Share payment text"
+      }
 
       if (previewPath != null || previewText != null) {
         previewBox?.visibility = View.VISIBLE
@@ -716,38 +1131,86 @@ class FyndShareActivity : Activity() {
             previewBitmap = BitmapFactory.decodeFile(previewPath, opts)
             if (previewBitmap != null) {
               previewThumb?.setImageBitmap(previewBitmap)
-              previewThumb?.visibility = View.VISIBLE
+              previewThumbWrap?.visibility = View.VISIBLE
             }
           } catch (_: Throwable) {
-            previewThumb?.visibility = View.GONE
+            previewThumbWrap?.visibility = View.GONE
+          }
+          if (imageCount > 1) {
+            previewCountBadge?.text = "+\${imageCount - 1}"
+            previewCountBadge?.visibility = View.VISIBLE
+          } else {
+            previewCountBadge?.visibility = View.GONE
           }
         }
-        previewTextView?.text = previewText ?: "Screenshot queued for AI drafting"
+        previewLabelView?.text = when {
+          imageCount > 1 -> "\$imageCount images attached"
+          imageCount == 1 -> "Receipt image attached"
+          else -> "Shared message"
+        }
+        previewTextView?.text = previewText ?: "Ready for fynd.money AI extraction"
       }
-
-      // Start background drafting shortly after the popup is visible on screen
-      handler.postDelayed(autoStartRunnable, 700L)
     }
   }
 
-  private fun triggerHeadlessIfNeeded(): Boolean {
-    val json = preparedJson ?: return false
-    if (headlessStarted) return true
-    headlessStarted = true
-    return FyndShareStore.startHeadlessProcessing(this, json)
+  private fun finalPayloadWithNote(): String? {
+    val base = preparedJson ?: return null
+    return FyndShareStore.mergeUserNote(base, composeCombinedNote())
   }
 
-  private fun dismissToBackground() {
-    handler.removeCallbacks(autoStartRunnable)
-    triggerHeadlessIfNeeded()
+  private fun submitToBackground() {
+    if (submitted) return
+    val payload = finalPayloadWithNote() ?: return
+    submitted = true
+    headlessStarted = true
+    viewPerformConfirmHaptic()
+    FyndShareStore.startHeadlessProcessing(this, payload)
+    noteWrap?.visibility = View.GONE
+    chipsScroll?.visibility = View.GONE
+    actionRow?.visibility = View.GONE
+    helperView?.visibility = View.GONE
+    val noteAdded = composeCombinedNote() != null
+    confirmTextView?.text = if (noteAdded) {
+      "Sent with your note. We will notify you once the entry is drafted."
+    } else {
+      "Sent to fynd.money AI. We will notify you once the entry is drafted."
+    }
+    confirmBanner?.visibility = View.VISIBLE
+    titleView?.text = "Sent to fynd.money AI"
+    subtitleView?.text = "Drafting quietly in the background."
+    handler.postDelayed(finishAfterConfirmRunnable, 750L)
+  }
+
+  private fun viewPerformConfirmHaptic() {
+    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      HapticFeedbackConstants.CONFIRM
+    } else {
+      HapticFeedbackConstants.VIRTUAL_KEY
+    }
+    sheetCard?.performHapticFeedback(code)
+  }
+
+  private fun cancelAndClose() {
+    if (submitted) {
+      finish()
+      return
+    }
+    handler.removeCallbacks(finishAfterConfirmRunnable)
+    val idToClear = try {
+      preparedJson?.let { JSONObject(it).optString("id").takeIf { s -> s.isNotBlank() } }
+    } catch (_: Throwable) {
+      null
+    }
+    FyndShareStore.clearPending(idToClear, applicationContext)
     finish()
   }
 
   private fun openAppNow() {
-    handler.removeCallbacks(autoStartRunnable)
-    val json = preparedJson
-    if (json != null) {
-      FyndShareStore.setPendingForUi(applicationContext, json)
+    if (submitted) return
+    val payload = finalPayloadWithNote()
+    if (payload != null) {
+      submitted = true
+      FyndShareStore.setPendingForUi(applicationContext, payload)
     }
     val launchIntent = Intent(this, MainActivity::class.java).apply {
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -759,7 +1222,7 @@ class FyndShareActivity : Activity() {
 
   @Suppress("DEPRECATION")
   override fun onBackPressed() {
-    dismissToBackground()
+    cancelAndClose()
   }
 
   override fun onDestroy() {
@@ -947,6 +1410,7 @@ const withAndroidShareIntent = (config) => {
           'android:noHistory': 'true',
           'android:launchMode': 'singleTask',
           'android:taskAffinity': '',
+          'android:windowSoftInputMode': 'adjustResize|stateHidden',
         },
         'intent-filter': [],
       };
@@ -958,6 +1422,7 @@ const withAndroidShareIntent = (config) => {
       shareActivity.$['android:noHistory'] = 'true';
       shareActivity.$['android:launchMode'] = 'singleTask';
       shareActivity.$['android:taskAffinity'] = '';
+      shareActivity.$['android:windowSoftInputMode'] = 'adjustResize|stateHidden';
     }
     addShareIntentFilters(shareActivity);
 

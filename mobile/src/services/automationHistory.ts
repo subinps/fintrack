@@ -18,26 +18,49 @@ export const AutomationHistoryService = {
             const fileInfo = await FileSystem.getInfoAsync(LOG_FILE);
             if (!fileInfo.exists) return [];
             const content = await FileSystem.readAsStringAsync(LOG_FILE);
-            return JSON.parse(content);
+            const parsed = JSON.parse(content);
+            return Array.isArray(parsed) ? parsed : [];
         } catch (error) {
             console.warn("Failed to read automation logs:", error);
             return [];
         }
     },
 
-    async addLog(log: Omit<AutomationLog, 'id' | 'timestamp'>) {
+    async addLog(log: Omit<AutomationLog, 'id' | 'timestamp'>): Promise<AutomationLog | null> {
         try {
             const logs = await this.getLogs();
             const newLog: AutomationLog = {
-                id: Date.now().toString(),
+                id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 timestamp: new Date().toISOString(),
                 ...log
             };
-            // Keep only last 50 logs
-            const updatedLogs = [newLog, ...logs].slice(0, 50);
+            // Keep only last 100 logs
+            const updatedLogs = [newLog, ...logs].slice(0, 100);
             await FileSystem.writeAsStringAsync(LOG_FILE, JSON.stringify(updatedLogs));
+            return newLog;
         } catch (error) {
             console.warn("Failed to write automation log:", error);
+            return null;
+        }
+    },
+
+    async linkTransactionToLog(logId: string | undefined, txId: number) {
+        if (!logId || !Number.isFinite(txId) || txId <= 0) return;
+        try {
+            const logs = await this.getLogs();
+            const updated = logs.map((entry) => {
+                if (entry.id !== logId) return entry;
+                const prevIds = Array.isArray(entry.transactionIds) ? entry.transactionIds : [];
+                if (prevIds.includes(txId)) return entry;
+                return {
+                    ...entry,
+                    status: 'SUCCESS' as const,
+                    transactionIds: [txId, ...prevIds],
+                };
+            });
+            await FileSystem.writeAsStringAsync(LOG_FILE, JSON.stringify(updated));
+        } catch (error) {
+            console.warn("Failed to link transaction to automation log:", error);
         }
     },
 
