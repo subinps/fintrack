@@ -16,6 +16,7 @@ const EmailVerifiedPage = lazy(() => import('./pages/EmailVerifiedPage').then((m
 const GoogleAuthPage = lazy(() => import('./pages/GoogleAuthPage').then((m) => ({ default: m.GoogleAuthPage })));
 const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const DeleteAccountPage = lazy(() => import('./pages/DeleteAccountPage').then((m) => ({ default: m.DeleteAccountPage })));
 const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
@@ -78,6 +79,7 @@ function AppContent() {
         <Route path="/auth/google" element={<GoogleAuthPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/delete-account" element={<DeleteAccountPage />} />
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/welcome" element={<LandingPage />} />
         <Route path="/api-docs" element={<ApiDocsPage />} />

@@ -342,12 +342,16 @@ function Shell() {
       | 'none'
       | 'default'
       | 'slide_from_bottom',
-    animationDuration: 240,
+    animationDuration: 300,
     gestureEnabled: true,
   };
-  const fadeBottomOptions = {
-    animation: (reduceMotion ? 'none' : 'fade_from_bottom') as 'none' | 'fade_from_bottom',
-    animationDuration: 210,
+  const fadeOptions = {
+    animation: (reduceMotion ? 'none' : 'fade') as 'none' | 'fade',
+    animationDuration: 260,
+  };
+  const slideUpOptions = {
+    animation: (reduceMotion ? 'none' : 'slide_from_bottom') as 'none' | 'slide_from_bottom',
+    animationDuration: 300,
   };
 
   return (
@@ -364,14 +368,15 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 240,
+            animationDuration: 300,
             gestureEnabled: Platform.OS === 'ios',
             fullScreenGestureEnabled: Platform.OS === 'ios',
+            navigationBarColor: colors.background,
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="trash" />
-          <Stack.Screen name="notifications" options={fadeBottomOptions} />
+          <Stack.Screen name="notifications" options={fadeOptions} />
           <Stack.Screen name="insights" />
           <Stack.Screen name="reports" />
           <Stack.Screen name="tax" />
@@ -406,27 +411,27 @@ function Shell() {
           <Stack.Screen name="settings/storage" />
           <Stack.Screen name="settings/data-backup" />
           <Stack.Screen name="settings/mcp-audit" />
-          <Stack.Screen name="setup-modules" options={fadeBottomOptions} />
-          <Stack.Screen name="onboarding-ledger" options={fadeBottomOptions} />
-          <Stack.Screen name="customize-navigation" options={fadeBottomOptions} />
+          <Stack.Screen name="setup-modules" />
+          <Stack.Screen name="onboarding-ledger" />
+          <Stack.Screen name="customize-navigation" />
           <Stack.Screen name="customize/modules" />
           <Stack.Screen name="customize/tabs" />
           <Stack.Screen name="customize/hub" />
           <Stack.Screen name="customize/home" />
           <Stack.Screen name="widgets" />
-          <Stack.Screen name="search" options={fadeBottomOptions} />
+          <Stack.Screen name="search" options={fadeOptions} />
           <Stack.Screen name="receipts" />
           <Stack.Screen name="import" />
           <Stack.Screen name="reconcile" />
-          <Stack.Screen name="connect-ai" options={fadeBottomOptions} />
-          <Stack.Screen name="ai-agent" options={fadeBottomOptions} />
+          <Stack.Screen name="connect-ai" />
+          <Stack.Screen name="ai-agent" options={slideUpOptions} />
           <Stack.Screen name="design" />
-          <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
-          <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
+          <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
+          <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
           <Stack.Screen name="auth/register" />
           <Stack.Screen name="auth/forgot-password" />
           <Stack.Screen name="auth/local-setup" />
-          <Stack.Screen name="auth/google" options={{ animation: reduceMotion ? 'none' : 'fade' }} />
+          <Stack.Screen name="auth/google" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
           <Stack.Screen name="add-transaction" options={modalOptions} />
           <Stack.Screen name="add-account" options={modalOptions} />
           <Stack.Screen name="add-investment" options={modalOptions} />

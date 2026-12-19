@@ -1,7 +1,7 @@
 /*
  * The API reference, as content. Every path, field name and response shape here was
  * read from backend/src (routes, zod schemas, lib/serialize.ts) and is expected to
- * match it; the MCP tool list is the same 68 registrations the /api/mcp/setup
+ * match it; the MCP tool list mirrors the 165 registrations exposed by /api/mcp/setup
  * endpoint reports.
  */
 
@@ -519,25 +519,29 @@ export const API_SECTIONS: ApiSection[] = [
   }
 }`,
     },
-    note: '68 tools: 38 read, 30 write.',
+    note: '165 tools: 77 read, 88 write.',
   },
   {
     id: 'mcp-tools',
     group: 'Assistant',
     title: 'Every MCP tool',
-    intro: 'Read tools never change data. Write tools go through the same services as the REST API, and land as drafts unless the key may post directly.',
+    intro: 'Read tools never change data. Write tools go through the same services as the REST API, and DRAFT tokens can only stage drafts or safe proposals (direct mutations like delete_transaction, approve_draft, or commit_statement_import require a DIRECT token).',
     rows: {
       head: ['Group', 'Tools'],
       body: [
-        ['Accounts & categories', 'list_accounts · get_account · get_account_balance · account_history · create_account · update_account · list_categories · create_category'],
-        ['Transactions', 'search_transactions · search · get_transaction · create_transaction · update_transaction · delete_transaction · quick_add_expense · list_drafts · transfer_between_accounts'],
-        ['Budgets', 'list_budgets · get_budget · budget_status · budget_alerts · safe_to_spend · create_budget · update_budget · delete_budget · set_budget_lines · set_budget_limit'],
-        ['Goals', 'list_goals · get_goal · create_goal · update_goal · delete_goal · contribute_to_goal · schedule_goal_contribution · cancel_goal_contribution'],
-        ['Portfolio & debts', 'investment_portfolio · record_investment_trade · set_investment_price · list_debts · loan_schedule'],
-        ['Recurring', 'list_recurring · create_recurring · update_recurring · delete_recurring · pause_recurring · resume_recurring · run_recurring_now · list_recurring_occurrences · recurring_forecast · recurring_suggestions'],
-        ['Shared', 'create_shared_group · get_shared_group · list_shared_groups · add_shared_expense · record_split_settlement · list_split_people'],
-        ['Reports', 'spending_by_category · monthly_summary · financial_digest · financial_insights · profit_loss · balance_sheet · trial_balance · cash_flow · tax_summary'],
-        ['Net worth', 'get_net_worth · net_worth_breakdown · net_worth_timeline'],
+        ['Accounts & categories (16)', 'list_categories · create_category · update_category · delete_category · get_account · list_accounts · get_account_balance · get_account_ledger · create_account · update_account · archive_account · restore_account · transfer_between_accounts · investment_portfolio · record_investment_trade · set_investment_price'],
+        ['Transactions & drafts (14)', 'search_transactions · search · get_transaction · get_transaction_history · list_transaction_tags · list_transaction_sources · list_posting_days · list_drafts · quick_add_expense · create_transaction · update_transaction · delete_transaction · approve_draft · restore_transaction'],
+        ['Attachments (6)', 'get_attachment_usage · list_attachments · get_attachment · upload_attachment · rename_attachment · delete_attachment'],
+        ['Automations & finScript (11)', 'list_automations · get_automation · get_automation_templates · get_automation_settings · update_automation_settings · eval_finscript · create_automation · update_automation · delete_automation · run_automation_now · list_automation_runs'],
+        ['Budgets (15)', 'list_budgets · get_budget · budget_status · budget_alerts · safe_to_spend · list_budget_templates · check_budget_plan_warnings · acknowledge_budget_warning · get_budget_weekly · set_budget_weekly · create_budget · update_budget · set_budget_lines · set_budget_limit · delete_budget'],
+        ['Debts & market prices (7)', 'list_debts · list_credit_cards · loan_schedule · update_loan_terms · lookup_market_price · search_market_symbols · batch_market_prices'],
+        ['Goals (8)', 'list_goals · get_goal · create_goal · update_goal · delete_goal · contribute_to_goal · schedule_goal_contribution · cancel_goal_contribution'],
+        ['Imports & rules (12)', 'preview_statement_import · commit_statement_import · import_accounts_file · list_import_rules · create_import_rule · update_import_rule · delete_import_rule · test_import_rule · list_saved_views · create_saved_view · update_saved_view · delete_saved_view'],
+        ['Notifications (8)', 'list_notifications · get_unread_notification_count · get_notification_preferences · update_notification_preferences · mark_notification_read · mark_all_notifications_read · delete_notification · clear_notifications'],
+        ['Reconciliation (5)', 'get_reconciliation_lines · get_reconciliation_summary · get_reconciliation_adjustment · complete_reconciliation · undo_reconciliation'],
+        ['Recurring (14)', 'list_recurring · create_recurring · create_recurring_from_transaction · update_recurring · pause_recurring · resume_recurring · delete_recurring · run_recurring_now · skip_next_recurring · recurring_forecast · recurring_suggestions · list_recurring_occurrences · update_recurring_occurrence · retry_recurring_occurrence'],
+        ['Shared splits (25)', 'list_shared_groups · get_shared_group · list_split_people · list_split_invites · invite_to_shared_group · respond_to_split_invite · create_shared_group · update_shared_group · delete_shared_group · restore_shared_group · add_split_member · update_split_member · set_split_member_account · remove_split_member · set_split_post_account · add_shared_expense · delete_shared_expense · respond_to_split_expense · post_shared_expense_to_books · record_split_settlement · post_split_settlement_to_books · apply_cross_net_settlement · post_split_adjustment_to_books · attach_receipts_to_split_expense · remove_receipt_from_split_expense'],
+        ['Reports, tax, net worth & account (24)', 'get_net_worth · net_worth_breakdown · net_worth_timeline · snapshot_net_worth · account_history · spending_by_category · cash_flow · monthly_summary · profit_loss · balance_sheet · trial_balance · get_analytics_overview · get_income_expense_analytics · get_bank_cashflow · get_liability_cycles · financial_insights · financial_digest · tax_summary · get_tax_profile · update_tax_profile · capital_gains_statement · get_user_profile · update_user_preferences · get_storage_status'],
       ],
     },
   },

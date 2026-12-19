@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo } from 'react';
 import { StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -45,6 +45,7 @@ export function SwipeDeck({
   const translateX = useSharedValue(0);
   const opacity = useSharedValue(1);
   const startedInEdge = useSharedValue(false);
+  const didTrigger = useSharedValue(false);
 
   const handleTrigger = (dir: 'left' | 'right') => {
     if (isParentSwipeLocked()) return;
@@ -58,9 +59,10 @@ export function SwipeDeck({
   };
 
   useEffect(() => {
+    didTrigger.value = false;
     translateX.value = 0;
     opacity.value = 1;
-  }, [onSwipeLeft, onSwipeRight, translateX, opacity]);
+  }, [onSwipeLeft, onSwipeRight, didTrigger, translateX, opacity]);
 
   const pan = useMemo(
     () =>
@@ -80,6 +82,7 @@ export function SwipeDeck({
             return;
           }
           startedInEdge.value = false;
+          didTrigger.value = false;
         })
         .onUpdate((event) => {
           'worklet';
@@ -88,19 +91,19 @@ export function SwipeDeck({
           const canRight = Boolean(onSwipeRight);
           const tx = event.translationX;
           if (tx < 0 && !canLeft) {
-            translateX.value = Math.max(-22, tx * 0.14);
+            translateX.value = Math.max(-18, tx * 0.12);
             opacity.value = 1;
             return;
           }
           if (tx > 0 && !canRight) {
-            translateX.value = Math.min(22, tx * 0.14);
+            translateX.value = Math.min(18, tx * 0.12);
             opacity.value = 1;
             return;
           }
-          const maxShift = Math.max(120, screenWidth * 0.42);
-          const clamped = Math.max(-maxShift, Math.min(maxShift, tx * 0.68));
+          const maxShift = Math.max(96, screenWidth * 0.3);
+          const clamped = Math.max(-maxShift, Math.min(maxShift, tx * 0.45));
           translateX.value = clamped;
-          opacity.value = Math.max(0.84, 1 - Math.abs(clamped) / (screenWidth * 1.6));
+          opacity.value = Math.max(0.9, 1 - Math.abs(clamped) / (screenWidth * 2.2));
         })
         .onEnd((event) => {
           'worklet';
@@ -116,33 +119,14 @@ export function SwipeDeck({
           const triggeredLeft = horizontalBias && Boolean(onSwipeLeft) && (tx < -46 || (vx < -380 && tx < -14));
           const triggeredRight = horizontalBias && Boolean(onSwipeRight) && (tx > 46 || (vx > 380 && tx > 14));
 
-          if (triggeredLeft) {
-            runOnJS(handleTrigger)('left');
-            if (!reduceMotion) {
-              translateX.value = withTiming(-screenWidth * 0.22, { duration: 85 }, () => {
-                translateX.value = 0;
-                opacity.value = 1;
-              });
-              opacity.value = withTiming(0.55, { duration: 85 });
-            } else {
-              translateX.value = 0;
-              opacity.value = 1;
-            }
-            return;
-          }
-
-          if (triggeredRight) {
-            runOnJS(handleTrigger)('right');
-            if (!reduceMotion) {
-              translateX.value = withTiming(screenWidth * 0.22, { duration: 85 }, () => {
-                translateX.value = 0;
-                opacity.value = 1;
-              });
-              opacity.value = withTiming(0.55, { duration: 85 });
-            } else {
-              translateX.value = 0;
-              opacity.value = 1;
-            }
+          if (triggeredLeft || triggeredRight) {
+            didTrigger.value = true;
+            runOnJS(handleTrigger)(triggeredLeft ? 'left' : 'right');
+            // Let React Navigation's shared-axis transition glide both tabs out/in;
+            // reset the local drag offset smoothly without fighting onFinalize.
+            const easeOut = Easing.bezier(...motion.easeOut);
+            translateX.value = reduceMotion ? 0 : withTiming(0, { duration: 240, easing: easeOut });
+            opacity.value = reduceMotion ? 1 : withTiming(1, { duration: 220, easing: easeOut });
             return;
           }
 
@@ -150,20 +134,24 @@ export function SwipeDeck({
             translateX.value = reduceMotion ? 0 : withSpring(0, motion.navSpring);
           }
           if (opacity.value !== 1) {
-            opacity.value = reduceMotion ? 1 : withTiming(1, { duration: 120 });
+            opacity.value = reduceMotion ? 1 : withTiming(1, { duration: 140 });
           }
         })
         .onFinalize(() => {
           'worklet';
           startedInEdge.value = false;
+          if (didTrigger.value) {
+            didTrigger.value = false;
+            return;
+          }
           if (translateX.value !== 0) {
             translateX.value = reduceMotion ? 0 : withSpring(0, motion.navSpring);
           }
           if (opacity.value !== 1) {
-            opacity.value = reduceMotion ? 1 : withTiming(1, { duration: 120 });
+            opacity.value = reduceMotion ? 1 : withTiming(1, { duration: 140 });
           }
         }),
-    [enabled, edgeSafe, onSwipeLeft, onSwipeRight, reduceMotion, screenWidth, startedInEdge, translateX, opacity],
+    [enabled, edgeSafe, onSwipeLeft, onSwipeRight, reduceMotion, screenWidth, startedInEdge, didTrigger, translateX, opacity],
   );
 
   const dragStyle = useAnimatedStyle(() => ({
@@ -201,7 +189,7 @@ export function SubTabScene({
   const offset = useSharedValue(0);
   const opacity = useSharedValue(1);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reduceMotion || direction === 'none') {
       cancelAnimation(offset);
       cancelAnimation(opacity);
@@ -212,10 +200,10 @@ export function SubTabScene({
     const easeOut = Easing.bezier(...motion.easeOut);
     cancelAnimation(offset);
     cancelAnimation(opacity);
-    offset.value = direction === 'next' ? 28 : -28;
-    opacity.value = 0.55;
-    offset.value = withSpring(0, motion.navSpring);
-    opacity.value = withTiming(1, { duration: 165, easing: easeOut });
+    offset.value = direction === 'next' ? 22 : -22;
+    opacity.value = 0.72;
+    offset.value = withTiming(0, { duration: 240, easing: easeOut });
+    opacity.value = withTiming(1, { duration: 220, easing: easeOut });
   }, [tabKey, direction, reduceMotion, offset, opacity]);
 
   const animStyle = useAnimatedStyle(() => ({

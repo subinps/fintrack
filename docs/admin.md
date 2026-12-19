@@ -101,7 +101,7 @@ Both are listed in `backend/.env.example`. Nothing else is admin-specific: the p
 
 ## Database
 
-One additive migration, `backend/prisma/migrations/20261215120000_admin_panel`, adds `User.role` (default `USER`), `User.status` (default `ACTIVE`), `User.suspendedAt`, `User.suspendedReason`, `User.lastStrongAuthAt`, the `AdminAuditLog` and `SystemSetting` tables and their indexes. Nothing is dropped or rewritten, so `npx prisma migrate deploy` is safe on an existing install. See "Known limitations" in `ADMIN_BUILD_LOG.md` for the repository test that expects a single baseline migration.
+One additive migration, `backend/prisma/migrations/20261215120000_admin_panel`, adds `User.role` (default `USER`), `User.status` (default `ACTIVE`), `User.suspendedAt`, `User.suspendedReason`, `User.lastStrongAuthAt`, the `AdminAuditLog` and `SystemSetting` tables and their indexes. Nothing is dropped or rewritten, so `npx prisma migrate deploy` is safe on an existing install.
 
 ## Troubleshooting
 

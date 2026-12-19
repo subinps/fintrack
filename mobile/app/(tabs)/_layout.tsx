@@ -3,7 +3,7 @@ import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Easing as RnEasing, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -217,7 +217,7 @@ function FyndTabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 export default function TabLayout() {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
 
   return (
     <Tabs
@@ -228,7 +228,34 @@ export default function TabLayout() {
         headerShown: false,
         lazy: true,
         freezeOnBlur: false,
-        animation: 'none',
+        animation: reduceMotion ? 'none' : 'shift',
+        ...(reduceMotion
+          ? {}
+          : {
+              transitionSpec: {
+                animation: 'timing' as const,
+                config: {
+                  duration: 260,
+                  easing: RnEasing.bezier(0.22, 1, 0.36, 1),
+                },
+              },
+              sceneStyleInterpolator: ({ current }) => ({
+                sceneStyle: {
+                  opacity: current.progress.interpolate({
+                    inputRange: [-1, -0.35, 0, 0.35, 1],
+                    outputRange: [0, 0.65, 1, 0.65, 0],
+                  }),
+                  transform: [
+                    {
+                      translateX: current.progress.interpolate({
+                        inputRange: [-1, 0, 1],
+                        outputRange: [-28, 0, 28],
+                      }),
+                    },
+                  ],
+                },
+              }),
+            }),
         sceneStyle: { backgroundColor: colors.background },
       }}
     >

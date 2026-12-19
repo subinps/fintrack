@@ -33,12 +33,16 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     description: 'The finScript manual: automation language reference, examples and a live sandbox for your ledger.',
   },
   '/terms': {
-    title: 'Terms · fynd.money',
-    description: 'Terms of use for fynd.money, the self-hosted personal ledger.',
+    title: 'Terms of service · fynd.money',
+    description: 'Terms of service for fynd.money hosted service, mobile app, and PolyForm Noncommercial 1.0.0 source-available software.',
   },
   '/privacy': {
-    title: 'Privacy · fynd.money',
-    description: 'How fynd.money handles your financial data: on your own server, never sold.',
+    title: 'Privacy policy · fynd.money',
+    description: 'How fynd.money handles personal data, mobile permissions, receipt storage, BYOK AI keys, and account deletion.',
+  },
+  '/delete-account': {
+    title: 'Delete account · fynd.money',
+    description: 'Instructions to permanently delete your fynd.money account and associated data in-app, by email, or locally on your device.',
   },
   '/forgot-password': {
     title: 'Reset your password · fynd.money',

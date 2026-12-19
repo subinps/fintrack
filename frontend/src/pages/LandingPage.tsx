@@ -342,7 +342,7 @@ function Hero() {
           </Frame>
           <p className="mt-3 flex items-start gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
             <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-[hsl(var(--ed-accent))]" aria-hidden="true" />
-            Self-hosted · Postgres · MIT
+            Hosted at fynd.money or self-hosted · Postgres · PolyForm Noncommercial 1.0.0
           </p>
         </div>
       </div>
@@ -354,9 +354,9 @@ function Hero() {
 
 function Figures() {
   const figures = [
-    { value: '17', label: 'modules', note: 'from overview to tax' },
-    { value: '68', label: 'MCP tools', note: 'read and write' },
-    { value: '3', label: 'clients', note: 'web, phone, assistant' },
+    { value: '18', label: 'modules', note: 'from overview to admin' },
+    { value: '165', label: 'MCP tools', note: '77 read · 88 write' },
+    { value: '3', label: 'modes', note: 'hosted, self-hosted, local' },
     { value: '1', label: 'ledger', note: 'behind all of them' },
   ];
   return (
@@ -731,8 +731,8 @@ function Assistant() {
             <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your ledger, on the other side of the protocol.</h2>
             <div className="ed-prose mt-5">
               <p>
-                fynd.money speaks MCP. One key gives Claude, Cursor or any MCP client a scoped view of your money:
-                <strong> 68 tools</strong> for reading balances, posting entries, moving budgets and asking about a month.
+                fynd.money speaks MCP over OAuth 2.1 or Bearer tokens. One key gives Claude, Cursor or any MCP client a scoped view of your money:
+                <strong> 165 tools</strong> (77 read, 88 write) covering accounts, transactions, budgets, goals, splits, imports, reconciliation, automations, attachments and tax.
               </p>
               <p>
                 Writes land as drafts by default and wait for your approval in the app. A key can be read-only, limited
@@ -801,10 +801,10 @@ function Pocket() {
           <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
           <ul className="mt-7 divide-y divide-[hsl(var(--ed-rule))] border-t border-[hsl(var(--ed-rule))]">
             {[
-              { icon: Phone, title: 'Offline-first', body: 'A local database holds accounts and entries; changes reconcile when you are back online.' },
-              { icon: Shield, title: 'Biometric unlock', body: 'The local key lives on the device; unlock with Face ID or a fingerprint.' },
-              { icon: BookOpen, title: 'Capture from a message', body: 'A bank SMS becomes a draft entry, parsed and waiting for one tap to confirm.' },
-              { icon: Check, title: 'Clear in one go', body: 'Budget alerts and due reminders can be dismissed together from the notifications screen.' },
+              { icon: Phone, title: 'Offline-first & Local Mode', body: 'Run completely offline in an encrypted SQLCipher SQLite database, or sync against fynd.money / your own server with an offline outbox.' },
+              { icon: Shield, title: 'Biometric unlock & secure storage', body: 'Platform Keychain/Keystore hold keys; Auto Backup is disabled and unlock uses Face ID or fingerprint.' },
+              { icon: BookOpen, title: 'Share receipts & text straight in', body: 'Use Android Share to fynd.money with an optional note to auto-draft entries in the background, with full share history.' },
+              { icon: Check, title: 'Pluggable receipt storage', body: 'Keep receipts on server storage (local disk or R2), or opt in to your own Google Drive or Telegram storage.' },
             ].map((item) => (
               <li key={item.title} className="grid grid-cols-[1.6rem_1fr] gap-3 py-3.5">
                 <item.icon className="mt-0.5 h-4 w-4 text-[hsl(var(--ed-accent))]" aria-hidden="true" />

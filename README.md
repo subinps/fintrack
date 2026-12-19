@@ -1,44 +1,50 @@
 # fynd.money
 
-A double-entry personal finance app: a React web dashboard, an Expo mobile app, and an Express + Postgres API that also speaks MCP so an AI assistant can read your money and propose entries.
+A double-entry personal finance app: a React web dashboard, an Expo mobile app (local SQLCipher offline mode or synced server mode), and an Express + PostgreSQL API that speaks MCP with **165 tools** so an AI assistant can read your money and propose draft entries.
 
 <p>
-  <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" />
-  <img src="https://img.shields.io/badge/Node.js-20-green.svg" alt="Node.js" />
-  <img src="https://img.shields.io/badge/PostgreSQL-15-blue.svg" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/TypeScript-5-blue.svg" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-orange.svg" alt="License: PolyForm Noncommercial 1.0.0" />
+  <img src="https://img.shields.io/badge/Node.js-20+-green.svg" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/PostgreSQL-15+-blue.svg" alt="PostgreSQL 15+" />
+  <img src="https://img.shields.io/badge/TypeScript-5-blue.svg" alt="TypeScript 5" />
   <img src="https://img.shields.io/badge/React-18-61DAFB.svg" alt="React 18" />
   <img src="https://img.shields.io/badge/Expo-React%20Native-000.svg" alt="Expo" />
 </p>
 
+## Use hosted or self-host
+
+- **Hosted**: Sign up at **[https://fynd.money](https://fynd.money)** and connect the web app or Android/iOS mobile app directly.
+- **Self-hosted**: Run the single Docker image (or Node + PostgreSQL) on your own server, set `ALLOW_SIGNUP=first-user` for personal use, and point the mobile app at your server URL.
+- **Offline / Local-only (Mobile)**: Choose Local Mode at first launch — your ledger lives in an encrypted on-device SQLite (SQLCipher) database with no server required.
+
+> **Source-available notice**: fynd.money is published under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may inspect, self-host, modify, and share it for **non-commercial and personal purposes**. Commercial use, SaaS resale, or redistributing modified versions for commercial gain requires a separate written license — contact **mail@fynd.money**.
+
 ## What it is
 
-fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signed ledger splits** that must sum to zero, so a balance can always be derived from the entries that produced it. That single rule is what makes reconciliation, trial balances, loan schedules and the AI tools trustworthy: none of them read a stored balance they cannot rebuild.
+fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signed ledger splits** stored in integer paise that must sum to zero, so every balance is always derived from the entries that produced it. That single rule makes reconciliation, trial balances, loan schedules, tax summaries, and AI tools trustworthy.
 
-You get:
+### Key capabilities
 
-- **Accounts and transactions** across cash, bank, credit cards, loans, investments and equity, with tags, splits, transfer detection, and a trash you can restore from.
-- **Budgets** with per-category items, templates, safe-to-spend, and alerts that fire once per threshold.
-- **Savings goals** with manual and automatic contributions.
-- **Recurring transactions** with a forecast, suggested matches, pause/skip/run-now, and per-occurrence edits.
-- **Automations**: scripted rules that react to ledger events, with versioning and a run history.
-- **Reconciliation** against your statement balance, ending in a single adjustment entry.
-- **Reports**: profit and loss, balance sheet, cash flow, trial balance, exported to XLSX or CSV.
-- **India-focused tax**: FY detection, regime comparison, deductions, advance-tax view.
-- **Investments and loans**: holdings valued at market price, XIRR-style performance, amortisation schedules, extra-payment what-ifs.
-- **Shared expenses**: groups, members, expenses and settlements that post back to the ledger.
-- **Statement import** from XLSX, with preview, commit, auto-categorisation rules and saved filter views.
-- **Attachments** (receipts) on transactions and a full export/import of your data.
-- **MCP server** exposing 68 tools to Claude, Cursor or any MCP client - every feature, not just the ledger - with draft writes you approve in the app.
-- **Mobile app** with two modes: a fully on-device local ledger (SQLite, works with no server at all) and a server mode that queues writes while offline and sends them when the connection returns; biometric unlock, notification capture and an AI parser that turns an SMS into a draft.
-- **Admin panel** for whoever runs the instance: signups, error rate, queue and storage health, server health, an audit trail of every privileged action, and runtime controls for signup mode and maintenance mode — without giving that console access to anyone's financial data.
-
-## Who it is for
-
-People who want their own double-entry books to stay mathematically balanced and want an AI assistant to help read or propose entries without granting silent write access.
-
-- Every account and ledger entry is isolated per user (`userId`), with Split Groups available when multiple users share expenses.
-- Registration is configurable via `ALLOW_SIGNUP`: `backend/.env.example` sets `ALLOW_SIGNUP="first-user"` for personal self-hosting (allows onboarding the owner account, then closes new signups), or you can set `closed` or `open` for multi-user hosting.
+- **Accounts & transactions**: cash, bank, credit cards, loans, investments, and equity, with multi-split entries, tags, per-transaction change history, transfer detection, bulk actions, and soft-delete Trash with restore.
+- **Budgets & goals**: per-category budget plans, templates, weekly/monthly allocations, safe-to-spend, threshold alerts, and savings goals with manual or scheduled contributions.
+- **Recurring transactions**: forecast, auto-detected suggestions, pause/resume, skip-next, run-now, retry, and per-occurrence edits.
+- **Automations (finScript)**: sandboxed trigger/condition/action scripts (schedule, ledger event, manual, or webhook) with versioning, dry-run evaluation, wall-clock timeout (`FINSCRIPT_TIMEOUT_MS`), and run history.
+- **Reconciliation**: match ledger lines against bank statements, write one adjustment entry for any difference, and undo cleanly.
+- **Reports**: profit and loss, balance sheet, cash flow, and trial balance, exportable to XLSX or CSV.
+- **India-focused tax**: financial-year detection, regime comparison, deduction tracking, and capital gains statement (see [`docs/tax-governance.md`](docs/tax-governance.md)).
+- **Investments & loans**: holdings valued at market price, computed average purchase price (amount / quantity), portfolio analytics, amortisation schedules, and extra-payment scenarios.
+- **Shared splits**: groups, members (registered or invited), equal/custom splits, cross-net settlements, receipt attachments, and posting shares to your own books.
+- **Statement import**: CSV, XLSX, and OFX import with column detection, duplicate detection, preview then commit, auto-categorisation rules, and saved views.
+- **Pluggable receipt storage**: choose **default server storage** (local disk or Cloudflare R2), **opt-in Google Drive** (requested only when you explicitly connect Drive), or **Telegram** storage per user.
+- **In-house AI assistant (BYOK)**: bring your own key for Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, or any OpenAI-compatible endpoint (synced encrypted per user with AES-256-GCM). Supports receipt image scanning, background turn persistence on web & mobile, saved memories, and draft-first writes.
+- **MCP server (165 tools)**: exposes **77 read** and **88 write** tools at `POST /mcp` (streamable HTTP) with OAuth 2.1 (Password or Google Sign-In) or Bearer Personal Access Tokens (`ft_pat_`), account allow-lists, expiry, audit logging, and draft-first write safety.
+- **Mobile app (Expo / React Native)**:
+  - **Local mode** (encrypted SQLite + SQLCipher, zero server needed) and **Server mode** (offline outbox with idempotency keys + persisted cache).
+  - **Biometric unlock** with grace period and passcode fallback control.
+  - **Share to fynd.money**: native bottom sheet to share receipt screenshots or payment text with an optional note and quick context chips, auto-drafting in the background with full Share History.
+  - **Opt-in notification capture** (Android non-Play builds or opted-in devices): keyword filtering + non-transaction noise blocking (promos, OTPs, bill-due reminders, AutoPay pauses) + structured draft proposals with clickable history links.
+  - **Home screen widgets** on Android (Balance, Quick Actions, Pulse).
+- **Admin panel**: `/admin` for instance operators with signups, DAU/WAU/MAU, traffic percentiles, DB & storage usage insights (local disk / R2), audit trail, step-up authentication, signup policy, maintenance mode, retention sweeps, and mobile version floors (see [`docs/admin.md`](docs/admin.md)).
 
 ## Architecture
 
@@ -58,39 +64,39 @@ flowchart LR
 
   DB[("PostgreSQL<br/>Prisma")]
   SMTP["SMTP<br/>verification, resets"]
+  STORE["Storage<br/>Local disk / R2 / Google Drive / Telegram"]
 
   W -->|"/api via Vite proxy"| E
   M -->|"/api"| E
-  A -->|"Bearer ft_pat_..."| S
+  A -->|"OAuth 2.1 or Bearer ft_pat_..."| S
   E --> DB
+  E --> STORE
   S --> DB
   WK --> DB
   E -.->|"queues"| WK
   E --> SMTP
 ```
 
-Money is stored as **integer paise** everywhere (`amountPaise`, `balancePaise`). No floats, no rounding drift. A transaction is a header plus splits; the money-out split is negative, the money-in split is positive, and the splits must sum to zero, which a database trigger enforces in addition to the API check.
+Money is stored as **integer paise** everywhere (`amountPaise`, `balancePaise`). No floats, no rounding drift. Splits sum to zero, enforced by both the API service layer and a PostgreSQL trigger.
 
-## Prerequisites
+## Quick start (self-hosting locally)
 
-- Node.js 20 or newer, npm 10
-- PostgreSQL 15 or newer, reachable by URL
-- An SMTP server (required when `NODE_ENV=production`; optional in local development, where verification emails log a warning instead of failing startup). For local development any catcher works (MailHog, Mailpit) on port 1025 with no auth (`SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`).
-- Optional: Docker, for the single-container deployment
+### Prerequisites
 
-## Quick start
+- Node.js 20+ and npm 10+
+- PostgreSQL 15+
+- SMTP server (required in `NODE_ENV=production`; optional in dev, or use MailHog/Mailpit on `127.0.0.1:1025`)
+- Optional: Docker for single-container deployment
 
-Five minutes from clone to a working dashboard.
-
-**1. Database**
+### 1. Database
 
 ```bash
 createdb fynd_money
-# or, with Docker:
+# or with Docker:
 docker run -d --name fynd-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:15
 ```
 
-**2. Backend**
+### 2. Backend
 
 ```bash
 cd backend
@@ -98,17 +104,17 @@ npm install
 cp .env.example .env
 ```
 
-Edit `backend/.env`: set `DATABASE_URL`, a real `JWT_SECRET`, and your SMTP values (`SMTP_PORT=1025` for a local catcher). Then:
+Edit `backend/.env` with `DATABASE_URL`, distinct random 32+ byte `JWT_SECRET` and `ENCRYPTION_KEY` values (`openssl rand -hex 32`), and SMTP settings. Then run:
 
 ```bash
-npx prisma generate         # Prisma Client, no postinstall script does this for you
+npx prisma generate
 npx prisma migrate deploy   # or: npm run db:migrate
-npm run dev                 # ts-node + nodemon on PORT (3005 in .env.example)
+npm run dev                 # listens on PORT (3005 in .env.example)
 ```
 
-You should see `server listening` in the log. `curl http://localhost:3005/api/health` returns a status payload.
+Verify with `curl http://localhost:3005/api/health`.
 
-**3. Web app**
+### 3. Web app
 
 ```bash
 cd frontend
@@ -116,185 +122,93 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`, register, and the verification email lands in your SMTP catcher. Click the link, sign in.
+Open `http://localhost:5173`. `frontend/vite.config.ts` proxies `/api` and `/mcp` to `http://localhost:3005`.
 
-`frontend/vite.config.ts` proxies `/api` and `/mcp` to `http://localhost:3005`. If you change `PORT` in `backend/.env`, change the proxy target too.
-
-**4. Optional demo data**
+### 4. Optional demo data
 
 ```bash
 cd backend
 node prisma/seed-demo.mjs
 ```
 
-This seeds `demo@fynd.money` / `demo1234` with accounts, transactions, budgets, goals and loans. It **deletes existing rows first**, so only run it on a database you are willing to wipe.
+Seeds `demo@fynd.money` / `demo1234` with sample accounts, transactions, budgets, goals, and loans. **This deletes existing rows first** — only run against a disposable database.
 
-**5. Optional mobile app**
+### 5. Optional mobile app
 
-The app uses native modules (notification capture, installed-app listing, SQLCipher, widgets) and custom config plugins, so it needs a **development build** — Expo Go cannot load those modules and would silently run a degraded app without notification capture.
+The mobile app uses native modules (SQLCipher, share sheet, widgets, optional notification listener) and requires a **development build** (Expo Go cannot load these modules):
 
 ```bash
 cd mobile
 npm install
-cp .env.example .env      # point EXPO_PUBLIC_API_URL at your machine's LAN IP
-npx expo run:android      # builds and installs the dev client, then starts Metro
+cp .env.example .env      # set EXPO_PUBLIC_API_URL to your computer's LAN IP
+npx expo run:android      # or build via EAS: eas build --profile development --platform android
 ```
 
-`npx expo run:android` needs a local Android SDK and a connected device or emulator; `npx expo run:ios` does the same on macOS with Xcode. Without a local toolchain, build the dev client with EAS instead (`eas build --profile development --platform android`, see `mobile/eas.json`), install it once, and then use `npm start` for day-to-day JS work — the dev client connects to Metro like Expo Go does. Press `w` for the web build. On a phone, `localhost` means the phone itself, so the env var must be your computer's LAN address, for example `http://192.168.1.20:3005/api`.
+On a physical phone, `localhost` points to the phone itself — use your LAN IP (e.g. `http://192.168.1.20:3005/api`) or your hosted server URL.
+
+For Google Play Store builds, set `PLAY_STORE_SAFE=true` to strip `NotificationListenerService` and `BIND_NOTIFICATION_LISTENER_SERVICE` from the compiled Android manifest. See [`docs/GOOGLE_PLAY.md`](docs/GOOGLE_PLAY.md) for the full Play Store submission checklist and Data Safety declarations.
 
 ## Configuration
 
 ### Backend (`backend/.env`)
 
-`DATABASE_URL`, `JWT_SECRET`, and `ENCRYPTION_KEY` (in `NODE_ENV=production`) are required at startup; `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are additionally required in `NODE_ENV=production`. The process exits with a `CRITICAL:` error if required variables are missing or if `JWT_SECRET` / `ENCRYPTION_KEY` use weak/placeholder values in production.
+`DATABASE_URL` and `JWT_SECRET` are required at startup; `ENCRYPTION_KEY`, `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASS` are additionally required in `NODE_ENV=production`. Startup fails closed if required or placeholder secrets are detected in production.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | yes | Postgres connection string |
-| `JWT_SECRET` | yes | Signs access and refresh tokens (32+ random bytes required in production) |
-| `ENCRYPTION_KEY` | prod (yes) | Dedicated 32+ random-byte key for AES-256-GCM encryption of synced AI provider keys and automation secrets |
-| `ALLOW_SIGNUP` | no | Registration policy: `first-user` (default when unset), `closed`, or `open` |
-| `SMTP_HOST` | prod | Mail server host |
-| `SMTP_USER` | prod | Mail server user |
-| `SMTP_PASS` | prod | Mail server password |
-| `PORT` | no | API port, default `3000`; the examples use `3005` |
-| `APP_URL` | no | Origin for email links: `<APP_URL>/api/auth/verify`, `<APP_URL>/reset-password`. Use the origin that serves both, which in dev is the Vite server |
-| `FRONTEND_URL` | no | Allowed CORS origin. Without it only `http://localhost:5173` is accepted |
-| `SMTP_PORT` | no | Defaults to `465` (implicit TLS); use `587` or `1025` with a local catcher |
-| `SMTP_FROM` | no | From header, for example `fynd.money <noreply@example.com>` |
-| `TRUST_PROXY` | no | Proxy hops to trust for `X-Forwarded-For`; `1` behind nginx, `0` when exposed directly |
-| `RUN_MIGRATIONS_ON_BOOT` | no | `true` applies pending migrations at start; production runs them as a release step instead |
-| `RUN_WORKER_INLINE` | no | `true` runs the pg-boss worker inside the API process; set `false` when scaling out |
-| `PUBLIC_URL` | no | Public origin advertised to MCP clients; defaults to the request host |
-| `LOG_LEVEL` | no | pino level |
-| `BUDGET_ALERT_DEBOUNCE_MS` | no | Suppresses duplicate budget alerts |
-| `REQUEST_TIMEOUT_MS`, `HEADERS_TIMEOUT_MS` | no | Socket budgets, defaults `30000` / `35000` |
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `JWT_SECRET` | yes | Signs access and refresh tokens (32+ random bytes in prod) |
+| `ENCRYPTION_KEY` | prod | Dedicated 32+ random-byte key for AES-256-GCM encryption of synced AI keys, storage credentials, and automation secrets |
+| `ENCRYPTION_KEY_ID` / `ENCRYPTION_KEY_PREVIOUS` | no | Key ID stamped on new ciphertexts and previous keys for zero-downtime rotation |
+| `ALLOW_SIGNUP` | no | `first-user` (default when unset — closes signups after the owner account), `closed`, or `open` |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` | prod | Mail server credentials (`SMTP_PORT` defaults to `465`; `587` or `1025` for STARTTLS/catcher) |
+| `APP_URL` | prod | Origin used in email verification & password reset links |
+| `FRONTEND_URL` | prod | Allowed CORS origin |
+| `PUBLIC_URL` | no | Public origin advertised to MCP clients |
+| `ALLOWED_HOSTS` | no | Comma-separated allowlist for trusted `Host` / `X-Forwarded-Host` values |
+| `TRUST_PROXY` | no | Proxy hops to trust for `X-Forwarded-For` (`1` behind Nginx/Caddy/CapRover, `0` if direct) |
+| `RUN_MIGRATIONS_ON_BOOT` | no | `true` in single-container Docker; set `false` when running migrations as a release step |
+| `RUN_WORKER_INLINE` | no | `true` runs pg-boss inside the API process; set `false` when running a separate `node dist/worker.js` |
+| `FINSCRIPT_TIMEOUT_MS` | no | Wall-clock timeout for FinScript execution (default `2000`) |
+| `ALLOW_LOCAL_LLM` | no | Set `true` only if you want custom localhost LLM URLs allowed in production (e.g. Ollama) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | no | Optional Google OAuth sign-in & opt-in Google Drive storage |
+| `GOOGLE_CALLBACK_URL`, `GOOGLE_DRIVE_CALLBACK_URL` | no | Override derived OAuth redirect URIs |
+| `ALLOWED_OAUTH_REDIRECTS`, `ALLOW_DEV_OAUTH_REDIRECTS` | no | Extra allowed OAuth redirect URIs / dev scheme opt-in |
+| `MCP_DCR_ENABLED`, `MCP_DCR_MAX_CLIENTS`, `MCP_DCR_RATE_LIMIT` | no | MCP Dynamic Client Registration controls |
+| `PUBLIC_API_CATALOG` | no | Set `true` to expose unauthenticated `GET /api/catalog/routes` in production |
+| `UPLOAD_DIR`, `R2_*` | no | Local disk upload directory (`./uploads`) or Cloudflare R2 object storage |
+| `HEALTH_DETAIL_SECRET` | no | Optional secret (`x-health-secret`) for verbose `/api/health` diagnostics |
+| `ADMIN_BOOTSTRAP`, `ADMIN_ALLOWED_IPS` | no | First-boot admin promotion & optional IP/CIDR fence for `/api/admin/*` |
 
-This table is the short list. The full, commented list — Google sign-in and Drive, R2 storage, MCP dynamic-client-registration limits, admin network fence, retention sweeps, pg-boss tuning — is [`backend/.env.example`](backend/.env.example); copy it to `backend/.env` and work from there. A test (`backend/tests/docs-parity.test.ts`) fails if the code reads a variable the example does not document.
+The complete commented list — including pg-boss pool tuning and all `RETENTION_*` sweeps — lives in [`backend/.env.example`](backend/.env.example). `backend/tests/docs-parity.test.ts` fails if code reads an undocumented variable.
 
-### Frontend (`frontend/.env`)
+### Frontend (`frontend/.env`) & Mobile (`mobile/.env`)
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `VITE_API_URL` | `/api` | Leave it relative in development so the Vite proxy handles `/api` and `/mcp` and CORS never enters the picture. Set an absolute origin only when the app is served somewhere the proxy does not run |
+- **Frontend**: `VITE_API_URL` (default `/api` — keep relative in dev for the Vite proxy).
+- **Mobile**: `EXPO_PUBLIC_API_URL` (default `http://localhost:3005/api` on native, `/api` on web — use LAN IP on a physical device).
 
-### Mobile (`mobile/.env`)
+AI provider keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, custom OpenAI-compatible) are **never** server env vars — users configure them inside the web or mobile app.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `EXPO_PUBLIC_API_URL` | `http://localhost:3005/api` on native, `/api` on web | Backend base URL. Use the LAN IP on a device |
+## Deployment (Docker)
 
-AI provider API keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) are **not** server env vars: configure them inside the web or mobile app. Keys are stored locally on the device (and can be synced per user encrypted at rest with AES-256-GCM via `/api/ai/settings`).
+The root [`Dockerfile`](Dockerfile) builds both frontend and backend into one image and runs as non-root user `node` (`uid 1000`). If mounting a host volume at `/app/uploads`, ensure it is writable by `uid 1000`:
 
-## Admin panel
+```bash
+chown -R 1000:1000 ./uploads
+```
 
-Self-hosting means someone has to run the instance: answer "did my signup work", notice that a queue has stalled, close registration for a week, put the API into maintenance mode, and be able to say afterwards who changed what.
+Key production checklist:
 
-The panel lives at `/admin` in the web app and under `/api/admin/*` on the backend. On first boot with no admin account the oldest account is promoted once (`ADMIN_BOOTSTRAP`); after that admins are managed in the panel or with `cd backend && npx tsx scripts/set-admin-role.ts owner@example.com ADMIN`.
+1. Set `NODE_ENV=production`, strong distinct `JWT_SECRET` and `ENCRYPTION_KEY`, `ALLOW_SIGNUP=first-user` (or `open` for multi-user hosting), `APP_URL`, `FRONTEND_URL`, and SMTP credentials.
+2. Behind Nginx/Caddy/CapRover/Cloudflare, set `TRUST_PROXY=1` and pass `X-Forwarded-For` / `X-Forwarded-Proto`.
+3. For multi-replica deploys, set `RUN_MIGRATIONS_ON_BOOT=false` (run `npx prisma migrate deploy` as a release job) and `RUN_WORKER_INLINE=false` (run `node dist/worker.js` as a dedicated worker).
+4. Configure Google Cloud Console authorized redirect URI to `<PUBLIC_URL>/api/auth/google/callback` if using Google sign-in or Google Drive storage (Google Drive reuses the sign-in callback unless `GOOGLE_DRIVE_CALLBACK_URL` is set).
 
-- **Overview** — signups by day, DAU/WAU/MAU, platform split, storage in use, recent audit entries, and the live install state.
-- **Users** — paged search with filters, per-account metadata and sessions, suspend/reactivate with a logged reason, promote/demote, revoke sessions, delete through the normal cascade.
-- **Audit log** — every privileged write, with the actor's email denormalised so the trail outlives a deleted account.
-- **Traffic** — request rate, error rate, p50/p95/p99 and a per-route table from minute rollups that hold no IPs, user ids or path parameters.
-- **Storage** and **Server** — attachment bytes per account, disk headroom, uptime, version, memory, load, database latency.
-- **Settings** — signup mode, maintenance mode, app version floors for the update prompt, and retention windows.
-
-Two rules shape it. Access is `role = 'ADMIN'` **and** `status = 'ACTIVE'`, re-read from the database on every request, so revoking the role ends the session's admin power immediately. And privileged writes need a step-up token — a password or an emailed 6-digit code traded for a 5-minute `X-Admin-Step-Up` JWT — so an unattended browser cannot demote an admin or delete an account.
-
-The console deliberately cannot see money: user payloads carry account metadata, counts and session rows, never transactions, amounts, categories or AI conversation content.
-
-Full behaviour, route table, setting keys and troubleshooting: [`docs/admin.md`](docs/admin.md). Configuration: `ADMIN_BOOTSTRAP` and `ADMIN_ALLOWED_IPS` in `backend/.env.example`.
-
-## Feature tour
-
-The web dashboard has 18 sections, in the order the sidebar shows them.
-
-**Overview** - net worth, allocation, momentum, recent activity. A help panel ("How this page works") sits at the top of every section.
-
-**Income & Expenses** - month-over-month flow, category breakdown, trend against budget.
-
-**Budgets & Goals** - budgets with per-category items and templates, a summary of remaining amounts, safe-to-spend for the rest of the period, and threshold alerts. Goals track contributions, with an auto-contribute option.
-
-**Investments** - holdings per investment account, market value, gain/loss, portfolio performance, price refresh.
-
-**Bank & Cash** - balances per account, account detail with ledger and export.
-
-**Insights** - global search across transactions and notes, generated observations, and a digest.
-
-**Transactions** - filtered list with tags, date range, bulk actions; create and edit with multi-split support; history per transaction; soft delete and restore from Trash.
-
-**Reconcile** - pick an account, tick the ledger lines that appear on your statement, enter the statement balance, and complete the reconciliation. Completing writes one adjustment entry for the difference so the ledger matches the statement; undo reverses it.
-
-**Recurring** - rules with a forecast of upcoming occurrences, suggestions derived from existing transactions, pause/resume, skip the next occurrence, run now, and edits to a single occurrence without touching the rule.
-
-**Automations** - trigger/condition/action scripts evaluated on ledger events, with template starters, a settings panel, version history with restore, a manual run, a per-automation run log, and a sweep endpoint for catching up.
-
-**Chart of Accounts** - the categories and accounts that structure every report; reorder accounts to control presentation.
-
-**Trash** - soft-deleted transactions, restorable in one click.
-
-**Debts** - loan and credit-card accounts in one view, amortisation schedules with an extra-payment scenario, rate and tenure edits, and per-account terms (EMI, due day, statement day, credit limit).
-
-**Shared** - expense groups: members, shared expenses, settlements, and posting a group expense into your own ledger.
-
-**Reports** - profit and loss, balance sheet, cash flow, trial balance, each exportable to XLSX or CSV.
-
-**Tax** - Indian financial-year profile, regime comparison, deduction tracking, summary for filing. Slab and rebate tables are versioned by financial year and carry a "last reviewed" date in the tax view; how they are reviewed and updated each year is documented in [`docs/tax-governance.md`](docs/tax-governance.md).
-
-**Connect AI** - create MCP tokens, copy a ready-made client config, and review pending draft writes under Drafts.
-
-**Profile** - password change, email verification state, data export, and account deletion.
-
-### Platform capabilities worth knowing
-
-- **Attachments** - receipts uploaded per transaction, stored and served through the API.
-- **Statement import** - XLSX template, account import, preview then commit, rules that auto-categorise on import, and saved views.
-- **Data export/import** - a full JSON export and a matching import, for migration and backups.
-- **Notifications** - in-app inbox with unread counts and per-item read state; budget alerts and recurring reminders land here.
-- **Price cache** - market prices are cached for 15 minutes before an external lookup.
-- **Health** - `/health` and `/api/health` for uptime probes.
-- **Customisation** - theme, palette, accent, reduced motion and start screen, plus a draggable, resizable, hideable overview saved per browser.
-
-## API
-
-All routes are under `/api` and take `Authorization: Bearer <accessToken>` unless marked public.
-
-| Group | Routes | Notes |
-| --- | --- | --- |
-| `auth` | register, login, verify, resend-verification, forgot, reset, me, change-password, export, delete | Public except `me` and the mutations on the current user |
-| `accounts` | CRUD, reorder, price patch, per-account ledger, export | Deleting an account with entries is refused |
-| `transactions` | list, detail, history, create, update, delete, restore, bulk, approve, tags, dates, import, template | `delete` is soft; `approve` clears a draft |
-| `categories` | CRUD | |
-| `budgets` | CRUD, items, templates, summary, safe-to-spend, alerts, check-alerts | |
-| `goals` | CRUD, contribute, auto-contribute | |
-| `recurring` | CRUD, forecast, suggestions, preview, from-transaction, pause, resume, skip-next, run-now, occurrences | |
-| `automations` | CRUD, run, runs, versions + restore, sweep, templates, settings, webhook hook | |
-| `reconciliation` | lines, summary, complete, undo, adjustment | |
-| `import` | template, accounts, preview, commit, rules, rules/test, views | |
-| `splits` | groups, members, expenses, settlements, post to ledger | Shared expenses |
-| `reports` | pnl, balance-sheet, cash-flow, trial-balance, export-xlsx, export-csv | |
-| `tax` | profile, summary | India FY |
-| `investments` | analytics, price update per account | |
-| `loans` | list, cards, schedule, update | |
-| `analytics` | net-worth-history, balance-history per account | |
-| `networth` | read, recompute | |
-| `price` | single symbol, batch | Cached 15 minutes |
-| `attachments` | list, upload, file, delete | |
-| `notifications` | list, unread-count, read, read-one | |
-| `user` | export, import | Backup |
-| `health` | health check | Public, at both `/health` and `/api/health` for uptime probes |
-
-Three conventions matter when calling the API directly:
-
-- **Ledger amounts are paise.** `split.amount` is an integer of paise and `25000` is ₹250. A transaction body is built from splits: `{ "splits": [{ "accountId": 1, "amount": "-25000" }, { "accountId": 2, "amount": "25000" }] }`.
-- **Reports speak rupees.** Report, analytics and tax payloads carry rupee decimal strings such as `"1234.56"` for readability. This split is deliberate and is the most common integration bug: convert once, at the boundary, and never guess which side you are on.
-- **Splits are signed.** The money-out split is negative, the money-in split is positive, and every transaction's splits sum to zero. A ₹250 expense from a bank account into an expense account is `-25000` and `+25000`.
-
-Errors come back as `{ "error": "..." }` with a matching status code, plus a machine-readable `code` on most failures (for example `{ "error": "Transaction splits must sum to zero", "code": "UNBALANCED_TRANSACTION" }`) and a `details` array on validation failures. Branch on `code`, not on the message text; the full code list is in the API docs' error table, generated from `backend/src/lib/error-codes.ts`. Access tokens are short-lived JWTs: the browser keeps them in an HttpOnly cookie and refreshes automatically, while the mobile app holds the refresh token in the device secure store.
+Health checks are served at `/health` and `/api/health`.
 
 ## AI access over MCP
 
-The API is also an MCP server at `POST /mcp`, using stateless streamable HTTP. Create a token in **Settings › Connect AI**, then point any MCP client at it.
+The API serves Model Context Protocol (MCP) at `POST /mcp` (stateless streamable HTTP). Create a token in **Settings › Connect AI** or connect via OAuth 2.1 (Password or Google Sign-In).
 
 ```json
 {
@@ -310,95 +224,67 @@ The API is also an MCP server at `POST /mcp`, using stateless streamable HTTP. C
 }
 ```
 
-Tokens carry a prefix (`ft_pat_`) and a **write mode**. The default is `DRAFT`: write tools record a pending suggestion under **Connect AI › Drafts**, and nothing touches the ledger until you approve it there. Tokens set to `DIRECT` write immediately. Individual write tools also accept `dry_run` to preview their effect.
+Every MCP token has a **write mode**:
 
-**68 tools.** Read (38): `list_accounts`, `get_account`, `get_account_balance`, `account_history`, `get_net_worth`, `net_worth_breakdown`, `net_worth_timeline`, `search_transactions`, `get_transaction`, `spending_by_category`, `cash_flow`, `profit_loss`, `balance_sheet`, `trial_balance`, `budget_status`, `budget_alerts`, `list_budgets`, `get_budget`, `safe_to_spend`, `monthly_summary`, `financial_insights`, `financial_digest`, `search`, `tax_summary`, `list_goals`, `get_goal`, `list_categories`, `investment_portfolio`, `list_debts`, `loan_schedule`, `list_shared_groups`, `get_shared_group`, `list_split_people`, `list_recurring`, `list_recurring_occurrences`, `recurring_forecast`, `recurring_suggestions`, `list_drafts`.
+- **`DRAFT` (default)**: write tools create `DRAFT` transactions or pending proposals waiting for human approval in fynd.money. Tools that mutate posted data directly (such as `delete_transaction`, `approve_draft`, `commit_statement_import`, budget/goal mutations, or `AUTO_POST` rules) are denied with an explicit message.
+- **`DIRECT`**: writes immediately to the ledger, still bounded by the token's account allow-list, large-amount confirmation, and overdraft guards.
 
-Write (30): `quick_add_expense`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_recurring`, `update_recurring`, `pause_recurring`, `resume_recurring`, `delete_recurring`, `run_recurring_now`, `create_budget`, `update_budget`, `set_budget_lines`, `set_budget_limit`, `delete_budget`, `create_goal`, `update_goal`, `delete_goal`, `contribute_to_goal`, `schedule_goal_contribution`, `cancel_goal_contribution`, `create_account`, `update_account`, `transfer_between_accounts`, `create_category`, `record_investment_trade`, `set_investment_price`, `create_shared_group`, `add_shared_expense`, `record_split_settlement`.
+The server exposes **165 tools** (**77 read**, **88 write**) covering accounts, categories, transactions, history, attachments, budgets, goals, debts/loans, investments/market prices, recurring rules, automations/FinScript, reconciliation, statement imports/rules/saved views, shared splits, notifications, reports, tax, net worth, user preferences, and storage status. Call `tools/list` from your MCP client or view **Connect AI** / **`/api-docs#mcp`** for the live catalog.
 
-Every call is written to an MCP audit log with the token, tool, arguments, outcome and IP. A missing or invalid token returns `{"code":-32001,"message":"Missing or invalid fynd.money token. Create one in Settings › Connect AI."}`. Tokens are revoked from the same screen.
+## Documentation & legal pages
 
-The panel shows the read and write tool counts and generates a copy-ready client config. For the exact schemas, call `tools/list` from your client; the server is the source of truth.
+| Document / Route | Purpose |
+| --- | --- |
+| [`/landing`](https://fynd.money/landing) | Product overview, modules, API/MCP highlights, and mobile app |
+| [`/api-docs`](https://fynd.money/api-docs) | REST API & MCP reference + parity-checked error codes |
+| [`/finscript`](https://fynd.money/finscript) | finScript language manual and live sandbox |
+| [`/privacy`](https://fynd.money/privacy) | Privacy Policy (hosted, self-hosted, local-only, permissions, BYOK AI) |
+| [`/terms`](https://fynd.money/terms) | Terms of Service (hosted & source-available terms) |
+| [`/delete-account`](https://fynd.money/delete-account) | Account & Data Deletion instructions (Google Play compliance) |
+| [`docs/admin.md`](docs/admin.md) | Admin panel guide, routes, settings, and troubleshooting |
+| [`docs/tax-governance.md`](docs/tax-governance.md) | Indian tax table review process |
+| [`docs/GOOGLE_PLAY.md`](docs/GOOGLE_PLAY.md) | Google Play build flag, permissions audit, and Data Safety checklist |
 
-## Mobile app
-
-The Expo app under `mobile/` is a real client, not a shim:
-
-- Sign in against the same API, with a server URL override for self-hosted instances.
-- **Two modes, chosen at first launch**: *local mode* keeps the whole ledger in an encrypted on-device SQLite database (expo-sqlite + SQLCipher) and never talks to a server; *server mode* is a client of the API with an offline outbox — writes made without a connection are queued on the phone with idempotency keys and sent when the connection returns, and reads fall back to a persisted cache. Signing into a server account from local mode offers to import the on-device ledger; it is never uploaded silently.
-- **Biometric unlock** on top of the stored session, with an optional relock grace period and a biometrics-only (no passcode fallback) setting. Native tokens live in the device secure store (Keychain/Keystore); the Expo **web** target falls back to `sessionStorage`, which any page script can read — treat web as a convenience surface, not the secure one.
-- **Notification capture**: bank and UPI notifications are captured, parsed, and turned into draft transactions.
-- **AI parsing & assistant**: bring-your-own-key integration (Gemini, OpenAI, Claude, OpenRouter, NVIDIA NIM, or custom OpenAI-compatible endpoints) parses bank/UPI notifications or screenshots and drafts structured entries.
-- Tabs for Overview, Accounts, Transactions, Investments, Debts, Plan and Settings.
-
-The local SQLite database lives only on the device, while user-configured AI provider settings are synced per user encrypted at rest when signed in. Dropping and reinstalling the app loses local-mode data that was never exported — export a backup from Settings → Backups to move it.
-
-## Testing
+## Testing & verification
 
 | Suite | Command | Needs |
 | --- | --- | --- |
-| Backend integration | `cd backend && npm test` | A reachable Postgres; the suite uses `TEST_DATABASE_URL` (default `postgresql://postgres:postgres@localhost:5432/fynd_test?schema=public`) and applies migrations to it |
-| Frontend | `cd frontend && npm test` | nothing beyond `node_modules` |
-| Mobile | `cd mobile && npm test` | nothing beyond `node_modules` |
+| Backend tests & parity | `cd backend && npm test` | PostgreSQL at `TEST_DATABASE_URL` |
+| Frontend tests | `cd frontend && npm test` | `node_modules` |
+| Mobile tests | `cd mobile && npm test` | `node_modules` |
 
-Backend tests run with `node --test` and tsx, serially (`--test-concurrency=1`) because they share a database. They also start an API server, so they need permission to spawn child processes. Type checks are separate and fast:
+Type checks and lint:
 
 ```bash
-cd backend && npm run build          # tsc
+cd backend && npm run build
 cd frontend && npx tsc --noEmit && npm run lint
 cd mobile && npm run typecheck
 ```
 
-## Deployment
+## Mobile releases & OTA channels
 
-The root `Dockerfile` builds the Vite frontend and TypeScript backend and runs the Express API as non-root user `node` (`uid 1000`). If you mount a persistent host volume at `/app/uploads`, ensure it is writable by `uid 1000` (`chown -R 1000:1000 ./uploads`). By default `RUN_MIGRATIONS_ON_BOOT=true` runs `npx prisma migrate deploy` on boot; set `RUN_MIGRATIONS_ON_BOOT=false` when running multiple containers.
-
-For a compose or PaaS deployment:
-
-- Set `NODE_ENV=production`, a strong random `JWT_SECRET`, a distinct `ENCRYPTION_KEY`, `ALLOW_SIGNUP=first-user` (for personal single-owner installs), `FRONTEND_URL` and `APP_URL` to the public origin, and real SMTP credentials.
-- Keep `RUN_MIGRATIONS_ON_BOOT=false` when you run more than one instance; run `npx prisma migrate deploy` as a release step instead.
-- Keep `RUN_WORKER_INLINE=true` for a single container. Scaling out means `RUN_WORKER_INLINE=false` plus a separate worker (`node dist/worker.js` after a build), or every instance runs the same jobs.
-- `TRUST_PROXY=1` behind a reverse proxy, and set the proxy's forwarded headers, or rate limiting keys every client to the proxy's IP.
-
-### Mobile releases and OTA channels
-
-Native builds come from EAS profiles in `mobile/eas.json`, each bound to an update channel of the same name: `development` (dev client, internal), `preview` (internal APK), and `production` (store bundle; `production-apk` is the same channel as a direct APK). A build only ever receives over-the-air updates published to its own channel, so a preview build never sees production JS and vice versa.
-
-JS-only changes ship over the air with EAS Update on the matching channel — `.github/workflows/mobile-ota.yml` does this on pushes to `main` that touch `mobile/**`, after classifying the diff as JS-only versus native (native changes still need a store build), and can also be run manually with a channel, message, API URL and platform. Anything that changes native code, config plugins, or `app.json` requires a new EAS build and a store release; bumping the runtime version in `mobile/app.json` is what stops older binaries from receiving JS they cannot run. The server's `GET /api/app/versions` (set in the admin panel) tells installed apps the latest and minimum supported version per platform, and the app prompts on launch when it is behind.
-
-## Troubleshooting
-
-| Symptom | Cause and fix |
-| --- | --- |
-| `CRITICAL: Missing required environment variable: ...` | In production the API and worker require `DATABASE_URL`, `JWT_SECRET`, and SMTP credentials (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`). Fill in the missing variables; a local catcher on port 1025 works in dev |
-| Browser requests hit `/api` and 404 or connection-refused | `VITE_API_URL` is absolute, or `PORT` no longer matches the proxy target in `frontend/vite.config.ts` (3005) |
-| Mobile app cannot reach the API | `EXPO_PUBLIC_API_URL` uses `localhost`, which on a phone is the phone. Use the LAN IP and make sure the phone is on the same network |
-| `P1001: Can't reach database server` | Postgres is not running, or `DATABASE_URL` points at the wrong host or port |
-| Migration errors on start | Run `npx prisma migrate deploy` manually to see the real error; a partially applied migration needs `prisma migrate resolve` |
-| `/mcp` returns `-32001` | Missing, revoked or malformed token. Create a new one in Settings › Connect AI |
-| Writes from an AI client do not appear | The token is in `DRAFT` mode; approve the entry under Connect AI › Drafts, or switch the token to `DIRECT` |
-| Verification or reset email links 404 | `APP_URL` points at the wrong origin; verification links need `/api/auth/verify` and reset links need `/reset-password` to resolve on that origin |
-| `spawn EPERM` from a test suite | The environment forbids child processes (restricted container, some sandboxes). Run on a normal machine or in CI; nothing in the app can fix that |
-| Budget alert emails repeat | Check `BUDGET_ALERT_DEBOUNCE_MS` and that one worker owns the jobs |
+EAS build profiles in `mobile/eas.json` map to matching update channels (`development`, `preview`, `production` / `production-apk`). Pushes to `main` touching `mobile/**` trigger `.github/workflows/mobile-ota.yml` for JS-only updates; native/plugin/`app.json` changes require a fresh binary build. Runtime version pinning keeps incompatible JS from reaching older APKs, and `GET /api/app/versions` drives in-app update prompts.
 
 ## Project layout
 
 ```
-backend/          Express API, Prisma schema and migrations, pg-boss worker
+backend/          Express API, Prisma schema & migrations, MCP server (165 tools), pg-boss worker
   prisma/         schema.prisma, migrations/, seed-demo.mjs
-  scripts/        dedupe-accounts, backfill-networth
-  src/routes/     one router per API group
-  src/mcp/        MCP server and tool definitions
-  tests/          integration tests (node --test)
-frontend/         React 18 + Vite dashboard
-  src/pages/      routing, interactive API & finScript docs, and Dashboard shell
-  src/components/ feature components and UI primitives
-  src/index.css   design tokens and themes
-mobile/           Expo app (expo-router, SQLite, sync, notifications)
-.github/workflows mobile checks and Android build
-Dockerfile        single-image deployment
+  scripts/        dedupe-accounts, backfill-networth, backfill-budget-plans, offload-attachments, set-admin-role
+  src/routes/     one router per API group (incl. storage, ai, mcp-oauth, admin)
+  src/mcp/        MCP server & tools/*.ts
+  tests/          integration, security, perf, and docs-parity tests
+frontend/         React 18 + Vite dashboard, landing site, /api-docs, /finscript, /privacy, /terms, /delete-account
+mobile/           Expo / React Native app (SQLCipher local mode, server sync, share sheet, widgets, opt-in listener)
+docs/             admin.md, tax-governance.md, GOOGLE_PLAY.md
+.github/workflows mobile checks and OTA workflows
+Dockerfile        single-image production deployment
 ```
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Copyright (c) 2024–2026 fynd.money. **Source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- Personal, educational, research, and non-commercial self-hosting & modifications are permitted.
+- **Commercial use, offering fynd.money (or a modified version) as a paid/commercial service, and reselling modified versions are prohibited** without a separate written commercial license.
+- For commercial licensing inquiries, contact **mail@fynd.money**.

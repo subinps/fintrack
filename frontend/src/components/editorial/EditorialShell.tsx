@@ -180,7 +180,7 @@ export function EditorialShell({
               <p className="ed-prose mt-3 max-w-[34ch] text-[13.5px]">
                 Double-entry personal finance. One ledger behind the dashboard, the phone app, the API and the MCP server.
               </p>
-              <p className="ed-label mt-4 text-[10.5px]">Self-hosted · Postgres · MIT licence</p>
+              <p className="ed-label mt-4 text-[10.5px]">Hosted or self-hosted · Postgres · PolyForm Noncommercial 1.0.0</p>
             </div>
 
             <FooterColumn
@@ -211,6 +211,7 @@ export function EditorialShell({
                   { label: 'Create an account', to: '/login?mode=register' },
                   { label: 'Privacy', to: '/privacy' },
                   { label: 'Terms', to: '/terms' },
+                  { label: 'Delete account', to: '/delete-account' },
                 ].map((link) => (
                   <li key={link.label}>
                     <Link to={link.to} className="ed-link text-muted-foreground no-underline hover:text-foreground hover:underline">

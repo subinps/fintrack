@@ -543,7 +543,7 @@ export function McpSpecimen() {
 export function IntegrityRow() {
   const items = [
     { icon: Landmark, label: 'Double-entry, always balanced', note: 'Posts reject at the database when lines do not sum to zero.' },
-    { icon: Target, label: '68 MCP tools, one scope', note: 'Read tools and write tools share the same services as the UI.' },
+    { icon: Target, label: '165 MCP tools, one scope', note: '77 read and 88 write tools share the same services as the UI.' },
     { icon: Sparkles, label: 'finScript runs sandboxed', note: 'No eval, no network, no host objects - a parser and an interpreter.' },
   ];
   return (
