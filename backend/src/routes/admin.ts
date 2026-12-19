@@ -101,7 +101,7 @@ router.get('/me', async (req: AuthRequest, res) => {
 
 async function latestSession(userId: string) {
     return prisma.session.findFirst({
-        where: { userId },
+        where: { userId, rotatedAt: null },
         orderBy: { lastActive: 'desc' },
         select: { id: true, lastStrongAuthAt: true, lastActive: true, device: true, ip: true },
     });
@@ -343,7 +343,7 @@ router.get('/dashboard/stats', async (req, res) => {
         prisma.automation.count({ where: { archivedAt: null } }),
         prisma.automationRun.count({ where: { createdAt: { gte: dayStart } } }),
         prisma.automationRun.count({ where: { createdAt: { gte: dayStart }, status: 'FAILED' } }),
-        prisma.session.count({ where: { lastActive: { gte: dayStart } } }),
+        prisma.session.count({ where: { rotatedAt: null, lastActive: { gte: dayStart } } }),
         prisma.personalAccessToken.count({ where: { revokedAt: null } }),
         prisma.webhookEndpoint.count({ where: { enabled: true } }),
     ]);
@@ -619,7 +619,7 @@ router.get('/users/:id', async (req, res) => {
         prisma.transaction.count({ where: { userId: id } }),
         prisma.attachment.aggregate({ where: { userId: id }, _sum: { sizeBytes: true }, _count: { _all: true } }),
         prisma.session.findMany({
-            where: { userId: id },
+            where: { userId: id, rotatedAt: null },
             orderBy: { lastActive: 'desc' },
             take: 5,
             select: { id: true, device: true, ip: true, lastActive: true, createdAt: true },
@@ -1237,7 +1237,7 @@ router.get('/database', async (_req, res) => {
         prisma.automationRun.count({ where: { createdAt: { gte: dayStart }, status: 'FAILED' } }),
         prisma.recurringRule.count({ where: { deletedAt: null } }),
         prisma.recurringRule.count({ where: { deletedAt: null, isActive: true } }),
-        prisma.session.count(),
+        prisma.session.count({ where: { rotatedAt: null } }),
         prisma.session.count({ where: { lastActive: { lt: staleSessionCutoff } } }),
         prisma.otpChallenge.count(),
         prisma.otpChallenge.count({ where: { expiresAt: { lt: now } } }),

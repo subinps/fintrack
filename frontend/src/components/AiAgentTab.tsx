@@ -41,6 +41,9 @@ import { cn } from '@/lib/utils';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { AiAssistantMark } from '@/components/system/SurfacePrimitives';
 import { ChatMarkdown } from './ChatMarkdown';
+import { TransactionDialog } from './TransactionDialog';
+import api from '../lib/api';
+import { invalidateLedgerCaches } from '../lib/query-keys';
 import { useAuth } from '../context/AuthContext';
 import {
   useAddAccount,
@@ -50,6 +53,7 @@ import {
   useGetCategories,
   type AccountInputPayload,
   type Category,
+  type Transaction,
 } from '../hooks/useQueries';
 import { accountCategoryKind, defaultCategoryNames, type CategoryType } from '@/lib/categories';
 import {
@@ -160,32 +164,78 @@ const QUICK_PROMPTS = [
 
 type WorkspaceView = 'chat' | 'setup' | 'memories';
 
-interface DraftedTxInfo {
+interface SavedTxInfo {
   id: number;
   description: string;
+  status: 'DRAFT' | 'COMPLETED';
+  toolName: string;
 }
 
-function extractDraftTransactions(tools?: ExecutedToolTrace[]): DraftedTxInfo[] {
+const WRITE_TX_TOOLS = new Set([
+  'quick_add_expense',
+  'create_transaction',
+  'post_transaction',
+  'transfer_between_accounts',
+  'update_transaction',
+]);
+
+function extractSavedTransactions(tools?: ExecutedToolTrace[]): SavedTxInfo[] {
   if (!tools?.length) return [];
-  const out: DraftedTxInfo[] = [];
+  const out: SavedTxInfo[] = [];
   const seen = new Set<number>();
   for (const tool of tools) {
-    if (tool.isError || tool.access !== 'write:transactions' || !tool.result || typeof tool.result !== 'object') {
+    if (
+      tool.isError ||
+      (tool.access !== 'write:transactions' && !WRITE_TX_TOOLS.has(tool.tool)) ||
+      !tool.result ||
+      typeof tool.result !== 'object'
+    ) {
       continue;
     }
     const res = tool.result as Record<string, unknown>;
     const createdObj =
       res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
-    const status = String(res.status ?? createdObj?.status ?? '').toUpperCase();
-    const rawId = Number(res.id ?? createdObj?.id);
-    if (status !== 'DRAFT' || !Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
+    const txObj =
+      res.transaction && typeof res.transaction === 'object'
+        ? (res.transaction as Record<string, unknown>)
+        : null;
+    const status = String(res.status ?? createdObj?.status ?? txObj?.status ?? '').toUpperCase();
+    if (status === 'VOIDED') continue;
+    const rawId = Number(res.id ?? res.transactionId ?? createdObj?.id ?? txObj?.id);
+    if (!Number.isFinite(rawId) || rawId <= 0 || seen.has(rawId)) continue;
     seen.add(rawId);
     const description = String(
-      res.description ?? createdObj?.description ?? tool.arguments?.description ?? tool.label ?? 'Draft entry',
+      res.description ??
+        createdObj?.description ??
+        txObj?.description ??
+        tool.arguments?.description ??
+        tool.label ??
+        'Transaction',
     );
-    out.push({ id: rawId, description });
+    out.push({
+      id: rawId,
+      description,
+      status: status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT',
+      toolName: tool.tool,
+    });
   }
   return out;
+}
+
+function getToolTransactionId(tool: ExecutedToolTrace): number | null {
+  if (tool.isError || !tool.result || typeof tool.result !== 'object') return null;
+  if (tool.access !== 'write:transactions' && !WRITE_TX_TOOLS.has(tool.tool)) return null;
+  const res = tool.result as Record<string, unknown>;
+  const createdObj =
+    res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+  const txObj =
+    res.transaction && typeof res.transaction === 'object'
+      ? (res.transaction as Record<string, unknown>)
+      : null;
+  const status = String(res.status ?? createdObj?.status ?? txObj?.status ?? '').toUpperCase();
+  if (status === 'VOIDED') return null;
+  const rawId = Number(res.id ?? res.transactionId ?? createdObj?.id ?? txObj?.id);
+  return Number.isFinite(rawId) && rawId > 0 ? rawId : null;
 }
 
 function SuggestedAccountsCard({
@@ -528,6 +578,8 @@ function ActionApprovalCard({
   resolved,
   skipped,
   busy,
+  savedTxId,
+  onOpenTx,
   onQuickCreateAccount,
   onApprove,
   onSkip,
@@ -539,6 +591,8 @@ function ActionApprovalCard({
   resolved?: boolean;
   skipped?: boolean;
   busy: boolean;
+  savedTxId?: number | null;
+  onOpenTx?: (txId: number) => void;
   onQuickCreateAccount?: (spec: SuggestedAccountSpec) => Promise<void>;
   onApprove: (editedArgs: Record<string, unknown>, rememberDefaultAccount?: string) => void;
   onSkip: () => void;
@@ -581,8 +635,28 @@ function ActionApprovalCard({
   const missingCategory = isQuickExpense && expenseAccounts.length > 0 && !selectedCategory.trim();
   const missingAny = missingAccount || missingCategory;
 
+  const canOpenSaved = Boolean(resolved && savedTxId && onOpenTx);
+
   return (
-    <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary-soft/25 p-3 text-[12px]">
+    <div
+      role={canOpenSaved ? 'button' : undefined}
+      tabIndex={canOpenSaved ? 0 : undefined}
+      onClick={canOpenSaved ? () => onOpenTx!(savedTxId!) : undefined}
+      onKeyDown={
+        canOpenSaved
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenTx!(savedTxId!);
+              }
+            }
+          : undefined
+      }
+      className={cn(
+        'space-y-2.5 rounded-xl border border-primary/30 bg-primary-soft/25 p-3 text-[12px]',
+        canOpenSaved && 'cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary-soft/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold text-foreground">
           {isQuickExpense ? `${description} · ₹${amount ?? ''}` : action.label || action.tool}
@@ -784,10 +858,18 @@ function ActionApprovalCard({
       ) : null}
 
       {resolved ? (
-        <span className="inline-flex items-center gap-1 text-success">
-          <Check className="h-3.5 w-3.5" />
-          {selectedAccount ? `Saved using ${selectedAccount}` : 'Saved to fynd.money'}
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 text-success">
+            <Check className="h-3.5 w-3.5" />
+            {selectedAccount ? `Saved using ${selectedAccount}` : 'Saved to fynd.money'}
+          </span>
+          {savedTxId && onOpenTx ? (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary-strong">
+              <Pencil className="h-3 w-3" />
+              Edit
+            </span>
+          ) : null}
+        </div>
       ) : skipped ? (
         <span className="text-muted-foreground">Skipped</span>
       ) : (
@@ -852,6 +934,8 @@ export function AiAgentWorkspace({
   const [defaultMemAccount, setDefaultMemAccount] = useState('');
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [loadingEditTxId, setLoadingEditTxId] = useState<number | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
   const [modelPickerTarget, setModelPickerTarget] = useState<'text' | 'vision' | null>(null);
@@ -1399,6 +1483,24 @@ export function AiAgentWorkspace({
       toast.error(msg);
     } finally {
       setPostingDraftId(null);
+    }
+  };
+
+  const handleOpenTransaction = async (txId: number) => {
+    if (loadingEditTxId !== null) return;
+    setLoadingEditTxId(txId);
+    try {
+      const res = await api.get(`/transactions/${txId}`);
+      const tx = (res.data?.data ?? res.data) as Transaction | undefined;
+      if (!tx || !tx.id) {
+        toast.error('Could not find that transaction.');
+        return;
+      }
+      setEditingTx(tx);
+    } catch {
+      toast.error('Could not open that transaction for editing.');
+    } finally {
+      setLoadingEditTxId(null);
     }
   };
 
@@ -2219,45 +2321,93 @@ export function AiAgentWorkspace({
 
                     {item.executedTools && item.executedTools.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5 pt-1">
-                        {item.executedTools.map((tool, index) => (
-                          <span
-                            key={`${tool.id}-${index}`}
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
-                              tool.isError
-                                ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                                : 'border-success/30 bg-success/10 text-success',
-                            )}
-                          >
-                            {tool.isError ? (
-                              <AlertCircle className="h-3 w-3" />
-                            ) : (
-                              <CheckCircle2 className="h-3 w-3" />
-                            )}
-                            {tool.label || tool.tool}
-                          </span>
-                        ))}
+                        {item.executedTools.map((tool, index) => {
+                          const toolTxId = getToolTransactionId(tool);
+                          if (toolTxId) {
+                            return (
+                              <button
+                                key={`${tool.id}-${index}`}
+                                type="button"
+                                disabled={loadingEditTxId === toolTxId}
+                                onClick={() => void handleOpenTransaction(toolTxId)}
+                                title="Click to view or edit entry"
+                                className="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] text-success transition-colors hover:border-success/60 hover:bg-success/20 disabled:opacity-60"
+                              >
+                                {loadingEditTxId === toolTxId ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3 w-3" />
+                                )}
+                                {tool.label || tool.tool}
+                                <Pencil className="h-2.5 w-2.5 opacity-80" />
+                              </button>
+                            );
+                          }
+                          return (
+                            <span
+                              key={`${tool.id}-${index}`}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
+                                tool.isError
+                                  ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                  : 'border-success/30 bg-success/10 text-success',
+                              )}
+                            >
+                              {tool.isError ? (
+                                <AlertCircle className="h-3 w-3" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" />
+                              )}
+                              {tool.label || tool.tool}
+                            </span>
+                          );
+                        })}
                       </div>
                     ) : null}
 
-                    {extractDraftTransactions(item.executedTools).map((draftTx) => {
-                      const posted = item.postedDraftIds?.includes(draftTx.id);
+                    {extractSavedTransactions(item.executedTools).map((savedTx) => {
+                      const posted =
+                        savedTx.status === 'COMPLETED' ||
+                        Boolean(item.postedDraftIds?.includes(savedTx.id));
                       return (
                         <div
-                          key={`draft-${draftTx.id}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary-soft/20 px-3 py-2 text-[12px]"
+                          key={`tx-${savedTx.id}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => void handleOpenTransaction(savedTx.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void handleOpenTransaction(savedTx.id);
+                            }
+                          }}
+                          className={cn(
+                            'flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            posted
+                              ? 'border-border/80 bg-surface/60 hover:border-primary/45 hover:bg-surface'
+                              : 'border-primary/25 bg-primary-soft/20 hover:border-primary/50 hover:bg-primary-soft/35',
+                          )}
                         >
-                          <div className="min-w-0">
-                            <div className="truncate font-medium text-foreground">
-                              {draftTx.description}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-medium text-foreground">
+                                {savedTx.description}
+                              </span>
+                              <Pencil className="h-3 w-3 shrink-0 text-muted-foreground" />
                             </div>
                             <div className="text-[11px] text-muted-foreground">
-                              {posted ? 'Moved from Drafts to main ledger' : 'Saved in Drafts - ready to post'}
+                              {posted
+                                ? 'Posted to ledger · Click to edit'
+                                : 'Saved in Drafts · Click to edit or post'}
                             </div>
                           </div>
                           {posted ? (
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {loadingEditTxId === savedTx.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              )}
                               Posted
                             </span>
                           ) : (
@@ -2265,10 +2415,13 @@ export function AiAgentWorkspace({
                               type="button"
                               size="sm"
                               className="h-7 shrink-0 gap-1 px-2.5 text-[11px]"
-                              disabled={postingDraftId === draftTx.id}
-                              onClick={() => void handlePostDraft(item.id, draftTx.id)}
+                              disabled={postingDraftId === savedTx.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePostDraft(item.id, savedTx.id);
+                              }}
                             >
-                              {postingDraftId === draftTx.id ? (
+                              {postingDraftId === savedTx.id ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
                               ) : (
                                 <Check className="h-3 w-3" />
@@ -2280,8 +2433,20 @@ export function AiAgentWorkspace({
                       );
                     })}
 
-                    {item.pendingActions?.map((action) =>
-                      action.tool === 'suggest_create_account' ? (
+                    {item.pendingActions?.map((action) => {
+                      const savedMatches = extractSavedTransactions(item.executedTools);
+                      const matchedSaved = item.resolvedIds?.includes(action.id)
+                        ? savedMatches.find(
+                            (t) =>
+                              t.toolName === action.tool &&
+                              (!action.arguments?.description ||
+                                t.description.toLowerCase() ===
+                                  String(action.arguments.description).toLowerCase()),
+                          ) ??
+                          savedMatches.find((t) => t.toolName === action.tool) ??
+                          savedMatches[savedMatches.length - 1]
+                        : undefined;
+                      return action.tool === 'suggest_create_account' ? (
                         <SuggestedAccountsCard
                           key={action.id}
                           action={action}
@@ -2315,14 +2480,16 @@ export function AiAgentWorkspace({
                           resolved={item.resolvedIds?.includes(action.id)}
                           skipped={item.skippedIds?.includes(action.id)}
                           busy={runningActionId === action.id}
+                          savedTxId={matchedSaved?.id ?? null}
+                          onOpenTx={(id) => void handleOpenTransaction(id)}
                           onQuickCreateAccount={handleCreateSuggestedAccount}
                           onApprove={(editedArgs, rememberDefaultAccount) =>
                             void handleApproveAction(item.id, action, editedArgs, rememberDefaultAccount)
                           }
                           onSkip={() => handleSkipAction(item.id, action.id)}
                         />
-                      ),
-                    )}
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -2476,6 +2643,18 @@ export function AiAgentWorkspace({
           </div>
         </>
       )}
+
+      <TransactionDialog
+        open={Boolean(editingTx)}
+        onOpenChange={(open) => {
+          if (!open) setEditingTx(null);
+        }}
+        transaction={editingTx}
+        onSuccess={() => {
+          setEditingTx(null);
+          invalidateLedgerCaches(queryClient);
+        }}
+      />
     </section>
   );
 }

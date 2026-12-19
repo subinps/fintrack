@@ -15,7 +15,6 @@ import { useAlert } from '../../src/context/AlertContext';
 import {
   usePushPreferences,
   usePushStatus,
-  useSendTestPush,
   useUpdatePushPreferences,
 } from '../../src/hooks/useQueries';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
@@ -23,7 +22,6 @@ import {
   DEFAULT_PUSH_PREFERENCES,
   registerForPushNotificationsDetailed,
   syncLocalBillReminders,
-  triggerLocalTestNotification,
   unregisterPushTokenAsync,
   type PushPreferences,
   type PushRegistrationResult,
@@ -37,13 +35,11 @@ export default function PushChannelsSettingsScreen() {
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
 
-  const [sendingTestPush, setSendingTestPush] = useState(false);
   const [pushRegDiagnostic, setPushRegDiagnostic] = useState<PushRegistrationResult | null>(null);
 
   const { data: pushPrefsData } = usePushPreferences();
   const pushPrefs = pushPrefsData ?? DEFAULT_PUSH_PREFERENCES;
   const updatePushPrefs = useUpdatePushPreferences();
-  const sendTestPush = useSendTestPush();
   const { data: pushStatus, refetch: refetchPushStatus, isRefetching: pushRefreshing } = usePushStatus(!isLocalMode && pushPrefs.enabled);
   const { data: recurringData } = useRecurringRules();
 
@@ -90,67 +86,6 @@ export default function PushChannelsSettingsScreen() {
     }
   };
 
-  const handleTestPush = async () => {
-    void selectionHaptic();
-    setSendingTestPush(true);
-    try {
-      if (isLocalMode) {
-        const { status } = await Notifications.requestPermissionsAsync();
-        if (status !== 'granted') {
-          showAlert('Permission denied', 'Allow notifications in system settings first.');
-          return;
-        }
-        await triggerLocalTestNotification();
-        snackbar.show({ message: 'Test notification sent on this device' });
-        return;
-      }
-
-      const reg = await registerForPushNotificationsDetailed({ promptPermission: true, isLocalMode: false });
-      setPushRegDiagnostic(reg);
-      if (reg.status === 'permission_denied') {
-        showAlert('Permission denied', reg.errorMessage ?? 'Allow notifications in system settings first.');
-        return;
-      }
-
-      const result = await sendTestPush.mutateAsync();
-      void refetchPushStatus();
-      if (result.sent > 0) {
-        snackbar.show({
-          message: `Test push sent to ${result.sent} registered device${result.sent === 1 ? '' : 's'}`,
-        });
-        return;
-      }
-
-      await triggerLocalTestNotification();
-      if (reg.status === 'missing_firebase') {
-        snackbar.show({
-          message: 'Local preview shown - Android remote push needs google-services.json + Expo FCM credentials',
-          tone: 'expense',
-        });
-      } else if (result.errors && result.errors.length > 0) {
-        snackbar.show({
-          message: `Local preview shown - remote push failed: ${result.errors[0]}`,
-          tone: 'expense',
-        });
-      } else if (reg.errorMessage) {
-        snackbar.show({
-          message: `Local preview shown - push registration failed: ${reg.errorMessage}`,
-          tone: 'expense',
-        });
-      } else {
-        snackbar.show({
-          message: 'Local preview shown - no active push token registered for remote push',
-          tone: 'expense',
-        });
-      }
-    } catch (error) {
-      logError('settings', error);
-      snackbar.show({ message: 'Could not send test notification', tone: 'expense' });
-    } finally {
-      setSendingTestPush(false);
-    }
-  };
-
   const statusText = !pushPrefs.enabled
     ? 'Paused'
     : isLocalMode
@@ -161,7 +96,7 @@ export default function PushChannelsSettingsScreen() {
           ? 'Push delivery needs attention'
           : pushStatus && pushStatus.activeTokenCount > 0
             ? `Active on ${pushStatus.activeTokenCount} ${pushStatus.activeTokenCount === 1 ? 'device' : 'devices'}`
-            : 'Ready - send a test alert below';
+            : 'Ready';
 
   return (
     <Screen
@@ -189,20 +124,7 @@ export default function PushChannelsSettingsScreen() {
                 thumbColor={colors.onPrimary}
               />
             }
-            divider={pushPrefs.enabled}
           />
-          {pushPrefs.enabled ? (
-            <ListItem
-              title={sendingTestPush ? 'Sending test alert…' : 'Send test notification'}
-              subtitle="Verify notifications on this device"
-              icon="paper-plane-outline"
-              iconTone={colors.primary}
-              chevron
-              onPress={() => {
-                if (!sendingTestPush) void handleTestPush();
-              }}
-            />
-          ) : null}
         </Card>
       </View>
 

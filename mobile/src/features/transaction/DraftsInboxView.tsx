@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { RefreshControl, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import Animated, { FadeOutUp, LinearTransition } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ImpactFeedbackStyle, impactHaptic } from '../../lib/haptics';
 import {
   Button,
@@ -18,7 +19,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../design-system';
-import { space } from '../../design-system/tokens';
+import { alpha, space } from '../../design-system/tokens';
 import { useBulkTransactionAction } from '../../hooks/useMcp';
 import {
   transactionAmount,
@@ -56,6 +57,7 @@ export function DraftsInboxView() {
   const { proposals, reload: reloadProposals } = useDraftAccountProposals();
   const bulk = useBulkTransactionAction();
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const draftRefreshControl = (
     <RefreshControl
@@ -85,6 +87,48 @@ export function DraftsInboxView() {
 
   const visibleIds = useMemo(() => filtered.map((entry) => entry.id), [filtered]);
 
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(visibleIds);
+      let changed = false;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [visibleIds]);
+
+  const selectedVisibleIds = useMemo(
+    () => visibleIds.filter((id) => selectedIds.has(id)),
+    [visibleIds, selectedIds],
+  );
+  const selectedCount = selectedVisibleIds.length;
+  const allVisibleSelected = visibleIds.length > 0 && selectedCount === visibleIds.length;
+
+  const toggleSelect = (id: number) => {
+    void impactHaptic(ImpactFeedbackStyle.Light);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    void impactHaptic(ImpactFeedbackStyle.Light);
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleIds));
+    }
+  };
+
+  const targetIds = selectedCount > 0 ? selectedVisibleIds : visibleIds;
+
   const approve = (ids: number[]) => {
     if (ids.length === 0) return;
     void impactHaptic(ImpactFeedbackStyle.Medium);
@@ -92,6 +136,11 @@ export function DraftsInboxView() {
       { ids, action: 'approve' },
       {
         onSuccess: () => {
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            for (const id of ids) next.delete(id);
+            return next;
+          });
           snackbar.show({
             message: ids.length === 1 ? 'Draft approved and posted' : `${ids.length} drafts approved and posted`,
             tone: 'income',
@@ -109,6 +158,11 @@ export function DraftsInboxView() {
       { ids, action: 'void' },
       {
         onSuccess: () => {
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            for (const id of ids) next.delete(id);
+            return next;
+          });
           snackbar.show({
             message: ids.length === 1 ? 'Draft rejected' : `${ids.length} drafts rejected`,
           });
@@ -195,27 +249,48 @@ export function DraftsInboxView() {
           <View style={styles.bulkTop}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
               <Text variant="eyebrow" tone="muted">
-                {filtered.length} {filtered.length === 1 ? 'DRAFT WAITING' : 'DRAFTS WAITING'}
+                {selectedCount > 0
+                  ? `${selectedCount} OF ${filtered.length} SELECTED`
+                  : `${filtered.length} ${filtered.length === 1 ? 'DRAFT WAITING' : 'DRAFTS WAITING'}`}
               </Text>
               <Money value={totalPaise} size="h2" />
             </View>
             <View style={styles.bulkActions}>
               <Button
-                label="Approve all"
+                label={selectedCount > 0 ? `Approve (${selectedCount})` : 'Approve all'}
                 size="sm"
                 icon="checkmark-done-outline"
-                disabled={bulk.isPending || visibleIds.length === 0}
-                onPress={() => approve(visibleIds)}
+                disabled={bulk.isPending || targetIds.length === 0}
+                onPress={() => approve(targetIds)}
               />
               <Button
-                label="Reject"
+                label={selectedCount > 0 ? `Reject (${selectedCount})` : 'Reject'}
                 size="sm"
                 variant="outline"
-                disabled={bulk.isPending || visibleIds.length === 0}
-                onPress={() => reject(visibleIds)}
+                disabled={bulk.isPending || targetIds.length === 0}
+                onPress={() => reject(targetIds)}
               />
             </View>
           </View>
+          {filtered.length > 1 ? (
+            <View style={styles.selectBar}>
+              <Chip
+                label={allVisibleSelected ? 'Clear selection' : 'Select all'}
+                icon={allVisibleSelected ? 'checkbox' : 'square-outline'}
+                compact
+                selected={allVisibleSelected}
+                onPress={toggleSelectAll}
+              />
+              {selectedCount > 0 && !allVisibleSelected ? (
+                <Chip
+                  label="Clear"
+                  icon="close-circle-outline"
+                  compact
+                  onPress={() => setSelectedIds(new Set())}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </Card>
       ) : null}
 
@@ -224,6 +299,7 @@ export function DraftsInboxView() {
         const amount = transactionAmount(entry);
         const flowLabel = formatDraftFlow(entry);
         const signedValue = kind === 'EXPENSE' ? -minor(amount) : minor(amount);
+        const isSelected = selectedIds.has(entry.id);
         return (
           <Animated.View
             key={entry.id}
@@ -231,9 +307,37 @@ export function DraftsInboxView() {
             layout={reduceMotion ? undefined : LinearTransition.duration(200)}
           >
             <StaggerView index={index}>
-              <Card padding={space.lg} style={styles.draftCard}>
+              <Card
+                padding={space.lg}
+                style={[
+                  styles.draftCard,
+                  isSelected
+                    ? {
+                        borderColor: alpha(colors.primary, 0.55),
+                        backgroundColor: alpha(colors.primary, 0.06),
+                      }
+                    : null,
+                ]}
+              >
             <View style={styles.draftHead}>
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Pressable
+                onPress={() => toggleSelect(entry.id)}
+                hitSlop={10}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isSelected }}
+                accessibilityLabel={`Select ${entry.description || 'draft'}`}
+                style={styles.checkboxHit}
+              >
+                <Ionicons
+                  name={isSelected ? 'checkbox' : 'square-outline'}
+                  size={22}
+                  color={isSelected ? colors.primaryStrong : colors.mutedForeground}
+                />
+              </Pressable>
+              <Pressable
+                onPress={() => router.push(`/edit-transaction/${entry.id}`)}
+                style={{ flex: 1, minWidth: 0, gap: 4 }}
+              >
                 <View style={styles.titleRow}>
                   <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
                     {entry.description || 'Untitled draft'}
@@ -245,7 +349,7 @@ export function DraftsInboxView() {
                   {flowLabel ? ` · ${flowLabel}` : ''}
                   {` · ${transactionSourceLabel(entry.source)}`}
                 </Text>
-              </View>
+              </Pressable>
               <Money
                 value={signedValue}
                 size="title"
@@ -293,8 +397,10 @@ const styles = StyleSheet.create({
   bulkCard: { gap: space.sm },
   bulkTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
   bulkActions: { flexDirection: 'row', gap: space.sm },
+  selectBar: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
   draftCard: { gap: space.md },
-  draftHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md },
+  draftHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
+  checkboxHit: { paddingTop: 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
   cardActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });

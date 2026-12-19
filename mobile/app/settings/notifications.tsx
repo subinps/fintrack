@@ -335,8 +335,8 @@ export default function NotificationsSettingsScreen() {
             divider
           />
           <ListItem
-            title="Push channels & test delivery"
-            subtitle={`${enabledCategoryCount} of 5 categories enabled · Send test alert`}
+            title="Push channels"
+            subtitle={`${enabledCategoryCount} of 5 categories enabled`}
             icon="options-outline"
             iconTone={colors.warning}
             chevron

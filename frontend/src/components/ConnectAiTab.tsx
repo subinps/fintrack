@@ -39,7 +39,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { formatINR } from '../lib/finance';
-import { useGetAccounts } from '../hooks/useQueries';
+import { useGetAccounts, type Transaction } from '../hooks/useQueries';
+import { TransactionDialog } from './TransactionDialog';
 import {
   useBulkTransactionAction,
   useClearMcpAudit,
@@ -478,6 +479,7 @@ export function ConnectAiTab() {
   const [oauthClient, setOauthClient] = useState<McpOAuthClientCreated | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpToken | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [editingDraft, setEditingDraft] = useState<Transaction | null>(null);
 
   const tokens = useMcpTokens();
   const setup = useMcpSetup();
@@ -625,8 +627,19 @@ export function ConnectAiTab() {
                     key={draft.id}
                     className="flex flex-col gap-3 rounded-xl border border-border bg-card/40 p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{draft.description}</p>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setEditingDraft(draft)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setEditingDraft(draft);
+                        }
+                      }}
+                      className="min-w-0 flex-1 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <p className="truncate text-sm font-medium hover:text-primary">{draft.description}</p>
                       <p className="mono mt-1 text-[11px] text-muted-foreground">
                         {calendarDay(draft.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                         {' · '}
@@ -634,6 +647,14 @@ export function ConnectAiTab() {
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-9 gap-1.5"
+                        onClick={() => setEditingDraft(draft)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> View / Edit
+                      </Button>
                       <Button
                         size="sm"
                         className="h-9 gap-1.5"
@@ -996,6 +1017,17 @@ export function ConnectAiTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <TransactionDialog
+        open={Boolean(editingDraft)}
+        onOpenChange={(open) => {
+          if (!open) setEditingDraft(null);
+        }}
+        transaction={editingDraft}
+        onSuccess={() => {
+          setEditingDraft(null);
+          void drafts.refetch();
+        }}
+      />
       {stepUp.dialog}
     </div>
   );

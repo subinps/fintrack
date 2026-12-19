@@ -2,7 +2,6 @@ import React from 'react';
 import { Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  Button,
   Card,
   EmptyState,
   ErrorState,
@@ -11,7 +10,6 @@ import {
   Screen,
   SectionHeader,
   SkeletonList,
-  Text,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
@@ -98,64 +96,60 @@ export default function McpAuditScreen() {
 
   return (
     <Screen
-      title="MCP Tool Audit"
-      eyebrow="AI access log"
-      subtitle="Control database logging and review recent MCP tool calls"
+      title="MCP Audit Log"
       refreshing={audit.isRefetching}
       onRefresh={() => void audit.refetch()}
     >
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Logging control" hint="Pause logging to save database space" />
-        <Card padding={space.md} style={{ gap: space.sm }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
-            <View style={{ flex: 1 }}>
-              <Text variant="body">Log MCP tool calls</Text>
-              <Text variant="caption" tone="muted">
-                {auditEnabled
-                  ? `${auditCount} log${auditCount === 1 ? '' : 's'} stored in DB`
-                  : `Paused · ${auditCount} stored in DB`}
-              </Text>
-            </View>
-            <Switch
-              value={auditEnabled}
-              onValueChange={toggleLogging}
-              disabled={settings.isLoading || updateSettings.isPending}
-              trackColor={{ false: colors.surfaceStrong, true: colors.primary }}
-            />
-          </View>
-          <Button
-            label={auditCount > 0 ? `Clear all logs (${auditCount})` : 'Clear all logs'}
-            variant="outline"
-            size="sm"
-            icon="trash-outline"
-            accent={colors.expense}
-            disabled={auditCount === 0 || clearAudit.isPending}
-            onPress={confirmClearLogs}
+      <View style={{ gap: space.xs }}>
+        <SectionHeader title="Logging" />
+        <Card padding={0}>
+          <ListItem
+            title="Log tool calls"
+            subtitle={auditEnabled ? `${auditCount} saved` : `Paused · ${auditCount} saved`}
+            icon="pulse-outline"
+            iconTone={auditEnabled ? colors.primary : colors.mutedForeground}
+            trailing={
+              <Switch
+                value={auditEnabled}
+                onValueChange={toggleLogging}
+                disabled={settings.isLoading || updateSettings.isPending}
+                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                thumbColor={colors.onPrimary}
+              />
+            }
+            divider={auditCount > 0}
           />
+          {auditCount > 0 ? (
+            <ListItem
+              title={`Clear logs (${auditCount})`}
+              icon="trash-outline"
+              iconTone={colors.expense}
+              dimmed={clearAudit.isPending}
+              onPress={clearAudit.isPending ? undefined : confirmClearLogs}
+            />
+          ) : null}
         </Card>
       </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Recent tool calls" />
+      <View style={{ gap: space.xs }}>
+        <SectionHeader title="Recent calls" />
         {audit.isError ? (
           <ErrorState message="Could not load MCP logs." onRetry={() => void audit.refetch()} />
         ) : audit.isLoading ? (
           <SkeletonList rows={5} />
         ) : (audit.data ?? []).length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="terminal-outline"
-              title="No MCP calls logged"
-              body={auditEnabled ? 'Tool calls from connected MCP clients appear here.' : 'Logging is paused - new calls are not saved.'}
-            />
-          </Card>
+          <EmptyState
+            icon="terminal-outline"
+            title="No calls logged"
+            body={auditEnabled ? 'Calls from MCP clients appear here.' : 'Logging is paused.'}
+          />
         ) : (
           <Card padding={0}>
             {(audit.data ?? []).map((entry, index) => (
               <ListItem
                 key={entry.id}
                 title={entry.tool}
-                subtitle={entry.summary ?? entry.error ?? '-'}
+                subtitle={entry.summary ?? entry.error ?? undefined}
                 meta={`${new Date(entry.createdAt).toLocaleString('en-IN', {
                   day: '2-digit',
                   month: 'short',

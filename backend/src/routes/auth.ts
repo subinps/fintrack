@@ -1021,7 +1021,7 @@ router.get('/sessions', authenticateToken, async (req: AuthRequest, res) => {
             '';
 
         const sessions = await prisma.session.findMany({
-            where: { userId: req.user!.id },
+            where: { userId: req.user!.id, rotatedAt: null },
             orderBy: { lastActive: 'desc' },
             select: {
                 id: true,
@@ -1139,16 +1139,25 @@ router.delete('/sessions/:id', authenticateToken, async (req: AuthRequest, res) 
 
         // Ensure session belongs to user
         const session = await prisma.session.findFirst({
-            where: { id: sessionId, userId }
-    });
+            where: { id: sessionId, userId },
+            select: { id: true, familyId: true },
+        });
 
         if (!session) {
             return res.status(404).json({ error: 'Session not found' });
         }
 
-        await prisma.session.delete({
-            where: { id: sessionId }
-    });
+        // Delete the whole rotation family so sibling rotated tokens can't
+        // revive the session inside the grace window or leave orphan rows.
+        if (session.familyId) {
+            await prisma.session.deleteMany({
+                where: { userId, familyId: session.familyId },
+            });
+        } else {
+            await prisma.session.delete({
+                where: { id: sessionId },
+            });
+        }
         await bumpTokenVersion(userId).catch(() => undefined);
 
         res.json({ message: 'Session revoked' });
@@ -1593,6 +1602,8 @@ type SessionRow = {
     token: string;
     device: string | null;
     ip: string | null;
+    createdAt: Date;
+    lastStrongAuthAt: Date | null;
     familyId: string | null;
     rotatedAt: Date | null;
 };
@@ -1668,6 +1679,8 @@ router.post('/refresh', authLimiter, async (req, res) => {
                     token: hashToken(rotatedRefreshToken),
                     device: live.device,
                     ip: live.ip,
+                    createdAt: live.createdAt,
+                    lastStrongAuthAt: live.lastStrongAuthAt,
                     familyId,
                 } as never,
             });

@@ -202,6 +202,11 @@ describe('M1 refresh rotation + reuse detection', () => {
     it('Bearer refresh rotates and reuse beyond the grace window kills the family', async () => {
         const me = await createUser('sec-refresh');
         const login = await api('/api/auth/login', { method: 'POST', body: { email: me.email, password: me.password } });
+        const beforeSessions = await api('/api/auth/sessions', {
+            token: login.body.accessToken,
+            headers: { 'x-refresh-token': login.body.refreshToken },
+        });
+        assert.equal(beforeSessions.status, 200);
         const first = login.body.refreshToken as string;
         const rotated = await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: first } });
         assert.equal(rotated.status, 200);
@@ -209,6 +214,16 @@ describe('M1 refresh rotation + reuse detection', () => {
         // Immediate replay inside the grace window still works (concurrent refresh).
         const grace = await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: first } });
         assert.equal(grace.status, 200);
+        // Active session list must hide rotated-out rows so rotations never duplicate entries.
+        const totalRows = await prisma.session.count({ where: { userId: me.id } });
+        assert.equal(totalRows, beforeSessions.body.length + 2, 'expected 2 rotated rows retained in DB for reuse detection');
+        const listed = await api('/api/auth/sessions', {
+            token: grace.body.accessToken,
+            headers: { 'x-refresh-token': grace.body.refreshToken },
+        });
+        assert.equal(listed.status, 200);
+        assert.equal(listed.body.length, beforeSessions.body.length, `expected ${beforeSessions.body.length} active sessions after rotation, got ${listed.body.length}`);
+        assert.equal(listed.body.filter((s: any) => s.isCurrent).length, 1);
         // Age the rotation past the grace window, then replay: family dies.
         await prisma.session.updateMany({
             where: { userId: me.id, rotatedAt: { not: null } },

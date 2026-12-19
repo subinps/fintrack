@@ -19,7 +19,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { radius, space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import {
   useCreateMcpToken,
   useDeleteMcpToken,
@@ -38,6 +38,18 @@ import { useAlert } from '../src/context/AlertContext';
 import { useAuth } from '../src/context/AuthContext';
 
 type ExpiryChoice = 'keep' | '30' | '90' | '365' | 'never';
+
+function describeTokenAccess(token: McpToken): string {
+  if (token.revokedAt) return `${token.prefix}… · Revoked`;
+  const mode = token.scopes.includes('write:transactions')
+    ? token.writeMode === 'DRAFT'
+      ? 'Draft writes'
+      : 'Direct writes'
+    : 'Read only';
+  const allowCount = token.accountAllowList?.length ?? 0;
+  const scopePart = allowCount > 0 ? ` · ${allowCount} acct` : '';
+  return `${token.prefix}… · ${mode}${scopePart}`;
+}
 
 export default function ConnectAiScreen() {
   const { colors } = useTheme();
@@ -59,6 +71,7 @@ export default function ConnectAiScreen() {
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<McpToken | null>(null);
+  const [selectedToken, setSelectedToken] = useState<McpToken | null>(null);
   const [name, setName] = useState('Claude Desktop');
   const [scope, setScope] = useState<McpScope>('read');
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
@@ -77,6 +90,7 @@ export default function ConnectAiScreen() {
   };
 
   const openEdit = (token: McpToken) => {
+    setSelectedToken(null);
     setEditing(token);
     setName(token.name);
     setScope(token.scopes.includes('write:transactions') ? 'write:transactions' : 'read');
@@ -100,7 +114,7 @@ export default function ConnectAiScreen() {
         });
         setShowForm(false);
         setEditing(null);
-        snackbar.show({ message: 'Key permissions updated', tone: 'income' });
+        snackbar.show({ message: 'Token updated', tone: 'income' });
       } else {
         const token = await createToken.mutateAsync({
           name: name.trim() || 'MCP client',
@@ -113,7 +127,7 @@ export default function ConnectAiScreen() {
         setShowForm(false);
       }
     } catch {
-      snackbar.show({ message: editing ? 'Could not update the token' : 'Could not create the token', tone: 'expense' });
+      snackbar.show({ message: editing ? 'Could not update token' : 'Could not create token', tone: 'expense' });
     }
   };
 
@@ -122,7 +136,8 @@ export default function ConnectAiScreen() {
   };
 
   const confirmRevoke = (id: string, tokenName: string) => {
-    showAlert('Revoke token', `${tokenName} loses access immediately. You can delete it afterwards to free DB space.`, [
+    setSelectedToken(null);
+    showAlert('Revoke token', `${tokenName} loses access immediately.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Revoke',
@@ -133,7 +148,8 @@ export default function ConnectAiScreen() {
   };
 
   const confirmDelete = (id: string, tokenName: string) => {
-    showAlert('Delete token permanently', `Remove ${tokenName} from the database? Any client using it stops working immediately.`, [
+    setSelectedToken(null);
+    showAlert('Delete token', `Permanently remove ${tokenName}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -154,37 +170,33 @@ export default function ConnectAiScreen() {
 
   if (isLocalMode) {
     return (
-      <Screen title="Connect AI" eyebrow="In-house & MCP access">
-        <Card padding={space.lg} style={{ gap: space.sm }}>
-          <Text variant="title">In-House fynd.money AI works offline</Text>
-          <Text variant="body" tone="muted">
-            Bring your own API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to record transactions and query your local ledger directly from this phone.
-          </Text>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Button
-              label="Open fynd.money AI"
+      <Screen title="Connect AI">
+        <View style={{ gap: space.xs }}>
+          <SectionHeader title="On-device AI" />
+          <Card padding={0}>
+            <ListItem
+              title="fynd.money AI"
+              subtitle="Chat with your local ledger"
               icon="sparkles-outline"
+              iconTone={colors.primary}
+              chevron
+              divider
               onPress={() => router.push('/ai-agent')}
-              style={{ flex: 1 }}
             />
-            <Button
-              label="Configure AI"
-              variant="outline"
+            <ListItem
+              title="AI Settings"
+              subtitle="API key, model & rules"
               icon="options-outline"
+              iconTone={colors.mutedForeground}
+              chevron
               onPress={() => router.push('/automation/settings')}
-              style={{ flex: 1 }}
             />
-          </View>
-        </Card>
+          </Card>
+        </View>
         <NeedsServer
-          feature="External MCP access"
-          title="External MCP clients need a server address"
-          body="MCP tokens let Claude Desktop or ChatGPT reach this ledger over HTTP. In local mode the ledger lives on this phone, so external clients cannot connect - use the in-house fynd.money AI above instead."
-          offlineNotes={[
-            'Everything you record, plan and report on still works without a server.',
-            'Automation and In-House AI run directly on your device ledger.',
-            'Export a JSON backup any time in Settings, then import it into a server account.',
-          ]}
+          feature="MCP access"
+          title="External MCP needs a server"
+          body="Connect a server account to use Claude Desktop, Cursor, or ChatGPT with your ledger."
           actionLabel="Open Settings"
           actionIcon="settings-outline"
           onAction={() => router.push('/settings')}
@@ -196,166 +208,105 @@ export default function ConnectAiScreen() {
   return (
     <Screen
       title="Connect AI"
-      eyebrow="MCP access"
       refreshing={tokens.isRefetching || setup.isRefetching}
       onRefresh={() => {
         void Promise.all([tokens.refetch(), setup.refetch(), settings.refetch()]);
       }}
       right={
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+        <View style={styles.headerRight}>
           <InfoButton topic="connectAi" size="xs" />
-          <Button label="New token" variant="tonal" size="sm" icon="add" onPress={openCreate} />
+          <Button label="New" variant="tonal" size="sm" icon="add" onPress={openCreate} />
         </View>
       }
     >
-      <Card padding={space.lg} style={{ gap: space.sm }}>
-        <Text variant="title">In-House fynd.money AI</Text>
-        <Text variant="body" tone="muted">
-          Chat with fynd.money directly using Gemini, OpenAI, Claude, any OpenAI-compatible key, or an offline local model to record entries via MCP tools.
-        </Text>
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button
-            label="Open fynd.money AI"
+      <View style={{ gap: space.xs }}>
+        <SectionHeader title="Assistant" />
+        <Card padding={0}>
+          <ListItem
+            title="fynd.money AI"
+            subtitle="Chat & scan receipts"
             icon="sparkles-outline"
+            iconTone={colors.primary}
+            chevron
+            divider
             onPress={() => router.push('/ai-agent')}
-            style={{ flex: 1 }}
           />
-          <Button
-            label="AI Settings"
-            variant="outline"
+          <ListItem
+            title="AI Settings"
+            subtitle="Provider, model & write mode"
             icon="options-outline"
+            iconTone={colors.mutedForeground}
+            chevron
             onPress={() => router.push('/automation/settings')}
-            style={{ flex: 1 }}
           />
-        </View>
-      </Card>
+        </Card>
+      </View>
 
-      <Card padding={space.lg} style={{ gap: space.sm }}>
-        <Text variant="title">Let an external agent read your books</Text>
-        <Text variant="body" tone="muted">
-          Connect Claude Desktop, Cursor, or any MCP client via OAuth 2.1 (Password or Google Sign-In) or a Personal Access Token.
-        </Text>
-        {setup.data ? (
-          <View style={{ gap: space.xs }}>
-            <Text variant="caption" tone="muted">
-              Endpoint
-            </Text>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: space.sm,
-                paddingHorizontal: space.md,
-                paddingVertical: space.sm,
-                borderRadius: radius.sm,
-                borderCurve: 'continuous',
-                backgroundColor: colors.surfaceStrong,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: colors.border,
-              }}
-            >
-              <Text variant="caption" selectable style={{ flex: 1 }}>
-                {setup.data.url}
-              </Text>
-              <Button
-                label="Share"
-                variant="outline"
-                size="sm"
-                icon="share-outline"
-                onPress={() => void share(setup.data!.url, 'MCP endpoint')}
-              />
-            </View>
-            <Text variant="caption" tone="muted">
-              {setup.data.tools.length} tools exposed · OAuth 2.1 (Password or Google) or Bearer PAT
-            </Text>
-          </View>
-        ) : null}
-      </Card>
-
-      {created ? (
-        <View style={{ gap: space.sm }}>
-          <Chip label="Shown once" tone={colors.surfaceStrong} toneText={colors.warning} />
-          <Text variant="title">Copy this token now</Text>
-          <Text variant="body" tone="muted">
-            It is not stored in readable form. Paste it into your MCP client config.
+      {setup.data ? (
+        <View style={{ gap: space.xs }}>
+          <SectionHeader title="MCP server" />
+          <Card padding={0}>
+            <ListItem
+              title="Endpoint"
+              subtitle={setup.data.url}
+              subtitleNumberOfLines={1}
+              icon="link-outline"
+              iconTone={colors.primary}
+              trailing={
+                <Button
+                  label="Share"
+                  variant="ghost"
+                  size="sm"
+                  icon="share-outline"
+                  onPress={() => void share(setup.data!.url, 'MCP endpoint')}
+                />
+              }
+              onPress={() => void share(setup.data!.url, 'MCP endpoint')}
+            />
+          </Card>
+          <Text variant="caption" tone="muted" style={styles.sectionNote}>
+            {setup.data.tools.length} tools · OAuth 2.1 or Bearer token
           </Text>
-          <Text variant="body" selectable style={{ letterSpacing: 0.5 }}>
-            {created.token}
-          </Text>
-          <Button
-            label="Share token"
-            variant="tonal"
-            icon="share-outline"
-            onPress={() => void share(created.token, 'MCP token')}
-          />
-          <Button
-            label="Share client config"
-            variant="tonal"
-            icon="code-slash-outline"
-            onPress={() =>
-              void share(
-                typeof created.setup.claudeDesktop === 'string'
-                  ? created.setup.claudeDesktop
-                  : JSON.stringify(created.setup.claudeDesktop, null, 2),
-                'MCP client config',
-              )
-            }
-          />
-          <Button label="Done" variant="ghost" onPress={() => setCreated(null)} />
         </View>
       ) : null}
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Access tokens" hint="Edit permissions, revoke, or delete" />
+      <View style={{ gap: space.xs }}>
+        <SectionHeader title="Access tokens" />
         {tokens.isError ? (
-          <ErrorState message="Could not load MCP tokens." onRetry={() => void tokens.refetch()} />
+          <ErrorState message="Could not load tokens." onRetry={() => void tokens.refetch()} />
         ) : tokens.isLoading ? (
           <SkeletonList rows={3} />
         ) : rows.length === 0 ? (
           <EmptyState
-            icon="hardware-chip-outline"
+            icon="key-outline"
             title="No tokens yet"
-            body="Issue a read-only token first; add write access only when an agent needs to draft transactions."
-            actionLabel="Create token"
+            body="Create a token to connect Claude Desktop, Cursor, or another MCP client."
+            actionLabel="New token"
             onAction={openCreate}
           />
         ) : (
           <Card padding={0}>
             {rows.map((token, index) => {
               const revoked = Boolean(token.revokedAt);
-              const allowCount = token.accountAllowList?.length ?? 0;
               return (
                 <ListItem
                   key={token.id}
-                  title={revoked ? `${token.name} (Revoked)` : token.name}
-                  subtitle={`${token.prefix}… · ${token.scopes.includes('write:transactions') ? (token.writeMode === 'DRAFT' ? 'drafts' : 'direct') : 'read only'}${allowCount ? ` · ${allowCount} acct` : ''}`}
-                  meta={token.lastUsedAt ? `Last used ${new Date(token.lastUsedAt).toLocaleDateString('en-IN')}` : 'Never used'}
+                  title={token.name}
+                  subtitle={describeTokenAccess(token)}
+                  subtitleNumberOfLines={1}
+                  meta={
+                    token.lastUsedAt
+                      ? `Used ${new Date(token.lastUsedAt).toLocaleDateString('en-IN')}`
+                      : 'Never used'
+                  }
                   icon="key-outline"
                   iconTone={revoked ? colors.mutedForeground : colors.primary}
-                  trailing={
-                    <View style={{ flexDirection: 'row', gap: 4 }}>
-                      {!revoked ? (
-                        <>
-                          <Button label="Edit" variant="ghost" size="sm" onPress={() => openEdit(token)} />
-                          <Button
-                            label="Revoke"
-                            variant="ghost"
-                            size="sm"
-                            accent={colors.warning}
-                            onPress={() => confirmRevoke(token.id, token.name)}
-                          />
-                        </>
-                      ) : null}
-                      <Button
-                        label="Delete"
-                        variant="ghost"
-                        size="sm"
-                        accent={colors.expense}
-                        onPress={() => confirmDelete(token.id, token.name)}
-                      />
-                    </View>
-                  }
+                  dimmed={revoked}
+                  badge={revoked ? 'Revoked' : undefined}
+                  badgeTone={revoked ? colors.mutedForeground : undefined}
+                  chevron
                   divider={index < rows.length - 1}
+                  onPress={() => setSelectedToken(token)}
                 />
               );
             })}
@@ -363,16 +314,12 @@ export default function ConnectAiScreen() {
         )}
       </View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Audit & activity" hint="Inspect recent calls & control DB logging" />
+      <View style={{ gap: space.xs }}>
+        <SectionHeader title="Activity" />
         <Card padding={0}>
           <ListItem
-            title="MCP tool call audit log"
-            subtitle={
-              auditEnabled
-                ? `${auditCount} log${auditCount === 1 ? '' : 's'} recorded · Logging active`
-                : `Logging paused · ${auditCount} stored`
-            }
+            title="Audit log"
+            subtitle={auditEnabled ? `${auditCount} recorded` : `Paused · ${auditCount} saved`}
             icon="terminal-outline"
             iconTone={auditEnabled ? colors.primary : colors.mutedForeground}
             chevron
@@ -382,17 +329,100 @@ export default function ConnectAiScreen() {
       </View>
 
       <Sheet
+        visible={Boolean(selectedToken)}
+        onClose={() => setSelectedToken(null)}
+        title={selectedToken?.name ?? 'Token'}
+        description={selectedToken ? describeTokenAccess(selectedToken) : undefined}
+      >
+        {selectedToken ? (
+          <View style={{ gap: space.xs }}>
+            <Card padding={0}>
+              {!selectedToken.revokedAt ? (
+                <>
+                  <ListItem
+                    title="Edit permissions"
+                    icon="create-outline"
+                    iconTone={colors.primary}
+                    chevron
+                    divider
+                    onPress={() => openEdit(selectedToken)}
+                  />
+                  <ListItem
+                    title="Revoke access"
+                    icon="ban-outline"
+                    iconTone={colors.warning}
+                    divider
+                    onPress={() => confirmRevoke(selectedToken.id, selectedToken.name)}
+                  />
+                </>
+              ) : null}
+              <ListItem
+                title="Delete permanently"
+                icon="trash-outline"
+                iconTone={colors.expense}
+                onPress={() => confirmDelete(selectedToken.id, selectedToken.name)}
+              />
+            </Card>
+          </View>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={Boolean(created)}
+        onClose={() => setCreated(null)}
+        title="Copy token now"
+        description="Shown once — paste it into your MCP client."
+      >
+        {created ? (
+          <View style={{ gap: space.md }}>
+            <View
+              style={[
+                styles.tokenBox,
+                {
+                  backgroundColor: alpha(colors.foreground, 0.05),
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text variant="caption" selectable style={styles.tokenText}>
+                {created.token}
+              </Text>
+            </View>
+            <View style={{ gap: space.xs }}>
+              <Button
+                label="Share token"
+                icon="share-outline"
+                fullWidth
+                onPress={() => void share(created.token, 'MCP token')}
+              />
+              <Button
+                label="Share client config"
+                variant="outline"
+                icon="code-slash-outline"
+                fullWidth
+                onPress={() =>
+                  void share(
+                    typeof created.setup.claudeDesktop === 'string'
+                      ? created.setup.claudeDesktop
+                      : JSON.stringify(created.setup.claudeDesktop, null, 2),
+                    'MCP client config',
+                  )
+                }
+              />
+              <Button label="Done" variant="ghost" fullWidth onPress={() => setCreated(null)} />
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
+
+      <Sheet
         visible={showForm}
         onClose={() => {
           setShowForm(false);
           setEditing(null);
         }}
-        title={editing ? 'Edit key permissions' : 'New access token'}
-        description={
-          editing
-            ? 'Changes apply immediately on the next MCP call.'
-            : 'Start read-only. Write access can draft rather than post.'
-        }
+        title={editing ? 'Edit token' : 'New token'}
+        description={editing ? 'Updates apply immediately.' : 'Start read-only or draft writes.'}
       >
         <View style={{ gap: space.md }}>
           <TextField label="Name" value={name} onChangeText={setName} placeholder="e.g. Claude Desktop" autoFocus />
@@ -400,7 +430,7 @@ export default function ConnectAiScreen() {
             <Text variant="caption" tone="muted">
               Access
             </Text>
-            <View style={{ flexDirection: 'row', gap: space.xs }}>
+            <View style={styles.chipRow}>
               <Chip label="Read only" selected={scope === 'read'} onPress={() => setScope('read')} />
               <Chip label="Read + write" selected={scope === 'write:transactions'} onPress={() => setScope('write:transactions')} />
             </View>
@@ -408,9 +438,9 @@ export default function ConnectAiScreen() {
           {scope === 'write:transactions' ? (
             <View style={{ gap: space.xs }}>
               <Text variant="caption" tone="muted">
-                Writes land as
+                Write mode
               </Text>
-              <View style={{ flexDirection: 'row', gap: space.xs }}>
+              <View style={styles.chipRow}>
                 <Chip label="Drafts" selected={writeMode === 'DRAFT'} onPress={() => setWriteMode('DRAFT')} />
                 <Chip label="Direct" selected={writeMode === 'DIRECT'} onPress={() => setWriteMode('DIRECT')} />
               </View>
@@ -420,20 +450,20 @@ export default function ConnectAiScreen() {
             <Text variant="caption" tone="muted">
               Expires
             </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+            <View style={styles.chipWrap}>
               {editing ? <Chip label="Keep" selected={expiry === 'keep'} onPress={() => setExpiry('keep')} /> : null}
-              <Chip label="30 days" selected={expiry === '30'} onPress={() => setExpiry('30')} />
-              <Chip label="90 days" selected={expiry === '90'} onPress={() => setExpiry('90')} />
-              <Chip label="1 year" selected={expiry === '365'} onPress={() => setExpiry('365')} />
+              <Chip label="30d" selected={expiry === '30'} onPress={() => setExpiry('30')} />
+              <Chip label="90d" selected={expiry === '90'} onPress={() => setExpiry('90')} />
+              <Chip label="1y" selected={expiry === '365'} onPress={() => setExpiry('365')} />
               <Chip label="Never" selected={expiry === 'never'} onPress={() => setExpiry('never')} />
             </View>
           </View>
           {(accounts.data ?? []).length > 0 ? (
             <View style={{ gap: space.xs }}>
               <Text variant="caption" tone="muted">
-                Limit to accounts (empty = all)
+                Accounts (none = all)
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              <View style={styles.chipWrap}>
                 {(accounts.data ?? []).map((acct) => {
                   const selected = allowList.includes(acct.id);
                   return (
@@ -454,7 +484,7 @@ export default function ConnectAiScreen() {
             </View>
           ) : null}
           <Button
-            label={editing ? 'Save permissions' : 'Create token'}
+            label={editing ? 'Save' : 'Create token'}
             fullWidth
             loading={createToken.isPending || updateToken.isPending}
             onPress={() => void submitForm()}
@@ -464,3 +494,17 @@ export default function ConnectAiScreen() {
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  sectionNote: { paddingHorizontal: space.xs },
+  chipRow: { flexDirection: 'row', gap: space.xs },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  tokenBox: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.md,
+  },
+  tokenText: { fontFamily: 'monospace', letterSpacing: 0.4 },
+});

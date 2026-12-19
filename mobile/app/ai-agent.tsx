@@ -168,6 +168,7 @@ const WRITE_TX_TOOLS = new Set([
   'quick_add_expense',
   'post_transaction',
   'create_transaction',
+  'transfer_between_accounts',
   'update_transaction',
 ]);
 
