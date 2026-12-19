@@ -310,9 +310,10 @@ test('openrouter defaults to openrouter/free and live model merge drops retired 
     }
 });
 
-test('callProviderTurn routes first-class nvidia NIM requests to integrate.api.nvidia.com', async () => {
+test('callProviderTurn routes first-class nvidia NIM requests to integrate.api.nvidia.com and upgrades retired models', async () => {
     const nvidiaPreset = PROVIDER_PRESETS.find((p) => p.id === 'nvidia');
     assert.equal(nvidiaPreset?.id, 'nvidia');
+    assert.equal(nvidiaPreset?.defaultModel, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
     let seenUrl = '';
     let seenBody: Record<string, unknown> | null = null;
     const result = await callProviderTurn({
@@ -333,9 +334,48 @@ test('callProviderTurn routes first-class nvidia NIM requests to integrate.api.n
     });
 
     assert.equal(seenUrl, 'https://integrate.api.nvidia.com/v1/chat/completions');
-    assert.equal(seenBody?.['model'], 'meta/llama-3.3-70b-instruct');
+    assert.equal(seenBody?.['model'], 'nvidia/nemotron-3.5-super-vl-120b-a12b');
     assert.equal(result.provider, 'nvidia');
     assert.equal(result.text, 'NIM ready.');
+});
+
+test('callProviderTurn retries NVIDIA NIM 404/410 on default model and gives actionable permission guidance if fallback fails', async () => {
+    const tried: string[] = [];
+    const recovered = await callProviderTurn({
+        config: {
+            provider: 'nvidia',
+            apiKey: 'nvapi-secret',
+            model: 'vendor/retired-model',
+        },
+        messages: [{ role: 'user', content: 'Hi' }],
+        fetchImpl: (async (_url: string | URL, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body ?? '{}')) as { model: string };
+            tried.push(body.model);
+            if (body.model === 'vendor/retired-model') {
+                return new Response('404 page not found', { status: 404 });
+            }
+            return new Response(
+                JSON.stringify({ choices: [{ message: { content: 'Recovered.' } }] }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+        }) as typeof fetch,
+    });
+    assert.deepEqual(tried, ['vendor/retired-model', 'nvidia/nemotron-3.5-super-vl-120b-a12b']);
+    assert.equal(recovered.text, 'Recovered.');
+
+    await assert.rejects(
+        () =>
+            callProviderTurn({
+                config: {
+                    provider: 'nvidia',
+                    apiKey: 'nvapi-secret',
+                    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+                },
+                messages: [{ role: 'user', content: 'Hi' }],
+                fetchImpl: (async () => new Response('404 page not found', { status: 404 })) as typeof fetch,
+            }),
+        /Public API Endpoints/i,
+    );
 });
 
 test('parseNotificationsWithByok wraps untrusted notifications and escapes tag breakout attempts', async () => {

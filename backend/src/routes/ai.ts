@@ -5,7 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
 import { decryptSecretsAny, encryptSecrets } from '../services/automation';
-import { callProviderTurn, classifyChatModel, listAvailableProviderModels, probeProviderHealth, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
+import { callProviderTurn, classifyChatModel, listAvailableProviderModels, normalizeNvidiaModel, probeProviderHealth, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
 import {
     executeUserMcpTool,
     listUserMcpTools,
@@ -104,8 +104,14 @@ async function loadDecryptedAiSettings(userId: string): Promise<z.infer<typeof s
     const raw = decryptSecretsAny(user.aiConfigEncrypted, user.aiConfigIv, [`user:${userId}`, 'global']) as Record<string, unknown>;
     const parsed = syncedAiSettingsSchema.safeParse(raw);
     if (!parsed.success) return null;
+    const data = parsed.data;
+    data.entries.nvidia = {
+        ...data.entries.nvidia,
+        model: normalizeNvidiaModel(data.entries.nvidia.model),
+        visionModel: normalizeNvidiaModel(data.entries.nvidia.visionModel),
+    };
     return {
-        ...parsed.data,
+        ...data,
         updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
     };
 }
@@ -159,8 +165,8 @@ const syncedAiSettingsSchema = z.object({
         }),
         nvidia: providerEntrySchema.default({
             apiKey: '',
-            model: 'meta/llama-3.3-70b-instruct',
-            visionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+            model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+            visionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
             baseUrl: 'https://integrate.api.nvidia.com/v1',
         }),
         openai: providerEntrySchema.default({ apiKey: '', model: 'gpt-4.1-mini', visionModel: 'gpt-4.1-mini', baseUrl: '' }),

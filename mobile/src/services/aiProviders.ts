@@ -76,14 +76,14 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     id: 'nvidia',
     label: 'NVIDIA NIM',
     shortLabel: 'NVIDIA',
-    defaultModel: 'meta/llama-3.3-70b-instruct',
-    defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+    defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    defaultVisionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     suggestedModels: [
-      'meta/llama-3.3-70b-instruct',
-      'nvidia/llama-3.1-nemotron-70b-instruct',
-      'deepseek-ai/deepseek-r1',
-      'nvidia/llama-3.2-90b-vision-instruct',
-      'qwen/qwen2.5-72b-instruct',
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia/nemotron-3-ultra-550b-a55b',
+      'qwen/qwen4-35b-a3b',
+      'google/gemma-3-12b-it',
     ],
     requiresApiKey: true,
     supportsBaseUrl: false,
@@ -95,7 +95,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
       'Generate a key starting with nvapi-… and paste it below.',
       'Tap Fetch models to load all active NIM text & vision models.',
     ],
-    hint: 'Fast hosted Llama, Nemotron, DeepSeek & VLM models on build.nvidia.com.',
+    hint: 'Fast hosted Nemotron, Qwen & Gemma models on build.nvidia.com.',
   },
   {
     id: 'openai',
@@ -355,6 +355,23 @@ export async function setActiveAiEngine(
   }
 }
 
+const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+const RETIRED_NVIDIA_MODELS = new Set([
+  'meta/llama-3.3-70b-instruct',
+  'nvidia/llama-3.1-nemotron-70b-instruct',
+  'deepseek-ai/deepseek-r1',
+  'nvidia/llama-3.2-90b-vision-instruct',
+  'qwen/qwen2.5-72b-instruct',
+]);
+const NON_CHAT_NVIDIA_MODEL_RE =
+  /(embed|retriever|rerank|guard|safety-guard|video-detector|nvclip|translate|gliner|ising-calibration)/i;
+
+function normalizeNvidiaModel(model: string | undefined): string {
+  const trimmed = (model ?? '').trim();
+  if (!trimmed || RETIRED_NVIDIA_MODELS.has(trimmed)) return NVIDIA_DEFAULT_MODEL;
+  return trimmed;
+}
+
 export async function getProviderCredentials(provider: CloudProviderId): Promise<{
   apiKey: string;
   model: string;
@@ -370,11 +387,13 @@ export async function getProviderCredentials(provider: CloudProviderId): Promise
     provider === 'gemini' ? SecureStore.getItemAsync(LEGACY_GEMINI_KEY) : Promise.resolve(null),
   ]);
 
+  const rawModel = (storedModel ?? preset.defaultModel).trim() || preset.defaultModel;
+  const rawVision =
+    (storedVisionModel ?? preset.defaultVisionModel).trim() || preset.defaultVisionModel;
   return {
     apiKey: (storedKey ?? legacyGemini ?? '').trim(),
-    model: (storedModel ?? preset.defaultModel).trim() || preset.defaultModel,
-    visionModel:
-      (storedVisionModel ?? preset.defaultVisionModel).trim() || preset.defaultVisionModel,
+    model: provider === 'nvidia' ? normalizeNvidiaModel(rawModel) : rawModel,
+    visionModel: provider === 'nvidia' ? normalizeNvidiaModel(rawVision) : rawVision,
     baseUrl: (storedUrl ?? preset.defaultBaseUrl ?? '').trim(),
   };
 }
@@ -1052,7 +1071,7 @@ export async function callCloudProviderDirect(params: {
     }
     const res = await fetchWithTimeout(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, 30_000);
     if (!res.ok) {
-      return { ok: false as const, error: await readProviderError(res) };
+      return { ok: false as const, status: res.status, error: await readProviderError(res) };
     }
     const payload = (await res.json()) as {
       choices?: Array<{
@@ -1065,12 +1084,24 @@ export async function callCloudProviderDirect(params: {
     return { ok: true as const, payload, model: targetModel };
   };
 
-  let attempt = await invokeOpenAiCompatible(model);
+  const effectiveModel = params.provider === 'nvidia' ? normalizeNvidiaModel(model) : model;
+  let attempt = await invokeOpenAiCompatible(effectiveModel);
+  if (
+    !attempt.ok &&
+    params.provider === 'nvidia' &&
+    (attempt.status === 404 || attempt.status === 410) &&
+    effectiveModel !== NVIDIA_DEFAULT_MODEL
+  ) {
+    const retry = await invokeOpenAiCompatible(NVIDIA_DEFAULT_MODEL);
+    if (retry.ok) {
+      attempt = retry;
+    }
+  }
   if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
     const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
     if (isOpenRouter) {
-      const preferFree = model.includes(':free') || model === 'openrouter/free';
-      const candidates = await fetchOpenRouterVisionModels(preferFree, tools.length > 0, model);
+      const preferFree = effectiveModel.includes(':free') || effectiveModel === 'openrouter/free';
+      const candidates = await fetchOpenRouterVisionModels(preferFree, tools.length > 0, effectiveModel);
       for (const fallbackModel of candidates) {
         const retry = await invokeOpenAiCompatible(fallbackModel);
         if (retry.ok) {
@@ -1081,10 +1112,15 @@ export async function callCloudProviderDirect(params: {
     }
     if (!attempt.ok) {
       throw new Error(
-        `Model "${model}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4.1 mini, Claude, NVIDIA Vision, or OpenRouter openrouter/free).`,
+        `Model "${effectiveModel}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4.1 mini, Claude, NVIDIA Vision, or OpenRouter openrouter/free).`,
       );
     }
   } else if (!attempt.ok) {
+    if (params.provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {
+      throw new Error(
+        `NVIDIA NIM returned ${attempt.status} for model "${effectiveModel}" (${attempt.error}). Tap Fetch models to pick an active model, or check Public API Endpoints access at build.nvidia.com/settings/api-keys.`,
+      );
+    }
     throw new Error(`Provider error: ${attempt.error}`);
   }
 
@@ -1273,7 +1309,9 @@ export async function listProviderModels(params: {
         params.provider === 'openai'
           ? /^(gpt-|o1|o3|o4|chatgpt-)/i.test(m.id) &&
             !/(realtime|audio|tts|whisper|embedding|dall-e|moderation|transcribe)/i.test(m.id)
-          : true,
+          : params.provider === 'nvidia'
+            ? !NON_CHAT_NVIDIA_MODEL_RE.test(m.id)
+            : true,
       )
       .map((m) => {
         const modalities = Array.isArray(m.architecture?.input_modalities)

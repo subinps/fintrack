@@ -252,21 +252,21 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
     id: 'nvidia',
     label: 'NVIDIA NIM',
     shortLabel: 'NVIDIA',
-    defaultModel: 'meta/llama-3.3-70b-instruct',
-    defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+    defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    defaultVisionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     suggestedModels: [
-      'meta/llama-3.3-70b-instruct',
-      'nvidia/llama-3.1-nemotron-70b-instruct',
-      'deepseek-ai/deepseek-r1',
-      'nvidia/llama-3.2-90b-vision-instruct',
-      'qwen/qwen2.5-72b-instruct',
+      'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia/nemotron-3-ultra-550b-a55b',
+      'qwen/qwen4-35b-a3b',
+      'google/gemma-3-12b-it',
     ],
     requiresApiKey: true,
     supportsBaseUrl: false,
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
     keyUrl: 'https://build.nvidia.com/settings/api-keys',
     keyPortalLabel: 'Get NVIDIA NIM key',
-    hint: 'Fast hosted Llama, Nemotron, DeepSeek & VLM models via integrate.api.nvidia.com.',
+    hint: 'Fast hosted Nemotron, Qwen & Gemma models via integrate.api.nvidia.com.',
   },
   {
     id: 'openai',
@@ -336,8 +336,8 @@ export function defaultStoredAiConfig(): StoredAiAgentConfig {
       nvidia: {
         apiKey: '',
         hasApiKey: false,
-        model: 'meta/llama-3.3-70b-instruct',
-        visionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+        model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        visionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
         baseUrl: 'https://integrate.api.nvidia.com/v1',
       },
       openai: {
@@ -362,6 +362,26 @@ export function defaultStoredAiConfig(): StoredAiAgentConfig {
         baseUrl: 'https://api.groq.com/openai/v1',
       },
     },
+  };
+}
+
+const RETIRED_NVIDIA_MODELS = new Set([
+  'meta/llama-3.3-70b-instruct',
+  'nvidia/llama-3.1-nemotron-70b-instruct',
+  'deepseek-ai/deepseek-r1',
+  'nvidia/llama-3.2-90b-vision-instruct',
+  'qwen/qwen2.5-72b-instruct',
+]);
+
+function normalizeNvidiaEntry(entry: StoredProviderEntry): StoredProviderEntry {
+  const fallback = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  return {
+    ...entry,
+    model: !entry.model?.trim() || RETIRED_NVIDIA_MODELS.has(entry.model.trim()) ? fallback : entry.model,
+    visionModel:
+      !entry.visionModel?.trim() || RETIRED_NVIDIA_MODELS.has(entry.visionModel.trim())
+        ? fallback
+        : entry.visionModel,
   };
 }
 
@@ -400,7 +420,7 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
       entries: {
         gemini: stripEntrySecrets({ ...base.entries.gemini, ...(parsed.entries?.gemini ?? {}) }),
         openrouter: stripEntrySecrets({ ...base.entries.openrouter, ...(parsed.entries?.openrouter ?? {}) }),
-        nvidia: stripEntrySecrets({ ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) }),
+        nvidia: normalizeNvidiaEntry(stripEntrySecrets({ ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) })),
         openai: stripEntrySecrets({ ...base.entries.openai, ...(parsed.entries?.openai ?? {}) }),
         anthropic: stripEntrySecrets({ ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) }),
         openai_compatible: stripEntrySecrets({

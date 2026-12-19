@@ -66,7 +66,7 @@ describe('SEC-13 backend AI settings redaction & server-side key resolution', ()
                 entries: {
                     gemini: { apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' },
                     openrouter: { apiKey: 'sk-or-v1-super-secret-9988', model: 'openrouter/free', visionModel: 'openrouter/free', baseUrl: '' },
-                    nvidia: { apiKey: '', model: 'meta/llama-3.3-70b-instruct', visionModel: 'nvidia/llama-3.2-90b-vision-instruct', baseUrl: '' },
+                    nvidia: { apiKey: '', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', visionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b', baseUrl: '' },
                     openai: { apiKey: '', model: 'gpt-4.1-mini', visionModel: 'gpt-4.1-mini', baseUrl: '' },
                     anthropic: { apiKey: '', model: 'claude-sonnet-4-20250514', visionModel: 'claude-sonnet-4-20250514', baseUrl: '' },
                     openai_compatible: { apiKey: '', model: 'llama-3.3-70b-versatile', visionModel: 'llama-3.2-90b-vision-preview', baseUrl: '' },
@@ -101,7 +101,7 @@ describe('SEC-13 backend AI settings redaction & server-side key resolution', ()
                 entries: {
                     gemini: { apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' },
                     openrouter: { apiKey: '__KEEP__', model: 'openrouter/free', visionModel: 'openrouter/free', baseUrl: '' },
-                    nvidia: { apiKey: '', model: 'meta/llama-3.3-70b-instruct', visionModel: 'nvidia/llama-3.2-90b-vision-instruct', baseUrl: '' },
+                    nvidia: { apiKey: '', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', visionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b', baseUrl: '' },
                     openai: { apiKey: '', model: 'gpt-4.1-mini', visionModel: 'gpt-4.1-mini', baseUrl: '' },
                     anthropic: { apiKey: '', model: 'claude-sonnet-4-20250514', visionModel: 'claude-sonnet-4-20250514', baseUrl: '' },
                     openai_compatible: { apiKey: '', model: 'llama-3.3-70b-versatile', visionModel: 'llama-3.2-90b-vision-preview', baseUrl: '' },

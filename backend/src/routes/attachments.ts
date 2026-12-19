@@ -27,9 +27,10 @@ import {
 
 const router = createAsyncRouter();
 
-const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'application/pdf']);
+export const ALLOWED_ATTACHMENT_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'application/pdf']);
+const ALLOWED = ALLOWED_ATTACHMENT_MIMES;
 
-const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
+export const MAX_STORAGE_BYTES = 50 * 1024 * 1024;
 // Types we are willing to hand back to the browser as inline content.
 const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
 
@@ -57,7 +58,7 @@ const shape = (attachment: { id: string; transactionId: number | null; filename:
 // Resolve the user's active external storage connection, if any. Users who
 // connected Google Drive or Telegram store receipts there and are not bound by
 // the 50 MB platform quota; a broken connection falls back to platform storage.
-async function resolveUserBackend(
+export async function resolveUserBackend(
     userId: string,
     provider?: StorageProviderId,
 ): Promise<{ backend: UserStorageBackend | null; connectionId: string | null }> {

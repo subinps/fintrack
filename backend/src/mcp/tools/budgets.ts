@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import {
+    acknowledgePlanWarning,
     computePlanStatus,
     createPlan,
     deletePlan,
+    evaluatePlanWarnings,
     findPlan,
     findPlanByName,
     planOverview,
@@ -12,6 +14,7 @@ import {
     updatePlan,
     type LineInput,
 } from '../../services/budget-plans';
+import { BUDGET_TEMPLATES } from '../../services/budgets';
 import { accountFromRef, accountRef, moneyInput, monthInput, rupeesToPaise, type ToolContext } from '../lib';
 
 const planRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Budget plan id or name');
@@ -255,6 +258,97 @@ export function registerBudgetTools({ userId, read, write }: ToolContext) {
                 accountIds: warning.line?.accountIds ?? [],
                 createdAt: warning.createdAt,
             }));
+        }
+    );
+
+    read(
+        'list_budget_templates',
+        'Starter budget allocation templates (e.g. 50/30/20).',
+        {},
+        async () => BUDGET_TEMPLATES
+    );
+
+    write(
+        'check_budget_plan_warnings',
+        'Evaluate budget plans right now and generate any new threshold warnings.',
+        {},
+        async () => {
+            const result = await evaluatePlanWarnings(userId);
+            return { ...result, _summary: `checked warnings: ${result.created} created` };
+        }
+    );
+
+    write(
+        'acknowledge_budget_warning',
+        'Acknowledge/dismiss a budget plan warning.',
+        {
+            budget: planRef,
+            warning_id: z.string().trim().min(1),
+        },
+        async (input: any) => {
+            const plan = await resolvePlan(userId, input.budget);
+            await acknowledgePlanWarning(userId, plan.id, input.warning_id);
+            return { ok: true, warningId: input.warning_id, _summary: `acknowledged warning ${input.warning_id}` };
+        }
+    );
+
+    read(
+        'get_budget_weekly',
+        'Read weekly income entries for a budget plan in a given month (YYYY-MM).',
+        { budget: planRef, month: monthInput },
+        async (input: any) => {
+            const plan = await resolvePlan(userId, input.budget);
+            const rows = await prisma.budgetWeek.findMany({
+                where: { planId: plan.id, monthKey: input.month },
+                orderBy: { weekIndex: 'asc' },
+            });
+            return rows.map((r) => ({
+                weekIndex: r.weekIndex,
+                weekStart: r.weekStart.toISOString().slice(0, 10),
+                amountPaise: r.incomePaise.toString(),
+            }));
+        }
+    );
+
+    write(
+        'set_budget_weekly',
+        'Set weekly income entries for a budget plan in a given month (YYYY-MM).',
+        {
+            budget: planRef,
+            month: monthInput,
+            weeks: z
+                .array(
+                    z.object({
+                        week_index: z.number().int().min(1).max(6),
+                        week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+                        amount: moneyInput,
+                    }),
+                )
+                .min(1)
+                .max(6),
+        },
+        async (input: any) => {
+            const plan = await resolvePlan(userId, input.budget);
+            const [year, mon] = String(input.month).split('-').map(Number);
+            const defaultWeekStart = (weekIndex: number) => {
+                const day = Math.min(28, 1 + (weekIndex - 1) * 7);
+                return new Date(Date.UTC(year, mon - 1, day));
+            };
+            await prisma.$transaction([
+                prisma.budgetWeek.deleteMany({ where: { planId: plan.id, monthKey: input.month } }),
+                ...input.weeks.map((w: any) =>
+                    prisma.budgetWeek.create({
+                        data: {
+                            planId: plan.id,
+                            monthKey: input.month,
+                            weekIndex: w.week_index,
+                            weekStart: w.week_start ? new Date(`${w.week_start}T00:00:00.000Z`) : defaultWeekStart(w.week_index),
+                            incomePaise: rupeesToPaise(w.amount),
+                        },
+                    }),
+                ),
+            ]);
+            return { plan: plan.name, month: input.month, weeksUpdated: input.weeks.length, _summary: `updated weekly income for ${plan.name} (${input.month})` };
         }
     );
 }

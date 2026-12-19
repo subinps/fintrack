@@ -186,7 +186,7 @@ router.post('/hooks/:id', writeLimiter, async (req, res) => {
 router.use(authenticateToken);
 
 /** Starter scripts for the empty state; they only reference accounts by name. */
-const TEMPLATES = [
+export const AUTOMATION_TEMPLATES = [
     {
         id: 'pay-yourself-first',
         name: 'Pay yourself first',
@@ -480,7 +480,7 @@ end`,
 
 router.get('/templates', readLimiter, (_req, res) => {
     res.json({
-        data: TEMPLATES.map((template) => ({
+        data: AUTOMATION_TEMPLATES.map((template) => ({
             ...template,
             limits: { maxPosts: MAX_POSTS_PER_RUN, maxSteps: MAX_STEPS_PER_RUN, maxLogs: MAX_LOGS_PER_RUN },
         })),

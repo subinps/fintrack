@@ -161,4 +161,96 @@ export function registerRecurringTools({ userId, token, read, write }: ToolConte
             }));
         }
     );
+
+    write(
+        'skip_next_recurring',
+        'Skip the next scheduled occurrence of a recurring rule and advance it to the following date.',
+        { rule: ruleRef },
+        async (input: any) => {
+            const rule = await resolveRule(userId, input.rule);
+            const next = nextDueAfter(rule, rule.nextRunAt);
+            const updated = await prisma.recurringRule.update({
+                where: { id: rule.id },
+                data: { nextRunAt: next ?? rule.nextRunAt, ...(next ? {} : { isActive: false }) },
+            });
+            return { ...ruleView(updated), _summary: `skipped next occurrence of ${rule.name}` };
+        }
+    );
+
+    write(
+        'create_recurring_from_transaction',
+        'Turn an existing transaction into a recurring rule.',
+        {
+            transaction_id: z.number().int().positive(),
+            name: z.string().trim().min(1).max(120).optional(),
+            rrule: z.string().trim().min(3).describe('e.g. FREQ=MONTHLY;BYMONTHDAY=1'),
+            mode: z.enum(['AUTO_POST', 'CONFIRM']).optional(),
+        },
+        async (input: any) => {
+            const tx = await prisma.transaction.findFirst({
+                where: { id: input.transaction_id, userId, deletedAt: null },
+                include: { splits: true },
+            });
+            if (!tx) throw new Error(`Transaction ${input.transaction_id} not found`);
+            const cleaned = input.rrule.replace(/^RRULE:/i, '');
+            const ruleObj = RRule.parseString(cleaned);
+            const rrule = new RRule(ruleObj);
+            const start = new Date();
+            const created = await prisma.recurringRule.create({
+                data: {
+                    userId,
+                    name: input.name ?? tx.description,
+                    rrule: cleaned,
+                    startDate: start,
+                    nextRunAt: rrule.after(start, true) ?? start,
+                    mode: isDraftToken(token) ? 'CONFIRM' : (input.mode ?? 'CONFIRM'),
+                    template: {
+                        description: tx.description,
+                        lines: tx.splits.map((s) => ({ accountId: s.accountId, amountPaise: s.amount.toString(), ...(s.units != null ? { units: s.units } : {}) })),
+                    },
+                },
+            });
+            return { ...ruleView(created), _summary: `created recurring rule ${created.name} from transaction ${tx.id}` };
+        }
+    );
+
+    write(
+        'update_recurring_occurrence',
+        'Skip or add a note/override amount to a single recurring occurrence.',
+        {
+            occurrence_id: z.string().trim().min(1),
+            status: z.enum(['PENDING', 'SKIPPED']).optional(),
+            amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/).optional(),
+            note: z.string().trim().max(200).nullable().optional(),
+        },
+        async (input: any) => {
+            const occ = await prisma.recurringOccurrence.findFirst({
+                where: { id: input.occurrence_id, rule: { userId } },
+            });
+            if (!occ) throw new Error('Recurring occurrence not found');
+            const updated = await prisma.recurringOccurrence.update({
+                where: { id: occ.id },
+                data: {
+                    ...(input.status ? { status: input.status } : {}),
+                    ...(input.amount !== undefined ? { amountPaise: BigInt(Math.round(Number(input.amount) * 100)) } : {}),
+                    ...(input.note !== undefined ? { note: input.note } : {}),
+                },
+            });
+            return { id: updated.id, status: updated.status, note: updated.note, _summary: `updated occurrence ${updated.id}` };
+        }
+    );
+
+    write(
+        'retry_recurring_occurrence',
+        'Retry posting a failed recurring occurrence.',
+        { occurrence_id: z.string().trim().min(1) },
+        async (input: any) => {
+            const occ = await prisma.recurringOccurrence.findFirst({
+                where: { id: input.occurrence_id, rule: { userId } },
+            });
+            if (!occ) throw new Error('Recurring occurrence not found');
+            const result = await processRecurringRule(occ.ruleId, { now: new Date(occ.dueDate.getTime() + 1000) });
+            return { ...result, _summary: `retried occurrence ${occ.id}` };
+        }
+    );
 }

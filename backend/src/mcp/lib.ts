@@ -252,21 +252,54 @@ export function assertAccountWritable(token: AuthenticatedToken, accountId: numb
 
 /** Tools a DRAFT token may never call, whatever the arguments. */
 export const DRAFT_DENIED_TOOLS = new Set([
+    'approve_draft',
+    'restore_transaction',
     'delete_transaction',
     'run_recurring_now',
     'resume_recurring',
     'delete_recurring',
+    'skip_next_recurring',
+    'retry_recurring_occurrence',
     'record_split_settlement',
+    'delete_shared_group',
+    'restore_shared_group',
+    'delete_shared_expense',
+    'respond_to_split_expense',
+    'post_shared_expense_to_books',
+    'post_split_settlement_to_books',
+    'apply_cross_net_settlement',
+    'post_split_adjustment_to_books',
     'update_account',
+    'archive_account',
+    'restore_account',
+    'update_category',
+    'delete_category',
+    'update_loan_terms',
     'set_investment_price',
     'create_budget',
     'update_budget',
     'set_budget_lines',
     'set_budget_limit',
     'delete_budget',
+    'set_budget_weekly',
     'create_goal',
     'update_goal',
     'delete_goal',
+    'complete_reconciliation',
+    'undo_reconciliation',
+    'commit_statement_import',
+    'import_accounts_file',
+    'delete_import_rule',
+    'create_automation',
+    'update_automation',
+    'delete_automation',
+    'run_automation_now',
+    'update_automation_settings',
+    'delete_attachment',
+    'clear_notifications',
+    'delete_notification',
+    'update_tax_profile',
+    'update_user_preferences',
 ]);
 
 /**
@@ -285,6 +318,12 @@ export function draftDenial(token: AuthenticatedToken, tool: string, args: unkno
     }
     if (tool === 'create_shared_group' && input.posting === 'AUTO') {
         return 'This token is draft-only: it cannot create AUTO-posting split groups.';
+    }
+    if (tool === 'update_shared_group' && input.posting === 'AUTO') {
+        return 'This token is draft-only: it cannot switch a shared group to AUTO posting.';
+    }
+    if (tool === 'add_shared_expense' && input.post_mine === true) {
+        return 'This token is draft-only: it cannot post your share immediately with post_mine.';
     }
     if (tool === 'update_transaction' && (input.status === 'COMPLETED' || input.status === 'VOIDED')) {
         return 'This token is draft-only: it cannot complete or void transactions. A human approves drafts in fynd.money.';

@@ -346,4 +346,111 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
             return { ...accountShape(updated), _summary: `price for ${holding.name} set to ${input.price}` };
         }
     );
+
+    write(
+        'archive_account',
+        'Soft-delete/archive an account so it is hidden from active lists without losing ledger history.',
+        { account: accountRef },
+        async (input: any) => {
+            const account = await accountFromRef(userId, input.account, undefined, { write: true });
+            await prisma.account.update({ where: { id: account.id }, data: { deletedAt: new Date() } });
+            return { archived: account.name, id: account.id, _summary: `archived account ${account.name}` };
+        }
+    );
+
+    write(
+        'restore_account',
+        'Restore a previously archived account by id or name.',
+        { id: z.number().int().positive() },
+        async (input: any) => {
+            const account = await prisma.account.findFirst({ where: { id: input.id, userId } });
+            if (!account) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
+            const updated = await prisma.account.update({ where: { id: account.id }, data: { deletedAt: null } });
+            return { ...accountShape(updated), _summary: `restored account ${updated.name}` };
+        }
+    );
+
+    read(
+        'get_account_ledger',
+        'Paginated transaction ledger lines for one account with running balance.',
+        {
+            account: accountRef,
+            from: isoDay.optional(),
+            to: isoDay.optional(),
+            limit: z.number().int().min(1).max(200).optional(),
+        },
+        async (input: any) => {
+            const account = await accountFromRef(userId, input.account);
+            const from = input.from ? new Date(`${input.from}T00:00:00.000Z`) : undefined;
+            const to = input.to ? new Date(`${input.to}T23:59:59.999Z`) : undefined;
+            const rows = await prisma.transactionSplit.findMany({
+                where: {
+                    accountId: account.id,
+                    transaction: {
+                        userId,
+                        status: 'COMPLETED',
+                        deletedAt: null,
+                        ...(from || to ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
+                    },
+                },
+                orderBy: [{ transaction: { date: 'desc' } }, { id: 'desc' }],
+                take: input.limit ?? 50,
+                include: { transaction: { select: { id: true, date: true, description: true, source: true, tags: true } } },
+            });
+            return {
+                account: account.name,
+                rows: rows.map((r) => ({
+                    splitId: r.id,
+                    transactionId: r.transaction.id,
+                    date: r.transaction.date.toISOString().slice(0, 10),
+                    description: r.transaction.description,
+                    amount: rupees(r.amount),
+                    amountPaise: r.amount.toString(),
+                    units: r.units,
+                    reconciledAt: r.reconciledAt,
+                    source: r.transaction.source,
+                    tags: r.transaction.tags,
+                })),
+            };
+        }
+    );
+
+    write(
+        'update_category',
+        'Rename a user-created category (locked system categories cannot be renamed).',
+        {
+            id: z.number().int().positive(),
+            name: z.string().trim().min(1).max(60),
+        },
+        async (input: any) => {
+            const existing = await prisma.category.findFirst({ where: { id: input.id, userId } });
+            if (!existing) throw new Error('Category not found');
+            if (existing.isSystem) throw new Error('This system category cannot be renamed');
+            const newKey =
+                canonicalSubType(existing.type, input.name) ??
+                (String(input.name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom');
+            const conflict = await prisma.category.findFirst({
+                where: { userId, type: existing.type, key: newKey, id: { not: existing.id } },
+            });
+            if (conflict) throw new LedgerError(409, 'CATEGORY_EXISTS', `Category "${conflict.name}" already uses that name`);
+            const updated = await prisma.category.update({
+                where: { id: existing.id },
+                data: { name: input.name, key: newKey },
+            });
+            return { ...updated, _summary: `renamed category to ${updated.name}` };
+        }
+    );
+
+    write(
+        'delete_category',
+        'Delete a non-system category by id.',
+        { id: z.number().int().positive() },
+        async (input: any) => {
+            const existing = await prisma.category.findFirst({ where: { id: input.id, userId } });
+            if (!existing) throw new Error('Category not found');
+            if (existing.isSystem) throw new Error('This system category cannot be deleted');
+            await prisma.category.delete({ where: { id: existing.id } });
+            return { deleted: existing.name, _summary: `deleted category ${existing.name}` };
+        }
+    );
 }

@@ -113,21 +113,21 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
         id: 'nvidia',
         label: 'NVIDIA NIM',
         shortLabel: 'NVIDIA',
-        defaultModel: 'meta/llama-3.3-70b-instruct',
-        defaultVisionModel: 'nvidia/llama-3.2-90b-vision-instruct',
+        defaultModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        defaultVisionModel: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
         suggestedModels: [
-            'meta/llama-3.3-70b-instruct',
-            'nvidia/llama-3.1-nemotron-70b-instruct',
-            'deepseek-ai/deepseek-r1',
-            'nvidia/llama-3.2-90b-vision-instruct',
-            'qwen/qwen2.5-72b-instruct',
+            'nvidia/nemotron-3.5-super-vl-120b-a12b',
+            'nvidia/nemotron-3.5-lightning-30b-a3b',
+            'nvidia/nemotron-3-ultra-550b-a55b',
+            'qwen/qwen4-35b-a3b',
+            'google/gemma-3-12b-it',
         ],
         requiresApiKey: true,
         supportsBaseUrl: false,
         defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
         keyUrl: 'https://build.nvidia.com/settings/api-keys',
         keyPortalLabel: 'Get NVIDIA NIM key',
-        hint: 'Hosted Llama, Nemotron, DeepSeek & VLM models via integrate.api.nvidia.com.',
+        hint: 'Hosted Nemotron, Qwen & Gemma models via integrate.api.nvidia.com.',
     },
     {
         id: 'openai',
@@ -367,6 +367,26 @@ async function fetchOpenRouterVisionFallbacks(
     }
 }
 
+const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+
+/** Previous NVIDIA NIM presets that now return 404/410 on integrate.api.nvidia.com. */
+export const RETIRED_NVIDIA_MODELS = new Set([
+    'meta/llama-3.3-70b-instruct',
+    'nvidia/llama-3.1-nemotron-70b-instruct',
+    'deepseek-ai/deepseek-r1',
+    'nvidia/llama-3.2-90b-vision-instruct',
+    'qwen/qwen2.5-72b-instruct',
+]);
+
+export function normalizeNvidiaModel(model: string | undefined): string {
+    const trimmed = (model ?? '').trim();
+    if (!trimmed || RETIRED_NVIDIA_MODELS.has(trimmed)) return NVIDIA_DEFAULT_MODEL;
+    return trimmed;
+}
+
+const NON_CHAT_NVIDIA_MODEL_RE =
+    /(embed|retriever|rerank|guard|safety-guard|video-detector|nvclip|translate|gliner|ising-calibration)/i;
+
 function inferModelSupportsImage(provider: LlmProviderId, modelId: string): boolean {
     const lower = modelId.toLowerCase();
     if (provider === 'gemini') {
@@ -605,7 +625,7 @@ async function callOpenAiCompatibleTurn(
             timeoutMs: 30_000,
         });
         if (!response.ok) {
-            return { ok: false as const, error: await readErrorBody(response) };
+            return { ok: false as const, status: response.status, error: await readErrorBody(response) };
         }
         const payload = (await response.json()) as {
             choices?: Array<{
@@ -622,6 +642,17 @@ async function callOpenAiCompatibleTurn(
     };
 
     let attempt = await invoke(model);
+    if (
+        !attempt.ok &&
+        provider === 'nvidia' &&
+        (attempt.status === 404 || attempt.status === 410) &&
+        model !== NVIDIA_DEFAULT_MODEL
+    ) {
+        const retry = await invoke(NVIDIA_DEFAULT_MODEL);
+        if (retry.ok) {
+            attempt = retry;
+        }
+    }
     if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
         const isOpenRouter = provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai');
         if (isOpenRouter) {
@@ -646,6 +677,11 @@ async function callOpenAiCompatibleTurn(
             );
         }
     } else if (!attempt.ok) {
+        if (provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {
+            throw new Error(
+                `NVIDIA NIM returned ${attempt.status} for model "${model}" (${attempt.error}). Pick an active model via "Fetch models", or confirm your API key has "Public API Endpoints" enabled at build.nvidia.com/settings/api-keys.`,
+            );
+        }
         const label =
             provider === 'openai'
                 ? 'OpenAI'
@@ -837,7 +873,15 @@ export async function callProviderTurn(params: {
     }
 
     if (config.provider === 'nvidia') {
-        return callOpenAiCompatibleTurn('nvidia', 'https://integrate.api.nvidia.com/v1', apiKey, chosenModel, messages, tools, fetchImpl);
+        return callOpenAiCompatibleTurn(
+            'nvidia',
+            'https://integrate.api.nvidia.com/v1',
+            apiKey,
+            normalizeNvidiaModel(chosenModel),
+            messages,
+            tools,
+            fetchImpl,
+        );
     }
 
     const baseUrl = validateProviderBaseUrl(config.baseUrl || preset.defaultBaseUrl || '');
@@ -993,7 +1037,9 @@ export async function listAvailableProviderModels(params: {
                 provider === 'openai'
                     ? /^(gpt-|o1|o3|o4|chatgpt-)/i.test(m.id) &&
                       !/(realtime|audio|tts|whisper|embedding|dall-e|moderation|transcribe)/i.test(m.id)
-                    : true,
+                    : provider === 'nvidia'
+                      ? !NON_CHAT_NVIDIA_MODEL_RE.test(m.id)
+                      : true,
             )
             .map((m) => ({
                 id: m.id,
