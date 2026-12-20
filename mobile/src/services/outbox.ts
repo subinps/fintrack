@@ -60,7 +60,19 @@ async function loadOutbox(): Promise<OutboxEntry[]> {
         try {
             const raw = await persistentKv().getItem(OUTBOX_KEY);
             const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-            cache = Array.isArray(parsed) ? (parsed as OutboxEntry[]) : [];
+            // A malformed entry would wedge every flush; keep only entries
+            // with the fields the sender dereferences unconditionally.
+            cache = Array.isArray(parsed)
+                ? (parsed as OutboxEntry[]).filter(
+                      (entry) =>
+                          Boolean(entry) &&
+                          typeof entry === 'object' &&
+                          typeof entry.id === 'string' &&
+                          typeof entry.url === 'string' &&
+                          typeof entry.idempotencyKey === 'string' &&
+                          (entry.method === 'post' || entry.method === 'put'),
+                  )
+                : [];
         } catch {
             cache = [];
         } finally {

@@ -58,8 +58,17 @@ async function readProposalsFile(): Promise<DraftAccountProposal[]> {
     const raw = await FileSystem.readAsStringAsync(PROPOSALS_FILE);
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      memoryFallback = parsed;
-      return parsed;
+      // Drop malformed entries: the proposals UI maps over accounts and
+      // would crash on a legacy/partial record without them.
+      const valid = parsed.filter(
+        (p): p is DraftAccountProposal =>
+          Boolean(p) &&
+          typeof p === 'object' &&
+          typeof (p as DraftAccountProposal).id === 'string' &&
+          Array.isArray((p as DraftAccountProposal).accounts),
+      );
+      memoryFallback = valid;
+      return valid;
     }
     return [];
   } catch {
