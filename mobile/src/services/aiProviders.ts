@@ -672,6 +672,17 @@ export function isImageUnsupportedError(message: string): boolean {
   );
 }
 
+/**
+ * Generic upstream/provider failures (e.g. OpenRouter's "Provider returned
+ * error" 502 wrapper, rate limits, overloads). These say nothing about the
+ * request itself, so another model/endpoint may well succeed.
+ */
+export function isGenericProviderError(message: string): boolean {
+  return /provider returned error|no endpoints found|upstream|overloaded|rate.?limit|temporarily unavailable|service unavailable|bad gateway|gateway timeout|timed? ?out|HTTP (429|500|502|503|504)\b/i.test(
+    message,
+  );
+}
+
 interface OpenRouterModelEntry {
   id: string;
   supportsImage: boolean;
@@ -791,18 +802,53 @@ async function fetchOpenRouterVisionModels(
   return Array.from(new Set(combined)).filter((id) => id !== excludeModel).slice(0, 4);
 }
 
-async function readProviderError(res: Response): Promise<string> {
-  const text = await res.text().catch(() => '');
-  if (!text) return `HTTP ${res.status}`;
+/**
+ * Turn a provider error body into a diagnosable message. OpenRouter wraps
+ * upstream failures as { error: { message: "Provider returned error",
+ * metadata: { raw, provider_name } } } — the actionable detail lives in
+ * metadata.raw, so surface it (bounded) instead of the generic wrapper.
+ */
+export function formatProviderError(status: number, text: string): string {
+  if (!text) return `HTTP ${status}`;
   try {
-    const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+    const json = JSON.parse(text) as {
+      error?:
+        | string
+        | {
+            message?: string;
+            metadata?: { raw?: unknown; provider_name?: unknown };
+          };
+      message?: string;
+    };
     if (typeof json.error === 'string') return json.error;
-    if (json.error && typeof json.error === 'object' && json.error.message) return json.error.message;
+    if (json.error && typeof json.error === 'object') {
+      const base = json.error.message ?? json.message;
+      const metadata = json.error.metadata;
+      const raw =
+        typeof metadata?.raw === 'string'
+          ? metadata.raw
+          : metadata?.raw != null
+            ? JSON.stringify(metadata.raw)
+            : '';
+      const providerName =
+        typeof metadata?.provider_name === 'string' ? metadata.provider_name : '';
+      if (base) {
+        const detail = [providerName ? `via ${providerName}` : '', raw ? raw.slice(0, 240) : '']
+          .filter(Boolean)
+          .join(': ');
+        return detail ? `${base} (HTTP ${status}, ${detail})` : `${base} (HTTP ${status})`;
+      }
+    }
     if (json.message) return json.message;
   } catch {
     // plain text
   }
   return text.slice(0, 240);
+}
+
+async function readProviderError(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '');
+  return formatProviderError(res.status, text);
 }
 
 /**
@@ -1056,13 +1102,13 @@ export async function callCloudProviderDirect(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const invokeOpenAiCompatible = async (targetModel: string) => {
+  const invokeOpenAiCompatible = async (targetModel: string, includeTools = true) => {
     const body: Record<string, unknown> = {
       model: targetModel,
       messages: mappedMessages,
       temperature: 0.2,
     };
-    if (tools.length > 0) {
+    if (includeTools && tools.length > 0) {
       body.tools = tools.map((t) => ({
         type: 'function',
         function: { name: t.name, description: t.description, parameters: t.inputSchema },
@@ -1097,7 +1143,18 @@ export async function callCloudProviderDirect(params: {
       attempt = retry;
     }
   }
-  if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
+  if (
+    !attempt.ok &&
+    hasImages &&
+    (isImageUnsupportedError(attempt.error) || isGenericProviderError(attempt.error))
+  ) {
+    // The chosen model/endpoint cannot serve this image request (or its
+    // upstream failed generically, e.g. OpenRouter's "Provider returned
+    // error"). Try known vision models before giving up: first with tools,
+    // then without — free vision endpoints often reject tools+image combos,
+    // and a text extraction still beats a hard failure.
+    const firstError = attempt.error;
+    let lastError = attempt.error;
     const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
     if (isOpenRouter) {
       const preferFree = effectiveModel.includes(':free') || effectiveModel === 'openrouter/free';
@@ -1108,12 +1165,35 @@ export async function callCloudProviderDirect(params: {
           attempt = retry;
           break;
         }
+        lastError = retry.error;
+      }
+      if (!attempt.ok && tools.length > 0) {
+        for (const fallbackModel of candidates) {
+          const retry = await invokeOpenAiCompatible(fallbackModel, false);
+          if (retry.ok) {
+            attempt = retry;
+            break;
+          }
+          lastError = retry.error;
+        }
       }
     }
     if (!attempt.ok) {
-      throw new Error(
-        `Model "${effectiveModel}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4.1 mini, Claude, NVIDIA Vision, or OpenRouter openrouter/free).`,
-      );
+      if (isImageUnsupportedError(firstError)) {
+        throw new Error(
+          `Model "${effectiveModel}" does not support image input. Open AI Settings and pick a vision model (such as Google Gemini, GPT-4.1 mini, Claude, NVIDIA Vision, or OpenRouter openrouter/free).`,
+        );
+      }
+      throw new Error(`Provider error: ${lastError}`);
+    }
+  } else if (!attempt.ok && isGenericProviderError(attempt.error)) {
+    // Transient upstream failure on a text request: one retry of the same
+    // model before surfacing the error.
+    const retry = await invokeOpenAiCompatible(effectiveModel);
+    if (retry.ok) {
+      attempt = retry;
+    } else {
+      throw new Error(`Provider error: ${retry.error}`);
     }
   } else if (!attempt.ok) {
     if (params.provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {
