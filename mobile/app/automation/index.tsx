@@ -664,30 +664,6 @@ export default function AutomationHubScreen() {
                       {filteredPending.map((entry) => {
                         const isPicked = selected.has(entry.id);
                         const isBusyOne = processing && processingId === entry.id;
-                        const detailToneMeta = (
-    tone: RunDetailStatusTone,
-  ): { bg: string; fg: string; label: string } => {
-    switch (tone) {
-      case 'drafted':
-        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
-      case 'already_drafted':
-        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
-      case 'needs_account':
-        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
-      case 'failed':
-        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
-      case 'skipped':
-        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
-      default:
-        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
-    }
-  };
-
-  const parsedActiveLog = useMemo(
-    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
-    [activeLogSheet],
-  );
-
   return (
                           <Pressable
                             key={entry.id}
@@ -841,30 +817,6 @@ export default function AutomationHubScreen() {
                   {filteredHistory.map((item) => {
                     const meta = badgeTone(item.derivedStatus);
                     const hasTx = Boolean(item.primaryTxId || item.linkedTransactions.length > 0);
-                    const detailToneMeta = (
-    tone: RunDetailStatusTone,
-  ): { bg: string; fg: string; label: string } => {
-    switch (tone) {
-      case 'drafted':
-        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
-      case 'already_drafted':
-        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
-      case 'needs_account':
-        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
-      case 'failed':
-        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
-      case 'skipped':
-        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
-      default:
-        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
-    }
-  };
-
-  const parsedActiveLog = useMemo(
-    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
-    [activeLogSheet],
-  );
-
   return (
                       <Pressable
                         key={item.log.id}
@@ -1021,30 +973,6 @@ export default function AutomationHubScreen() {
                   const kind = transactionKind(tx);
                   const amt = transactionAmount(tx);
                   const signed = kind === 'EXPENSE' ? -minor(amt) : minor(amt);
-                  const detailToneMeta = (
-    tone: RunDetailStatusTone,
-  ): { bg: string; fg: string; label: string } => {
-    switch (tone) {
-      case 'drafted':
-        return { bg: alpha(colors.income, 0.14), fg: colors.income, label: 'Drafted' };
-      case 'already_drafted':
-        return { bg: alpha(colors.primary, 0.14), fg: colors.primaryStrong, label: 'Already drafted' };
-      case 'needs_account':
-        return { bg: alpha(colors.warning, 0.16), fg: colors.warning, label: 'Needs account' };
-      case 'failed':
-        return { bg: alpha(colors.expense, 0.14), fg: colors.expense, label: 'Failed' };
-      case 'skipped':
-        return { bg: alpha(colors.mutedForeground, 0.14), fg: colors.mutedForeground, label: 'Skipped' };
-      default:
-        return { bg: alpha(colors.mutedForeground, 0.1), fg: colors.mutedForeground, label: 'Note' };
-    }
-  };
-
-  const parsedActiveLog = useMemo(
-    () => (activeLogSheet ? parseRunDetailRows(activeLogSheet.log.result) : null),
-    [activeLogSheet],
-  );
-
   return (
                     <Card
                       key={tx.id}
