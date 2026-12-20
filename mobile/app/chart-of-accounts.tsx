@@ -20,8 +20,8 @@ import {
   type GroupPosition,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
-import { useDeleteAccount, useGetAccounts, type Account } from '../src/hooks/useQueries';
-import { useAlert } from '../src/context/AlertContext';
+import { useGetAccounts, type Account } from '../src/hooks/useQueries';
+import { useAccountDeletion } from '../src/features/account/AccountDeleteFlow';
 import { minor, sumPaise } from '../src/lib/money';
 import { categoryLabel } from '../src/lib/categories';
 
@@ -44,11 +44,11 @@ type Row =
 
 export default function ChartOfAccountsScreen() {
   const router = useRouter();
-  const { showAlert } = useAlert();
+
   const { initialSearch } = useLocalSearchParams<{ initialSearch?: string }>();
   const { colors } = useTheme();
   const { data: accounts, isLoading, error, isRefetching, refetch } = useGetAccounts();
-  const removeAccount = useDeleteAccount();
+  const { confirmDelete, hardDeleteSheet } = useAccountDeletion();
   const [query, setQuery] = useState('');
   const [type, setType] = useState<AccountType>(
     initialSearch && TYPES.includes(initialSearch as AccountType) ? (initialSearch as AccountType) : 'ASSET',
@@ -96,26 +96,10 @@ export default function ChartOfAccountsScreen() {
 
   const total = useMemo(() => sumPaise(groups.map((group) => group.total)), [groups]);
 
-  const confirmDelete = (account: Account) => {
-    showAlert('Delete account', `${account.name} and its ledger links will be removed. This cannot be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await removeAccount.mutateAsync(account.id);
-          } catch (error) {
-            showAlert('Could not delete', 'This account still has transactions attached.');
-          }
-        },
-      },
-    ]);
-  };
-
   const tone = type === 'LIABILITY' || type === 'EXPENSE' ? 'expense' : 'income';
 
   return (
+    <>
     <ScreenList
       title={LABELS[type]}
       eyebrow="Chart of accounts"
@@ -214,5 +198,7 @@ export default function ChartOfAccountsScreen() {
         );
       }}
     />
+    {hardDeleteSheet}
+    </>
   );
 }
