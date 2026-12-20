@@ -47,7 +47,23 @@ export const NotificationStore = {
 
     // --- Pending Notifications ---
     async getPending(): Promise<PendingNotification[]> {
-        return this.readJSON<PendingNotification[]>(PENDING_FILE, []);
+        const parsed = await this.readJSON<unknown>(PENDING_FILE, []);
+        if (!Array.isArray(parsed)) return [];
+        // Persisted files can outlive app versions or be partially written;
+        // drop entries that cannot be rendered or processed safely.
+        return parsed.filter(
+            (entry): entry is PendingNotification =>
+                Boolean(entry) &&
+                typeof entry === 'object' &&
+                typeof (entry as PendingNotification).id === 'string' &&
+                typeof (entry as PendingNotification).timestamp === 'string',
+        ).map((entry) => ({
+            ...entry,
+            packageName: typeof entry.packageName === 'string' ? entry.packageName : '',
+            appName: typeof entry.appName === 'string' ? entry.appName : '',
+            title: typeof entry.title === 'string' ? entry.title : '',
+            text: typeof entry.text === 'string' ? entry.text : '',
+        }));
     },
 
     async addPending(notification: Omit<PendingNotification, 'id' | 'timestamp'>) {

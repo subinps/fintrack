@@ -121,6 +121,50 @@ export function useDeleteAccount() {
   });
 }
 
+export function useArchiveAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (accountId: number) => {
+      const res = await api.post(`/accounts/${accountId}/archive`);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    },
+  });
+}
+
+export interface HardDeleteAccountPayload {
+  accountId: number;
+  confirmName: string;
+  password?: string;
+  otp?: string;
+  challengeToken?: string;
+}
+
+export function useSendHardDeleteOtp() {
+  return useMutation({
+    mutationFn: async (accountId: number) => {
+      const res = await api.post(`/accounts/${accountId}/hard-delete/send-otp`);
+      return res.data as { challengeToken: string; maskedEmail: string; expiresInSeconds: number };
+    },
+  });
+}
+
+export function useHardDeleteAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ accountId, ...body }: HardDeleteAccountPayload) => {
+      const res = await api.delete(`/accounts/${accountId}`, { data: { mode: 'hard', ...body } });
+      return res.data as { message: string; voidedTransactions?: number };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    },
+  });
+}
+
 // Helper hooks to maintain compatibility or ease of use
 export function useGetBankAccounts() {
   const { data: accounts, ...rest } = useGetAccounts();

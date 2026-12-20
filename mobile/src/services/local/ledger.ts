@@ -633,12 +633,75 @@ export async function exportAccountCsv(accountId: number) {
     return [header, ...rows].join('\n');
 }
 
-export async function deleteAccount(id: number) {
+function isOpeningEquityAccount(account: AccountDoc): boolean {
+    const legacy = ['opening balance equity', 'opening balances', 'opening balance'];
+    return (
+        account.type === 'EQUITY' &&
+        (canonicalSubType('EQUITY', account.subType ?? null) === OPENING_BALANCE_KEY ||
+            legacy.includes(account.name.trim().toLowerCase()))
+    );
+}
+
+export async function archiveAccount(id: number) {
     return mutate((data) => {
         const account = data.accounts.find((row) => row.id === id);
-        if (!account) throw new ApiError(404, 'Account not found');
-        const used = data.splits.some((split) => split.accountId === id);
-        if (used) throw new ApiError(409, 'This account has entries. Archive it instead, or delete its transactions first.');
+        if (!account) throw new ApiError(404, 'Account not found', 'ACCOUNT_NOT_FOUND');
+        if (account.isArchived) throw new ApiError(409, 'Account is already archived', 'ACCOUNT_ARCHIVED');
+        const splitCount = data.splits.filter((split) => split.accountId === id).length;
+        if (isOpeningEquityAccount(account) && splitCount > 0) {
+            throw new ApiError(409, 'The opening-balance equity account cannot be archived while it carries opening balances', 'ACCOUNT_PROTECTED', { splitCount });
+        }
+        account.isArchived = true;
+        return { message: 'Account archived' };
+    });
+}
+
+export async function deleteAccount(id: number, body: Record<string, unknown> = {}) {
+    return mutate((data) => {
+        const account = data.accounts.find((row) => row.id === id);
+        if (!account) throw new ApiError(404, 'Account not found', 'ACCOUNT_NOT_FOUND');
+        const splitCount = data.splits.filter((split) => split.accountId === id).length;
+
+        if (body.mode === 'hard') {
+            // Local mode has no server credential to step up with; the typed
+            // account name is the confirmation (mirrors the server's C3 flow).
+            if (account.hardDeletedAt) {
+                throw new ApiError(409, 'This account was already permanently deleted', 'ACCOUNT_HARD_DELETED');
+            }
+            if (isOpeningEquityAccount(account) && splitCount > 0) {
+                throw new ApiError(409, 'The opening-balance equity account cannot be permanently deleted while it carries opening balances', 'ACCOUNT_PROTECTED', { splitCount });
+            }
+            const confirmName = typeof body.confirmName === 'string' ? body.confirmName.trim() : '';
+            if (confirmName !== account.name) {
+                throw new ApiError(400, `Type the account name exactly ("${account.name}") to confirm permanent deletion`, 'CONFIRMATION_MISMATCH');
+            }
+            const touchingIds = new Set(
+                data.splits.filter((split) => split.accountId === id).map((split) => split.transactionId),
+            );
+            let voidedTransactions = 0;
+            for (const tx of data.transactions) {
+                if (!touchingIds.has(tx.id) || tx.status === 'VOIDED') continue;
+                tx.status = 'VOIDED';
+                tx.voidedAt = new Date().toISOString();
+                tx.updatedAt = tx.voidedAt;
+                voidedTransactions += 1;
+            }
+            account.isArchived = true;
+            account.hardDeletedAt = new Date().toISOString();
+            return { message: 'Account permanently deleted', voidedTransactions };
+        }
+
+        if (splitCount > 0) {
+            const transactionCount = new Set(
+                data.splits.filter((split) => split.accountId === id).map((split) => split.transactionId),
+            ).size;
+            throw new ApiError(
+                409,
+                'This account has transactions and cannot be deleted. Archive it instead, or permanently delete it with confirmation.',
+                'ACCOUNT_HAS_TRANSACTIONS',
+                { splitCount, transactionCount },
+            );
+        }
         data.accounts = data.accounts.filter((row) => row.id !== id);
         data.budgets.forEach((budget) => {
             const items = data.budgetItems.filter((item) => item.budgetId === budget.id && item.accountId === id);

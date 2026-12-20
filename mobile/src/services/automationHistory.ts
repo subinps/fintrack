@@ -220,7 +220,27 @@ export const AutomationHistoryService = {
             if (!fileInfo.exists) return [];
             const content = await FileSystem.readAsStringAsync(LOG_FILE);
             const parsed = JSON.parse(content);
-            return Array.isArray(parsed) ? parsed : [];
+            if (!Array.isArray(parsed)) return [];
+            // Drop malformed/legacy entries so screens can render safely.
+            return parsed
+                .filter(
+                    (log): log is AutomationLog =>
+                        Boolean(log) &&
+                        typeof log === 'object' &&
+                        typeof (log as AutomationLog).id === 'string' &&
+                        typeof (log as AutomationLog).timestamp === 'string',
+                )
+                .map((log) => ({
+                    ...log,
+                    notificationText: typeof log.notificationText === 'string' ? log.notificationText : '',
+                    result: typeof log.result === 'string' ? log.result : '',
+                    status: ['IGNORED', 'PROCESSING', 'SUCCESS', 'FAILED', 'PARTIAL'].includes(log.status)
+                        ? log.status
+                        : 'IGNORED',
+                    transactionIds: Array.isArray(log.transactionIds)
+                        ? log.transactionIds.filter((id) => typeof id === 'number')
+                        : undefined,
+                }));
         } catch (error) {
             console.warn("Failed to read automation logs:", error);
             return [];
