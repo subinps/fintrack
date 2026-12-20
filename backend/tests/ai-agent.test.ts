@@ -4,6 +4,7 @@ import {
     PROVIDER_PRESETS,
     callProviderTurn,
     listAvailableProviderModels,
+    resetNvidiaDeadModelsForTests,
     sanitizeGeminiSchema,
     validateProviderBaseUrl,
 } from '../src/services/llm-providers';
@@ -376,6 +377,121 @@ test('callProviderTurn retries NVIDIA NIM 404/410 on default model and gives act
             }),
         /Public API Endpoints/i,
     );
+});
+
+test('callProviderTurn walks the NVIDIA preset chain when the configured and default models 404 for the account', async () => {
+    resetNvidiaDeadModelsForTests();
+    const tried: string[] = [];
+    const notFound = (model: string) =>
+        new Response(
+            JSON.stringify({
+                status: 404,
+                title: 'Not Found',
+                detail: `Function 'fn-${model}': Not found for account 'acct-1'`,
+            }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } },
+        );
+    const fetchImpl = (async (_url: string | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { model: string };
+        tried.push(body.model);
+        if (body.model === 'google/gemma-3-4b-it' || body.model === 'nvidia/nemotron-3.5-super-vl-120b-a12b') {
+            return notFound(body.model);
+        }
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'Chain recovered.' } }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+        });
+    }) as typeof fetch;
+
+    const result = await callProviderTurn({
+        config: { provider: 'nvidia', apiKey: 'nvapi-chain', model: 'google/gemma-3-4b-it' },
+        messages: [{ role: 'user', content: 'Hi' }],
+        fetchImpl,
+    });
+    assert.equal(result.text, 'Chain recovered.');
+    assert.equal(result.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.deepEqual(tried, [
+        'google/gemma-3-4b-it',
+        'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        'nvidia/nemotron-3.5-lightning-30b-a3b',
+    ]);
+
+    // Dead models are remembered per key: the next turn goes straight to the
+    // first model that worked instead of paying two 404 round-trips again.
+    tried.length = 0;
+    const second = await callProviderTurn({
+        config: { provider: 'nvidia', apiKey: 'nvapi-chain', model: 'google/gemma-3-4b-it' },
+        messages: [{ role: 'user', content: 'Hi again' }],
+        fetchImpl,
+    });
+    assert.equal(second.text, 'Chain recovered.');
+    assert.deepEqual(tried, ['nvidia/nemotron-3.5-lightning-30b-a3b']);
+
+    // A different key (different account) is unaffected by the dead cache.
+    tried.length = 0;
+    await callProviderTurn({
+        config: { provider: 'nvidia', apiKey: 'nvapi-other', model: 'google/gemma-3-4b-it' },
+        messages: [{ role: 'user', content: 'Hi' }],
+        fetchImpl,
+    });
+    assert.equal(tried[0], 'google/gemma-3-4b-it');
+});
+
+test('callProviderTurn names every tried NVIDIA model when the whole chain 404s', async () => {
+    resetNvidiaDeadModelsForTests();
+    await assert.rejects(
+        () =>
+            callProviderTurn({
+                config: { provider: 'nvidia', apiKey: 'nvapi-all-dead', model: 'google/gemma-3-4b-it' },
+                messages: [{ role: 'user', content: 'Hi' }],
+                fetchImpl: (async () =>
+                    new Response("Function 'x': Not found for account 'acct-1'", { status: 404 })) as typeof fetch,
+            }),
+        (error: Error) => {
+            assert.match(error.message, /every model tried/);
+            assert.match(error.message, /google\/gemma-3-4b-it/);
+            assert.match(error.message, /nvidia\/nemotron-3\.5-super-vl-120b-a12b/);
+            assert.match(error.message, /Public API Endpoints/);
+            return true;
+        },
+    );
+});
+
+test('listAvailableProviderModels hides NVIDIA models already known dead for the key', async () => {
+    resetNvidiaDeadModelsForTests();
+    // Mark google/gemma-3-4b-it dead for this key via a failing turn that
+    // recovers on the default model.
+    await callProviderTurn({
+        config: { provider: 'nvidia', apiKey: 'nvapi-list', model: 'google/gemma-3-4b-it' },
+        messages: [{ role: 'user', content: 'Hi' }],
+        fetchImpl: (async (_url: string | URL, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body ?? '{}')) as { model: string };
+            if (body.model === 'google/gemma-3-4b-it') return new Response('not found', { status: 404 });
+            return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            });
+        }) as typeof fetch,
+    });
+
+    const listed = await listAvailableProviderModels({
+        provider: 'nvidia',
+        apiKey: 'nvapi-list',
+        fetchImpl: (async () =>
+            new Response(
+                JSON.stringify({
+                    data: [
+                        { id: 'google/gemma-3-4b-it' },
+                        { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
+                        { id: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+            )) as typeof fetch,
+    });
+    assert.equal(listed.source, 'live');
+    assert.ok(!listed.models.some((m) => m.id === 'google/gemma-3-4b-it'));
+    assert.ok(listed.models.some((m) => m.id === 'nvidia/nemotron-3.5-super-vl-120b-a12b'));
 });
 
 test('parseNotificationsWithByok wraps untrusted notifications and escapes tag breakout attempts', async () => {

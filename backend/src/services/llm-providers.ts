@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type LlmProviderId =
     | 'gemini'
     | 'openrouter'
@@ -384,6 +386,67 @@ export function normalizeNvidiaModel(model: string | undefined): string {
     return trimmed;
 }
 
+// NVIDIA's public /models catalog lists functions that are not enabled for
+// every account: chat calls then fail with 404 "Function ... Not found for
+// account". That is account-scoped, so remember dead models per API key
+// (hashed, never the raw key) for a while and walk the preset chain instead
+// of failing the turn after a single retry.
+const NVIDIA_DEAD_MODEL_TTL_MS = 30 * 60 * 1000;
+const nvidiaDeadModels = new Map<string, number>();
+
+function nvidiaDeadKey(apiKey: string, model: string): string {
+    const scope = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+    return `${scope}:${model}`;
+}
+
+function nvidiaModelIsDead(apiKey: string, model: string): boolean {
+    const expiresAt = nvidiaDeadModels.get(nvidiaDeadKey(apiKey, model));
+    if (expiresAt === undefined) return false;
+    if (expiresAt <= Date.now()) {
+        nvidiaDeadModels.delete(nvidiaDeadKey(apiKey, model));
+        return false;
+    }
+    return true;
+}
+
+function markNvidiaModelDead(apiKey: string, model: string): void {
+    nvidiaDeadModels.set(nvidiaDeadKey(apiKey, model), Date.now() + NVIDIA_DEAD_MODEL_TTL_MS);
+}
+
+export function resetNvidiaDeadModelsForTests(): void {
+    nvidiaDeadModels.clear();
+}
+
+function nvidiaFallbackChain(apiKey: string, exclude: string, hasImages: boolean): string[] {
+    const preset = getProviderPreset('nvidia');
+    const seen = new Set<string>();
+    const chain: string[] = [];
+    for (const id of [NVIDIA_DEFAULT_MODEL, ...preset.suggestedModels]) {
+        if (id === exclude || seen.has(id) || nvidiaModelIsDead(apiKey, id)) continue;
+        seen.add(id);
+        chain.push(id);
+    }
+    if (hasImages) {
+        chain.sort(
+            (a, b) => Number(inferModelSupportsImage('nvidia', b)) - Number(inferModelSupportsImage('nvidia', a)),
+        );
+    }
+    return chain;
+}
+
+function nvidiaAccountAccessError(status: number, triedModels: string[], upstreamError: string): Error {
+    const tried =
+        triedModels.length > 1
+            ? `every model tried (${triedModels.join(', ')})`
+            : `model "${triedModels[0] ?? NVIDIA_DEFAULT_MODEL}"`;
+    return new Error(
+        `NVIDIA NIM returned ${status} for ${tried} (${upstreamError}). ` +
+            'NVIDIA lists models in its catalog that are not enabled for every account — ' +
+            'enable "Public API Endpoints" for your API key at build.nvidia.com/settings/api-keys, ' +
+            'or pick a model your account can call via "Fetch models".',
+    );
+}
+
 const NON_CHAT_NVIDIA_MODEL_RE =
     /(embed|retriever|rerank|guard|safety-guard|video-detector|nvclip|translate|gliner|ising-calibration)/i;
 
@@ -641,17 +704,32 @@ async function callOpenAiCompatibleTurn(
         return { ok: true as const, payload, model: targetModel };
     };
 
-    let attempt = await invoke(model);
-    if (
-        !attempt.ok &&
-        provider === 'nvidia' &&
-        (attempt.status === 404 || attempt.status === 410) &&
-        model !== NVIDIA_DEFAULT_MODEL
-    ) {
-        const retry = await invoke(NVIDIA_DEFAULT_MODEL);
-        if (retry.ok) {
-            attempt = retry;
+    const attemptOrder =
+        provider === 'nvidia'
+            ? [
+                  ...(nvidiaModelIsDead(apiKey, model) ? [] : [model]),
+                  ...nvidiaFallbackChain(apiKey, model, hasImages),
+              ]
+            : [model];
+    if (attemptOrder.length === 0) {
+        throw nvidiaAccountAccessError(404, [model], 'model previously returned 404 for this account');
+    }
+
+    let attempt: Awaited<ReturnType<typeof invoke>> | undefined;
+    const triedModels: string[] = [];
+    for (const candidate of attemptOrder) {
+        const result = await invoke(candidate);
+        triedModels.push(candidate);
+        attempt = result;
+        if (result.ok) break;
+        if (provider === 'nvidia' && (result.status === 404 || result.status === 410)) {
+            markNvidiaModelDead(apiKey, candidate);
+            continue;
         }
+        break;
+    }
+    if (!attempt) {
+        throw nvidiaAccountAccessError(404, triedModels, 'no model could be attempted');
     }
     if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
         const isOpenRouter = provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai');
@@ -678,9 +756,7 @@ async function callOpenAiCompatibleTurn(
         }
     } else if (!attempt.ok) {
         if (provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {
-            throw new Error(
-                `NVIDIA NIM returned ${attempt.status} for model "${model}" (${attempt.error}). Pick an active model via "Fetch models", or confirm your API key has "Public API Endpoints" enabled at build.nvidia.com/settings/api-keys.`,
-            );
+            throw nvidiaAccountAccessError(attempt.status, triedModels, attempt.error);
         }
         const label =
             provider === 'openai'
@@ -1050,7 +1126,12 @@ export async function listAvailableProviderModels(params: {
                 isFree: m.id.endsWith(':free'),
                 isPreset: presetSet.has(m.id),
             }));
-        return { models: merge(live), source: 'live' };
+        // NVIDIA's catalog lists functions some accounts cannot call (404
+        // "Not found for account"); don't offer models already known dead
+        // for this key.
+        const visibleLive =
+            provider === 'nvidia' ? live.filter((m) => !nvidiaModelIsDead(apiKey, m.id)) : live;
+        return { models: merge(visibleLive), source: 'live' };
     } catch (error) {
         return {
             models: presetItems,
