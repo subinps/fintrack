@@ -21,6 +21,7 @@ export interface AccountDoc {
     subType?: string | null;
     currency: string;
     isArchived: boolean;
+    hardDeletedAt?: string | null;
     interestRate?: number | null;
     dueDate?: string | null;
     symbol?: string | null;

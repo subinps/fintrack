@@ -17,8 +17,8 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
-import { useDeleteAccount, useEditAccount, useGetAccounts, useGetCategories } from '../../src/hooks/useQueries';
-import { useAlert } from '../../src/context/AlertContext';
+import { useEditAccount, useGetAccounts, useGetCategories } from '../../src/hooks/useQueries';
+import { useAccountDeletion } from '../../src/features/account/AccountDeleteFlow';
 import { decimalToMinor, minor, minorToDecimal, type Paise } from '../../src/lib/money';
 import { accountCategoryKind } from '../../src/lib/categories';
 import {
@@ -41,14 +41,13 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 
 export default function EditAccountScreen() {
   const router = useRouter();
-  const { showAlert } = useAlert();
   const { id } = useLocalSearchParams<{ id: string }>();
   const accountId = Number(id);
   const { colors } = useTheme();
   const snackbar = useSnackbar();
 
   const editAccount = useEditAccount();
-  const deleteAccount = useDeleteAccount();
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
   const { data: accounts, isLoading } = useGetAccounts();
   const { data: dynamicCategories } = useGetCategories();
 
@@ -113,21 +112,7 @@ export default function EditAccountScreen() {
   };
 
   const confirmDelete = () => {
-    showAlert('Delete account', 'This removes the account and every transaction attached to it.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteAccount.mutateAsync(accountId);
-            router.back();
-          } catch (deleteError) {
-            snackbar.show({ message: 'Could not delete the account', tone: 'expense' });
-          }
-        },
-      },
-    ]);
+    if (account) confirmAccountDelete(account);
   };
 
   if (isLoading) {
@@ -283,6 +268,7 @@ export default function EditAccountScreen() {
           </View>
         ) : null}
       </Sheet>
+      {hardDeleteSheet}
     </Screen>
   );
 }
