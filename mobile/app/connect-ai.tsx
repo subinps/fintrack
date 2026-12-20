@@ -39,6 +39,14 @@ import {
 import { useGetAccounts } from '../src/hooks/useQueries';
 import { useAlert } from '../src/context/AlertContext';
 import { useAuth } from '../src/context/AuthContext';
+import {
+  isStepUpRequiredError,
+  requestUserStepUp,
+  requestUserStepUpOtp,
+  stepUpBindingFromError,
+  type StepUpBinding,
+  type StepUpGrant,
+} from '../src/lib/stepUp';
 
 type ExpiryChoice = 'keep' | '30' | '90' | '365' | 'never';
 
@@ -93,6 +101,64 @@ export default function ConnectAiScreen() {
   const [allowList, setAllowList] = useState<number[]>([]);
   const [created, setCreated] = useState<McpTokenCreated | null>(null);
 
+  // Step-up (M6): token create/escalate/delete need a fresh identity proof.
+  const [stepUpPrompt, setStepUpPrompt] = useState<{
+    binding: StepUpBinding;
+    retry: (grant: StepUpGrant) => Promise<void>;
+  } | null>(null);
+  const [stepUpPassword, setStepUpPassword] = useState('');
+  const [stepUpOtp, setStepUpOtp] = useState('');
+  const [stepUpChallengeId, setStepUpChallengeId] = useState<string | null>(null);
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+
+  const openStepUpPrompt = (error: unknown, fallback: StepUpBinding, retry: (grant: StepUpGrant) => Promise<void>) => {
+    setStepUpPassword('');
+    setStepUpOtp('');
+    setStepUpChallengeId(null);
+    setStepUpError(null);
+    setStepUpPrompt({ binding: stepUpBindingFromError(error, fallback), retry });
+  };
+
+  const sendStepUpOtp = async () => {
+    if (!stepUpPrompt) return;
+    setStepUpBusy(true);
+    setStepUpError(null);
+    try {
+      const res = await requestUserStepUpOtp(stepUpPrompt.binding);
+      setStepUpChallengeId(res.challengeId);
+      snackbar.show({ message: 'Verification code emailed — check your inbox' });
+    } catch {
+      setStepUpError('Could not email a code. Try your password instead.');
+    } finally {
+      setStepUpBusy(false);
+    }
+  };
+
+  const confirmStepUp = async () => {
+    if (!stepUpPrompt) return;
+    setStepUpBusy(true);
+    setStepUpError(null);
+    try {
+      const credential = stepUpChallengeId
+        ? { otp: stepUpOtp.trim(), challengeId: stepUpChallengeId }
+        : { password: stepUpPassword };
+      const grant = await requestUserStepUp(stepUpPrompt.binding, credential);
+      const retry = stepUpPrompt.retry;
+      setStepUpPrompt(null);
+      await retry(grant);
+    } catch (error) {
+      const body = (error as { response?: { data?: { code?: string; error?: string } } })?.response?.data;
+      if (body?.code === 'STEP_UP_USE_OTP') {
+        await sendStepUpOtp();
+      } else {
+        setStepUpError(body?.error ?? 'That did not verify. Try again.');
+      }
+    } finally {
+      setStepUpBusy(false);
+    }
+  };
+
   const openCreate = () => {
     setEditing(null);
     setName('Claude Desktop');
@@ -114,7 +180,7 @@ export default function ConnectAiScreen() {
     setShowForm(true);
   };
 
-  const submitForm = async () => {
+  const submitForm = async (stepUp?: StepUpGrant) => {
     const scopes: McpScope[] = scope === 'write:transactions' ? ['read', 'write:transactions'] : ['read'];
     try {
       if (editing) {
@@ -125,6 +191,7 @@ export default function ConnectAiScreen() {
           writeMode,
           accountAllowList: allowList,
           ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
+          ...(stepUp ? { stepUp } : {}),
         });
         setShowForm(false);
         setEditing(null);
@@ -136,11 +203,20 @@ export default function ConnectAiScreen() {
           writeMode,
           accountAllowList: allowList,
           ...(expiry === 'never' || expiry === 'keep' ? {} : { expiresInDays: Number(expiry) }),
+          ...(stepUp ? { stepUp } : {}),
         });
         setCreated(token);
         setShowForm(false);
       }
-    } catch {
+    } catch (error) {
+      if (isStepUpRequiredError(error)) {
+        openStepUpPrompt(
+          error,
+          editing ? { action: 'mcp.token_escalate', targetId: editing.id } : { action: 'mcp.token_create' },
+          (grant) => submitForm(grant),
+        );
+        return;
+      }
       snackbar.show({ message: editing ? 'Could not update token' : 'Could not create token', tone: 'expense' });
     }
   };
@@ -163,17 +239,24 @@ export default function ConnectAiScreen() {
 
   const confirmDelete = (id: string, tokenName: string) => {
     setSelectedToken(null);
+    const runDelete = async (stepUp?: StepUpGrant) => {
+      try {
+        await deleteToken.mutateAsync(stepUp ? { id, stepUp } : id);
+        snackbar.show({ message: `${tokenName} deleted`, tone: 'income' });
+      } catch (error) {
+        if (isStepUpRequiredError(error)) {
+          openStepUpPrompt(error, { action: 'mcp.token_delete', targetId: id }, (grant) => runDelete(grant));
+          return;
+        }
+        snackbar.show({ message: 'Could not delete token', tone: 'expense' });
+      }
+    };
     showAlert('Delete token', `Permanently remove ${tokenName}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () => {
-          deleteToken.mutate(id, {
-            onSuccess: () => snackbar.show({ message: `${tokenName} deleted`, tone: 'income' }),
-            onError: () => snackbar.show({ message: 'Could not delete token', tone: 'expense' }),
-          });
-        },
+        onPress: () => void runDelete(),
       },
     ]);
   };
@@ -510,6 +593,69 @@ export default function ConnectAiScreen() {
             loading={createToken.isPending || updateToken.isPending}
             onPress={() => void submitForm()}
           />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={stepUpPrompt !== null}
+        onClose={() => setStepUpPrompt(null)}
+        title="Confirm it's you"
+        description="Token changes need a fresh identity check. Enter your password, or use a code emailed to you."
+      >
+        <View style={{ gap: space.md }}>
+          {stepUpChallengeId ? (
+            <TextField
+              label="Emailed code"
+              value={stepUpOtp}
+              onChangeText={setStepUpOtp}
+              placeholder="6-digit code"
+              keyboardType="number-pad"
+              maxLength={6}
+              autoFocus
+            />
+          ) : (
+            <TextField
+              label="Password"
+              value={stepUpPassword}
+              onChangeText={setStepUpPassword}
+              placeholder="Your fynd.money password"
+              secureTextEntry
+              autoFocus
+            />
+          )}
+          {stepUpError ? (
+            <Text variant="caption" color={colors.expense}>
+              {stepUpError}
+            </Text>
+          ) : null}
+          <Button
+            label="Verify and continue"
+            fullWidth
+            loading={stepUpBusy}
+            disabled={stepUpChallengeId ? stepUpOtp.trim().length < 6 : stepUpPassword.length === 0}
+            onPress={() => void confirmStepUp()}
+          />
+          {stepUpChallengeId ? (
+            <Button
+              label="Use password instead"
+              variant="ghost"
+              fullWidth
+              disabled={stepUpBusy}
+              onPress={() => {
+                setStepUpChallengeId(null);
+                setStepUpOtp('');
+                setStepUpError(null);
+              }}
+            />
+          ) : (
+            <Button
+              label="Email me a code instead"
+              variant="ghost"
+              fullWidth
+              loading={stepUpBusy}
+              onPress={() => void sendStepUpOtp()}
+            />
+          )}
         </View>
       </Sheet>
     </Screen>

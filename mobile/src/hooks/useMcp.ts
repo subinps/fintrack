@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
+import { stepUpHeaders, type StepUpGrant } from '../lib/stepUp';
 import type { Transaction } from './useQueries';
 
 export type McpScope = 'read' | 'write:transactions';
@@ -52,6 +53,7 @@ export interface CreateTokenPayload {
   writeMode: McpWriteMode;
   expiresInDays?: number | null;
   accountAllowList?: number[];
+  stepUp?: StepUpGrant;
 }
 
 export interface UpdateTokenPayload {
@@ -61,6 +63,7 @@ export interface UpdateTokenPayload {
   writeMode?: McpWriteMode;
   expiresInDays?: number | null;
   accountAllowList?: number[];
+  stepUp?: StepUpGrant;
 }
 
 export interface McpSettings {
@@ -124,8 +127,8 @@ export function useClearMcpAudit() {
 export function useCreateMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateTokenPayload) =>
-      (await api.post('/mcp/tokens', payload)).data.data as McpTokenCreated,
+    mutationFn: async ({ stepUp, ...payload }: CreateTokenPayload) =>
+      (await api.post('/mcp/tokens', payload, { headers: stepUpHeaders(stepUp) })).data.data as McpTokenCreated,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
   });
 }
@@ -133,8 +136,8 @@ export function useCreateMcpToken() {
 export function useUpdateMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateTokenPayload) =>
-      (await api.patch(`/mcp/tokens/${id}`, payload)).data.data as McpToken,
+    mutationFn: async ({ id, stepUp, ...payload }: UpdateTokenPayload) =>
+      (await api.patch(`/mcp/tokens/${id}`, payload, { headers: stepUpHeaders(stepUp) })).data.data as McpToken,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] }),
   });
 }
@@ -150,8 +153,10 @@ export function useRevokeMcpToken() {
 export function useDeleteMcpToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) =>
-      (await api.delete(`/mcp/tokens/${id}`, { params: { permanent: true } })).data,
+    mutationFn: async (input: string | { id: string; stepUp?: StepUpGrant }) => {
+      const { id, stepUp } = typeof input === 'string' ? { id: input, stepUp: undefined } : input;
+      return (await api.delete(`/mcp/tokens/${id}`, { params: { permanent: true }, headers: stepUpHeaders(stepUp) })).data;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mcp', 'tokens'] });
       queryClient.invalidateQueries({ queryKey: ['mcp', 'audit'] });
