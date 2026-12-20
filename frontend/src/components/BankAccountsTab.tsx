@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetBankAccounts, useAddAccount, useEditAccount, useDeleteAccount, useGetBankCashflow } from '../hooks/useQueries';
+import { useGetBankAccounts, useAddAccount, useEditAccount, useGetBankCashflow } from '../hooks/useQueries';
+import { useAccountDeletion } from './AccountDeleteDialog';
 import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet } from 'lucide-react';
@@ -37,7 +38,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
   const barScope = useBarScope('bank-flow');
   const addAccount = useAddAccount();
   const editAccount = useEditAccount();
-  const deleteAccount = useDeleteAccount();
+  const { requestDelete, dialog: accountDeleteDialog } = useAccountDeletion();
   const [open, setOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -131,13 +132,8 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
     setOpen(true);
   };
 
-  const handleDelete = async (accountId: number) => {
-    try {
-      await deleteAccount.mutateAsync(accountId);
-      toast.success('Account deleted successfully');
-    } catch (error) {
-      toast.error('Failed to delete account');
-    }
+  const handleDelete = async (account: Account) => {
+    await requestDelete(account);
   };
 
   const handleDialogClose = (isOpen: boolean) => {
@@ -497,12 +493,12 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                             <AlertDialogHeader>
                               <AlertDialogTitle>Delete Account?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                This will permanently delete this account and all associated transactions. This action cannot be undone.
+                                Accounts with no transactions are deleted. If this account has transactions, you can archive it or permanently delete it instead.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => handleDelete(account.id)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                              <AlertDialogAction onClick={() => handleDelete(account)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
                                 Delete
                               </AlertDialogAction>
                             </AlertDialogFooter>
@@ -553,6 +549,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       />
 
       <OnboardingWizard open={onboardingOpen} onOpenChange={setOnboardingOpen} />
+      {accountDeleteDialog}
     </div>
   );
 }
