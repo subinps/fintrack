@@ -31,6 +31,7 @@ import goalRoutes from './routes/goals';
 import { authenticateToken } from './middleware/auth';
 import { maintenanceGuard } from './middleware/admin';
 import { metricsMiddleware, flushMetrics, pruneMetrics } from './lib/admin-metrics';
+import { isNoindexRoute, isSpaRoute, looksLikeAssetPath } from './lib/spa-routes';
 import { startAuthCacheSync } from './lib/admin-access';
 import { startTokenVersionSync } from './lib/token-version';
 import { startSettingsSync, getRetention } from './lib/admin-settings';
@@ -244,11 +245,29 @@ app.use(['/api', '/api/*', '/mcp', '/mcp/*'], (_req, res) => {
     res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
 });
 
-// Anything that doesn't match the above, send back index.html
+// SPA shell for real frontend routes; a real 404 for everything else.
+// Answering every unmatched GET with 200 + index.html made Google report
+// Soft 404s (the React NotFound page rendered, but the status said 200).
+// Unknown paths still receive the shell so humans see the NotFound page —
+// only the status (and an X-Robots-Tag) now tells the truth. Missing asset
+// files get a plain 404 instead of an HTML body. Auth and admin routes are
+// real pages but carry X-Robots-Tag: noindex.
 if (process.env.NODE_ENV === 'production') {
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+        const indexFile = path.join(__dirname, '../public/index.html');
         res.setHeader('Cache-Control', 'no-cache');
-        res.sendFile(path.join(__dirname, '../public/index.html'));
+        if (isSpaRoute(req.path)) {
+            if (isNoindexRoute(req.path)) res.setHeader('X-Robots-Tag', 'noindex');
+            res.sendFile(indexFile);
+            return;
+        }
+        res.status(404);
+        res.setHeader('X-Robots-Tag', 'noindex');
+        if (looksLikeAssetPath(req.path)) {
+            res.type('text/plain').send('Not found');
+            return;
+        }
+        res.sendFile(indexFile);
     });
 }
 

@@ -60,13 +60,45 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     title: 'Email verified · fynd.money',
     description: 'Your fynd.money email address is verified.',
   },
+  '/auth/google': {
+    title: 'Sign in · fynd.money',
+    description: 'Sign in to your fynd.money ledger.',
+  },
 };
+
+/** Auth flows and admin are real pages but must never be indexed. */
+const NOINDEX_ROUTES = new Set([
+  '/login',
+  '/verify-email',
+  '/forgot-password',
+  '/reset-password',
+  '/email-verified',
+  '/auth/google',
+]);
+
+export function isKnownRoute(pathname: string): boolean {
+  return pathname in ROUTE_META || pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+export function routeRobots(pathname: string): 'index' | 'noindex' {
+  if (!isKnownRoute(pathname)) return 'noindex';
+  if (NOINDEX_ROUTES.has(pathname)) return 'noindex';
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'noindex';
+  return 'index';
+}
 
 export function routeMeta(pathname: string): { title: string; description: string } {
   if (pathname.startsWith('/admin')) {
     return { title: 'Admin · fynd.money', description: 'fynd.money administration.' };
   }
-  return ROUTE_META[pathname] ?? ROUTE_META['/'];
+  // Unknown paths render the 404 page; their meta must say so instead of
+  // borrowing the homepage's (one of the signals behind Soft 404 reports).
+  return (
+    ROUTE_META[pathname] ?? {
+      title: 'Page not found · fynd.money',
+      description: 'Nothing lives at this address on fynd.money.',
+    }
+  );
 }
 
 function setMeta(selector: string, attribute: string, value: string): void {
@@ -87,6 +119,13 @@ export function applyRouteMeta(pathname: string): void {
   setMeta('meta[name="twitter:title"]', 'content', title);
   setMeta('meta[name="twitter:description"]', 'content', description);
   setMeta('link[rel="canonical"]', 'href', canonical);
+  let robots = document.head.querySelector('meta[name="robots"]');
+  if (!robots) {
+    robots = document.createElement('meta');
+    robots.setAttribute('name', 'robots');
+    document.head.appendChild(robots);
+  }
+  robots.setAttribute('content', routeRobots(pathname));
 }
 
 export function setDocumentTitle(title: string): void {
