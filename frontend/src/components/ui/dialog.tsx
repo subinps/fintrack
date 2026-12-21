@@ -183,11 +183,15 @@ const DialogContent = React.forwardRef<
             : undefined
         }
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid w-[calc(100vw-1.25rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto border border-border/85 bg-card p-4 shadow-lifted duration-200 max-h-[90dvh] rounded-[22px] sm:w-full sm:rounded-[26px] sm:p-6 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] [&>*]:min-w-0",
+          "fixed inset-x-0 bottom-0 top-auto z-50 grid w-full max-w-none translate-x-0 translate-y-0 gap-4 overflow-y-auto overscroll-y-contain border-t border-x border-border/85 bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lifted duration-200 max-h-[92dvh] rounded-t-[26px] rounded-b-none sm:left-[50%] sm:top-[50%] sm:bottom-auto sm:right-auto sm:w-full sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-[26px] sm:border sm:p-6 sm:pb-6 sm:max-h-[90dvh] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:slide-out-to-left-1/2 sm:data-[state=closed]:slide-out-to-top-[48%] sm:data-[state=open]:slide-in-from-left-1/2 sm:data-[state=open]:slide-in-from-top-[48%] [&>*]:min-w-0",
           className
         )}
         {...props}
       >
+        <div
+          aria-hidden="true"
+          className="mx-auto -mt-1.5 mb-0.5 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/30 sm:hidden"
+        />
         {children}
         {showClose ? (
           <DialogPrimitive.Close className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-muted-foreground opacity-80 ring-offset-background transition-colors hover:border-border hover:bg-surface-strong hover:text-foreground hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none sm:right-3.5 sm:top-3.5 sm:h-8 sm:w-8" aria-label="Close">

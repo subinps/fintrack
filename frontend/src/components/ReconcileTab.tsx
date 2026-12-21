@@ -535,7 +535,49 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 </label>
               </div>
             )}
-            <div className="max-h-[26rem] overflow-auto rounded-control border border-border">
+            {/* Mobile stacked preview cards */}
+            <ul className="max-h-[26rem] space-y-2 overflow-y-auto sm:hidden">
+              {preview.rows.slice(0, 200).map((row) => (
+                <li
+                  key={row.index}
+                  className={cn(
+                    'rounded-xl border border-border p-3',
+                    row.error && 'bg-danger-soft/40',
+                    row.duplicate && !row.error && 'bg-warning-soft/30',
+                    !row.error && isLargeRow(row.amount) && 'border-warning/50 bg-warning/15',
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-medium text-foreground">{row.description}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{row.date || '-'}</p>
+                    </div>
+                    <p className={cn('shrink-0 font-mono text-[13px] font-semibold tabular-nums', Number(row.amount) < 0 ? 'text-foreground' : 'text-success')}>
+                      {row.amount ? signed(row.amount) : '-'}
+                    </p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {!row.error && isLargeRow(row.amount) ? (
+                      <span className="rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning">Large</span>
+                    ) : null}
+                    {row.error ? (
+                      <span className="inline-flex items-center gap-1 text-danger"><CircleAlert className="h-3 w-3" /> {row.error}</span>
+                    ) : row.duplicate ? (
+                      <Badge variant="outline" className="text-[10px]">already posted</Badge>
+                    ) : row.match ? (
+                      <span className="text-muted-foreground">matches “{row.match.description}” · {row.match.score}%</span>
+                    ) : row.rule ? (
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <Sparkles className="h-3 w-3 text-primary" aria-hidden="true" /> {row.rule.accountName}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Uncategorised</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden max-h-[26rem] overflow-auto rounded-control border border-border sm:block">
               <table className="w-full min-w-[42rem] text-left text-sm">
                 <thead className="sticky top-0 bg-surface text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                   <tr>

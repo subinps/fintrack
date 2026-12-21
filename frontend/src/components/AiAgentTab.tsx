@@ -1516,7 +1516,7 @@ export function AiAgentWorkspace({
     <section
       className={cn(
         'flex flex-col overflow-hidden',
-        compact ? 'h-full bg-card' : 'ft-card h-[min(700px,calc(100vh-11rem))] min-h-[540px]',
+        compact ? 'h-full bg-card' : 'ft-card h-[calc(100dvh-14.5rem)] min-h-[420px] sm:h-[min(700px,calc(100dvh-11rem))] sm:min-h-[540px]',
       )}
     >
       <div
@@ -2511,7 +2511,7 @@ export function AiAgentWorkspace({
             <div ref={bottomRef} />
           </div>
 
-          <div className="border-t border-border/75 bg-card/80 p-3 sm:px-5 sm:py-3.5">
+          <div className="border-t border-border/75 bg-card/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
             {pendingImages.length > 0 ? (
               <div className="mb-2 flex flex-wrap gap-2">
                 {pendingImages.map((img, idx) => (

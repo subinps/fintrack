@@ -1227,7 +1227,24 @@
     border-radius: 9999px;
     background: hsl(var(--primary));
   }
-  /* Prevent iOS Safari viewport auto-zoom when focusing inputs narrower than 16px */
+  /* Prevent iOS Safari viewport auto-zoom when focusing inputs narrower than 16px,
+     remove grey tap flash, eliminate 300ms click delay, and prevent sheet rubber-banding. */
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  a,
+  [role='button'],
+  [role='tab'] {
+    touch-action: manipulation;
+  }
+  [role='dialog'],
+  [data-sheet-body] {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
   @media (max-width: 767px) {
     input,
     textarea,

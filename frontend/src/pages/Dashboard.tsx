@@ -31,6 +31,7 @@ import {
   ChevronLeft,
   ChevronRight,
   PiggyBank,
+  Plus,
   ReceiptText,
   Search,
   Shield,
@@ -1094,13 +1095,13 @@ export function Dashboard() {
         </button>
       ) : null}
 
-      {/* Mobile Floating Bottom Dock */}
+      {/* Mobile Floating Bottom Dock with center Quick Add CTA */}
       {!isTablet && (
         <nav
           aria-label="Quick navigation"
-          className="ft-pod fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-center justify-around px-2 py-1 md:hidden"
+          className="ft-pod fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex items-center justify-around px-1.5 py-1.5 md:hidden"
         >
-          {mobileDockItems.map((dock) => {
+          {mobileDockItems.slice(0, 2).map((dock) => {
             const DockIcon = dock.icon;
             const dockActive = activeTab === dock.id;
             return (
@@ -1109,7 +1110,37 @@ export function Dashboard() {
                 type="button"
                 onClick={() => handleNavigate(dock.id)}
                 className={cn(
-                  'relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium transition-colors',
+                  'relative flex min-h-[46px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors',
+                  dockActive ? 'text-primary-strong' : 'text-muted-foreground',
+                )}
+              >
+                {dockActive && (
+                  <span className="absolute inset-0 rounded-full bg-primary-soft/80" aria-hidden="true" />
+                )}
+                <DockIcon className="relative z-10 h-4 w-4" />
+                <span className="relative z-10">{dock.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={openNewTransaction}
+            aria-label="New transaction"
+            title="New transaction"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-solid text-primary-foreground shadow-lifted transition-transform active:scale-95"
+          >
+            <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+          </button>
+          {mobileDockItems.slice(2, 3).map((dock) => {
+            const DockIcon = dock.icon;
+            const dockActive = activeTab === dock.id;
+            return (
+              <button
+                key={dock.id}
+                type="button"
+                onClick={() => handleNavigate(dock.id)}
+                className={cn(
+                  'relative flex min-h-[46px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors',
                   dockActive ? 'text-primary-strong' : 'text-muted-foreground',
                 )}
               >
@@ -1124,7 +1155,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-3 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="flex min-h-[46px] min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <MoreHorizontal className="h-4 w-4" />
             <span>More</span>

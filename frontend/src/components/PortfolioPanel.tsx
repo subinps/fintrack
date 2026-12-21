@@ -212,7 +212,56 @@ export function PortfolioPanel() {
           <CardDescription>Stocks, funds, crypto, bonds and whole-value holdings such as deposits.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto rounded-control border border-border">
+          {/* Mobile stacked holdings list */}
+          <ul className="space-y-2.5 sm:hidden">
+            {data.holdings.map((holding) => {
+              const typeLabel = data.classes.find((group) => group.key === holding.subType)?.label ?? holding.subType;
+              const xirr = xirrDisplay(holding.xirrPercent, holding.invested, holding.marketValue, holding.firstBuy);
+              return (
+                <li
+                  key={holding.accountId}
+                  className="rounded-xl border border-border bg-surface/50 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{holding.name}</p>
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                        {typeLabel} · {holding.symbol ?? 'no ticker'}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                        {money(holding.marketValue)}
+                      </p>
+                      <p
+                        className={cn(
+                          'font-mono text-[11px] tabular-nums',
+                          Number(holding.unrealised) >= 0 ? 'text-success' : 'text-warning',
+                        )}
+                      >
+                        {signedMoney(holding.unrealised)}
+                        {holding.unrealisedPercent !== null && Number(holding.unrealised) !== 0
+                          ? ` (${pct(holding.unrealisedPercent)})`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 font-mono text-[11px] text-muted-foreground">
+                    <span>
+                      {holding.kind === 'units' ? `${holding.units} units` : 'Balance'}
+                    </span>
+                    {holding.kind === 'units' && <span>Avg {money(holding.averageCost)}</span>}
+                    <span>{holding.weightPercent.toFixed(1)}% weight</span>
+                    <span className={cn('ml-auto', (holding.xirrPercent ?? 0) >= 0 ? 'text-success' : 'text-warning')}>
+                      XIRR {xirr.text}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="hidden overflow-x-auto rounded-control border border-border sm:block">
             <table className="w-full min-w-[52rem] text-left text-sm">
               <thead className="bg-surface text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 <tr>

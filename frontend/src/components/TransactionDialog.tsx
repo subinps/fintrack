@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, Check, ChevronDown, History, Plus, PlusCircle, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowUpDown, ArrowUpRight, Check, ChevronDown, History, Paperclip, Plus, PlusCircle, Tag, Trash2, X } from 'lucide-react';
 import { TransactionHistoryList } from '@/components/TransactionDetailDrawer';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -363,6 +363,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const repeatRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [showMobileTags, setShowMobileTags] = useState(false);
+  const [showMobileReceipts, setShowMobileReceipts] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
   const debitRef = useRef<HTMLInputElement>(null);
   // Only real typing counts as unsaved work: the remembered accounts prefill
@@ -417,6 +419,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
     confirmedRef.current = { large: false, overdraft: false };
     setPendingConfirm(null);
     setFieldErrors({});
+    setShowMobileTags(false);
+    setShowMobileReceipts(false);
     const pool = accountsRef.current ?? [];
     const defaultFrom =
       readRemembered(RECENT_FROM) ||
@@ -882,7 +886,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         resizeKey="transaction"
         showClose={false}
         container={typeof document === 'undefined' ? null : document.getElementById('main-content')}
-        className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1.5rem)] max-w-[38rem] flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)] sm:w-full"
+        className="flex h-[94dvh] max-h-[94dvh] w-full max-w-none flex-col gap-0 overflow-hidden p-0 pb-0 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:max-w-[38rem]"
         onEscapeKeyDown={(event) => {
           event.preventDefault();
           if (createTarget !== null) return;
@@ -897,16 +901,16 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           askClose();
         }}
       >
-        <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2 text-left sm:px-5">
+        <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2.5 text-left sm:px-5 sm:py-3">
           <div className="min-w-0">
-            <DialogTitle className="text-base leading-tight tracking-[-0.02em]">
+            <DialogTitle className="text-[17px] leading-tight tracking-[-0.02em] sm:text-base">
               {historyOpen && transaction ? 'Edit history' : transaction ? 'Edit transaction' : 'New transaction'}
             </DialogTitle>
-            <DialogDescription className="text-[11px] text-muted-foreground">
+            <DialogDescription className="text-[11.5px] text-muted-foreground sm:text-[11px]">
               {historyOpen && transaction
                 ? 'Audit trail of changes made to this entry.'
                 : mode === 'simple'
-                  ? 'Amount first, then Tab through account, date, note and tags.'
+                  ? 'Tap an amount, pick accounts, and record.'
                   : 'Every posting needs an account; debits must equal credits.'}
             </DialogDescription>
           </div>
@@ -918,27 +922,27 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 size="sm"
                 onClick={() => setHistoryOpen((prev) => !prev)}
                 aria-label="Edit history"
-                className="h-8 gap-1.5 px-2.5 text-xs"
+                className="h-9 gap-1.5 rounded-full px-3 text-xs sm:h-8 sm:px-2.5"
               >
                 <History className="size-3.5" aria-hidden />
-                {historyOpen ? 'Back to edit' : 'History'}
+                {historyOpen ? 'Back' : 'History'}
               </Button>
             )}
-            <Button type="button" variant="ghost" size="icon" onClick={askClose} aria-label="Close" title="Close transaction form" className="shrink-0">
+            <Button type="button" variant="ghost" size="icon" onClick={askClose} aria-label="Close" title="Close transaction form" className="h-9 w-9 shrink-0 rounded-full">
               <X className="size-4" aria-hidden />
             </Button>
           </div>
         </DialogHeader>
 
         {historyOpen && transaction?.id != null ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
             <TransactionHistoryList transactionId={transaction.id} enabled={historyOpen} />
           </div>
         ) : (
         <form onSubmit={(event) => void handleSubmit(event)} onKeyDown={onFormKeyDown} className="flex min-h-0 flex-1 flex-col">
-          <div data-sheet-body="" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-2 [scroll-behavior:auto] sm:px-5">
+          <div data-sheet-body="" className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-y-contain px-4 py-3 [scroll-behavior:auto] sm:space-y-3 sm:px-5 sm:py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div role="group" aria-label="Entry mode" className="inline-flex rounded-full border border-border bg-surface p-0.5">
+              <div role="group" aria-label="Entry mode" className="grid w-full grid-cols-2 rounded-full border border-border bg-surface p-0.5 sm:inline-flex sm:w-auto">
                 {(['simple', 'advanced'] as const).map((entry) => {
                   const disabled = entry === 'simple' && !canUseSimple;
                   return (
@@ -951,12 +955,12 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       disabled={disabled}
                       title={disabled ? 'This entry has more than two postings, so it needs the multi editor.' : undefined}
                       className={cn(
-                        'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                        mode === entry ? 'bg-primary-solid text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                        'min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 sm:px-3 sm:py-1',
+                        mode === entry ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
                         disabled && 'cursor-not-allowed opacity-50',
                       )}
                     >
-                      {entry === 'simple' ? 'Simple' : 'Multi'}
+                      {entry === 'simple' ? 'Quick entry' : 'Multi-split'}
                     </button>
                   );
                 })}
@@ -966,16 +970,18 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">←</kbd>
                 <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">→</kbd> switches mode
               </p>
-              {!canUseSimple && <p className="text-[11px] text-warning">Three or more postings - Multi only.</p>}
+              {!canUseSimple && <p className="text-[11px] text-warning">Three or more postings - Multi-split only.</p>}
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-3.5 sm:space-y-3">
               <div className="space-y-2.5">
                 {mode === 'simple' && (
-                  <div className="space-y-2">
-                    <Label htmlFor="tx-amount" className="sr-only">Amount</Label>
-                    <div className="flex h-12 items-center gap-1.5 rounded-control border border-input bg-card px-3 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
-                      <span className="font-mono text-xl text-muted-foreground" aria-hidden>₹</span>
+                  <div className="space-y-2.5 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                    <Label htmlFor="tx-amount" className="block text-center text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:sr-only">
+                      Amount
+                    </Label>
+                    <div className="flex h-14 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25 sm:h-12 sm:justify-start sm:rounded-control sm:px-3">
+                      <span className="font-mono text-2xl font-medium text-muted-foreground sm:text-xl" aria-hidden>₹</span>
                       <input
                         ref={amountRef}
                         id="tx-amount"
@@ -993,14 +999,14 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         aria-label="Amount"
                         aria-invalid={Boolean(fieldErrors.amount) || undefined}
                         aria-describedby={fieldErrors.amount ? 'tx-amount-error' : undefined}
-                        className="money-field h-11 flex-1"
+                        className="money-field h-12 min-w-0 flex-1 text-center font-mono text-[28px] font-semibold tracking-tight tabular-nums sm:h-11 sm:text-left sm:text-xl"
                       />
                       <span className="hidden text-[11px] text-muted-foreground sm:block">Tab next</span>
                     </div>
                     {fieldErrors.amount && (
-                      <p id="tx-amount-error" role="alert" className="text-xs text-destructive">{fieldErrors.amount}</p>
+                      <p id="tx-amount-error" role="alert" className="text-center text-xs text-destructive sm:text-left">{fieldErrors.amount}</p>
                     )}
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="scrollbar-hide flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
                       {QUICK_AMOUNTS.map((value) => (
                         <button
                           key={value}
@@ -1010,9 +1016,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                             markTouched();
                             setSimpleForm((current) => ({ ...current, amount: String(value) }));
                           }}
-                          className="rounded-full border border-border bg-surface px-2.5 py-1 font-mono text-[11px] tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                          className="shrink-0 rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[11.5px] font-medium tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground active:scale-[0.97] sm:bg-surface sm:px-2.5 sm:py-1 sm:text-[11px]"
                         >
-                          +₹{value.toLocaleString('en-IN')}
+                          ₹{value.toLocaleString('en-IN')}
                         </button>
                       ))}
                       {simpleForm.amount && (
@@ -1023,15 +1029,18 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                             markTouched();
                             setSimpleForm((current) => ({ ...current, amount: '' }));
                           }}
-                          className="rounded-full px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                          className="shrink-0 rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground sm:py-1 sm:text-[11px]"
                         >
                           Clear
                         </button>
                       )}
-                      <p className="ml-auto text-[12px] text-muted-foreground" aria-live="polite">
+                      <p className="ml-auto hidden text-[12px] text-muted-foreground sm:block" aria-live="polite">
                         {summary}
                       </p>
                     </div>
+                    <p className="text-center text-[12px] text-muted-foreground sm:hidden" aria-live="polite">
+                      {summary}
+                    </p>
                   </div>
                 )}
 
@@ -1040,9 +1049,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               <div className="space-y-2.5">
                 {mode === 'simple' ? (
                   <>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="relative grid gap-2 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
                     <div className="space-y-1.5">
-                      <Label htmlFor="tx-from" className="flex items-center gap-1.5">
+                      <Label htmlFor="tx-from" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm sm:text-foreground">
                         <ArrowUpRight className="size-3.5 text-expense" aria-hidden /> Money leaves
                       </Label>
                       <AccountPicker
@@ -1061,8 +1070,27 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         describedBy={fieldErrors.accounts ? 'tx-accounts-error' : undefined}
                       />
                     </div>
+                    <div className="flex justify-center sm:pb-1">
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label="Swap accounts"
+                        title="Swap accounts"
+                        onClick={() => {
+                          markTouched();
+                          setSimpleForm((current) => ({
+                            ...current,
+                            fromAccountId: current.toAccountId,
+                            toAccountId: current.fromAccountId,
+                          }));
+                        }}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:border-primary/45 hover:text-primary-strong active:scale-95"
+                      >
+                        <ArrowUpDown className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="tx-to" className="flex items-center gap-1.5">
+                      <Label htmlFor="tx-to" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm sm:text-foreground">
                         <ArrowDownLeft className="size-3.5 text-income" aria-hidden /> Money lands in
                       </Label>
                       <AccountPicker
@@ -1277,7 +1305,40 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
               <div className="grid gap-2.5 sm:grid-cols-[minmax(0,13rem)_1fr]">
                 <div className="space-y-1.5">
-                  <Label htmlFor="tx-date">Date</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="tx-date">Date</Label>
+                    <div className="flex items-center gap-1 sm:hidden">
+                      {[
+                        { label: 'Today', offset: 0 },
+                        { label: 'Yesterday', offset: -1 },
+                      ].map((preset) => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + preset.offset);
+                        const iso = toDateInputValue(d);
+                        const currentIso = mode === 'simple' ? simpleForm.date : advancedForm.date;
+                        const active = currentIso === iso;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              markTouched();
+                              setSimpleForm((current) => ({ ...current, date: iso }));
+                              setAdvancedForm((current) => ({ ...current, date: iso }));
+                            }}
+                            className={cn(
+                              'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                              active
+                                ? 'border-primary/45 bg-primary-soft text-primary-strong'
+                                : 'border-border bg-surface text-muted-foreground',
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <DateField
                     id="tx-date"
                     label="Date"
@@ -1313,7 +1374,41 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               </div>
             </div>
 
-            <div className="space-y-1.5 border-t border-border pt-2.5">
+            {/* Mobile compact toggles matching native EntryScreen so keyboard never buries the CTA */}
+            <div className="scrollbar-hide flex flex-nowrap items-center gap-2 overflow-x-auto pt-0.5 sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowMobileTags((v) => !v)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  showMobileTags || tagList.length > 0
+                    ? 'border-primary/45 bg-primary-soft text-primary-strong'
+                    : 'border-border bg-surface text-muted-foreground',
+                )}
+              >
+                <Tag className="size-3.5" aria-hidden />
+                {tagList.length > 0 ? `Tags (${tagList.length})` : '+ Tags'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMobileReceipts((v) => !v)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  showMobileReceipts || pendingFiles.length > 0 || linkedReceipts.length > 0 || Boolean(transaction)
+                    ? 'border-primary/45 bg-primary-soft text-primary-strong'
+                    : 'border-border bg-surface text-muted-foreground',
+                )}
+              >
+                <Paperclip className="size-3.5" aria-hidden />
+                {pendingFiles.length + linkedReceipts.length > 0
+                  ? `Receipts (${pendingFiles.length + linkedReceipts.length})`
+                  : transaction
+                    ? 'Receipts'
+                    : '+ Receipt'}
+              </button>
+            </div>
+
+            <div className={cn('space-y-1.5 border-t border-border pt-2.5', !showMobileTags && tagList.length === 0 && 'hidden sm:block')}>
               <TagEditor
                 id={`transaction-tags-${mode}`}
                 tags={tagList}
@@ -1325,24 +1420,26 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               />
             </div>
 
-            {transaction ? (
-              <div className="border-t border-border pt-2.5">
-                <TransactionAttachmentsPanel transactionId={transaction.id} compact />
-              </div>
-            ) : (
-              <PendingAttachmentsPicker
-                files={pendingFiles}
-                onChange={(next) => {
-                  markTouched();
-                  setPendingFiles(next);
-                }}
-                linkedReceipts={linkedReceipts}
-                onLinkedChange={(next) => {
-                  markTouched();
-                  setLinkedReceipts(next);
-                }}
-              />
-            )}
+            <div className={cn(!showMobileReceipts && pendingFiles.length === 0 && linkedReceipts.length === 0 && !transaction && 'hidden sm:block')}>
+              {transaction ? (
+                <div className="border-t border-border pt-2.5">
+                  <TransactionAttachmentsPanel transactionId={transaction.id} compact />
+                </div>
+              ) : (
+                <PendingAttachmentsPicker
+                  files={pendingFiles}
+                  onChange={(next) => {
+                    markTouched();
+                    setPendingFiles(next);
+                  }}
+                  linkedReceipts={linkedReceipts}
+                  onLinkedChange={(next) => {
+                    markTouched();
+                    setLinkedReceipts(next);
+                  }}
+                />
+              )}
+            </div>
 
             {pendingConfirm && (
               <div role="alertdialog" aria-label={pendingConfirm.kind === 'large' ? 'Confirm large amount' : 'Confirm overdraft'} className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
@@ -1394,14 +1491,14 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
             </div>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-card/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md sm:px-5 sm:py-2.5">
             <p className="hidden text-[11px] text-muted-foreground sm:block">
               <kbd className="rounded border border-border bg-surface px-1 font-mono">⌘</kbd>
               <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">↵</kbd> saves
               {!transaction && ' and starts another'}
             </p>
-            <div className="flex flex-1 justify-end gap-2 sm:flex-none">
-              <Button type="button" variant="ghost" className="min-h-11" onClick={askClose}>
+            <div className="flex flex-1 items-center gap-2 sm:flex-none sm:justify-end">
+              <Button type="button" variant="ghost" className="hidden min-h-11 sm:inline-flex" onClick={askClose}>
                 Cancel
               </Button>
               {!transaction && (
@@ -1415,7 +1512,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   Save & add another
                 </Button>
               )}
-              <Button type="submit" variant="cta" disabled={saving} className="min-h-11 min-w-[7.5rem]">
+              <Button type="submit" variant="cta" disabled={saving} className="min-h-12 flex-1 rounded-full text-[15px] font-semibold sm:min-h-11 sm:min-w-[7.5rem] sm:flex-none sm:rounded-control sm:text-sm">
                 {saving ? 'Saving…' : transaction ? 'Save changes' : 'Record entry'}
               </Button>
             </div>

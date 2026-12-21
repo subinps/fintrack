@@ -310,11 +310,11 @@ export function AccountPicker({
           data-account-picker=""
           style={{ maxHeight: panel.maxHeight }}
           className={cn(
-            'absolute left-0 z-40 flex w-[min(22rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lifted',
+            'absolute left-0 z-40 flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lifted sm:w-[min(22rem,calc(100vw-3rem))]',
             panel.side === 'up' ? 'bottom-[calc(100%+0.25rem)]' : 'top-[calc(100%+0.25rem)]',
           )}
         >
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border p-2" role="group" aria-label="Filter by account group">
+          <div className="scrollbar-hide flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-border p-2" role="group" aria-label="Filter by account group">
             {FILTERS.map((entry) => (
               <button
                 key={entry.id}
@@ -395,7 +395,7 @@ export function AccountPicker({
               );
             })}
           </div>
-          <div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+          <div className="hidden items-center gap-2 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground sm:flex">
             <Hint keys="type" label="to filter" />
             <Hint keys="alt ↓" label="open" />
             <Hint keys="↑↓" label="move" />

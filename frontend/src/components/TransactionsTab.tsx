@@ -322,13 +322,13 @@ export function TransactionsTab({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border/80 bg-surface/90 p-1 text-[12px] font-medium shadow-xs">
+        <div className="grid w-full grid-cols-3 items-center gap-1 rounded-full border border-border/80 bg-surface/90 p-1 text-[12px] font-medium shadow-xs sm:inline-flex sm:w-auto">
           <button
             type="button"
             onClick={() => setView('ledger')}
             aria-pressed={view === 'ledger'}
             className={cn(
-              'rounded-full px-3.5 py-1.5 transition-all',
+              'min-h-[36px] rounded-full px-3 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'ledger' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -339,7 +339,7 @@ export function TransactionsTab({
             onClick={() => setView('drafts')}
             aria-pressed={view === 'drafts'}
             className={cn(
-              'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+              'flex min-h-[36px] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'drafts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -358,7 +358,7 @@ export function TransactionsTab({
             onClick={() => setView('receipts')}
             aria-pressed={view === 'receipts'}
             className={cn(
-              'flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-all',
+              'flex min-h-[36px] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'receipts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -373,7 +373,9 @@ export function TransactionsTab({
             </span>
           </button>
         </div>
-        <InfoButton label={FIELD_HELP.journalFilters.label} summary={FIELD_HELP.journalFilters.summary} />
+        <span className="hidden sm:inline-flex">
+          <InfoButton label={FIELD_HELP.journalFilters.label} summary={FIELD_HELP.journalFilters.summary} />
+        </span>
       </div>
 
       {view === 'drafts' ? (
@@ -666,14 +668,6 @@ export function TransactionsTab({
       </div>
         </>
       )}
-
-      <Button
-        className="fixed bottom-6 right-4 z-50 h-12 w-12 rounded-full p-0 shadow-lifted md:hidden"
-        aria-label="New transaction"
-        onClick={() => setOpen(true)}
-      >
-        <Plus className="h-5 w-5" />
-      </Button>
 
       <TransactionDialog
         open={open}
