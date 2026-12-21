@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { REPO_URL, routeMeta } from '../page-meta';
+import { REPO_URL, routeMeta, routeRobots } from '../page-meta';
 
 describe('routeMeta (L25)', () => {
   it('gives distinct titles per route', () => {
@@ -14,6 +14,22 @@ describe('routeMeta (L25)', () => {
 
   it('points source links at the real repository (L26)', () => {
     expect(REPO_URL).toBe('https://github.com/subinps/fintrack');
+  });
+
+  it('gives unknown paths 404 meta instead of the homepage meta (Soft 404 fix)', () => {
+    expect(routeMeta('/no-such-page').title).toContain('Page not found');
+    expect(routeMeta('/no-such-page').title).not.toBe(routeMeta('/').title);
+  });
+
+  it('noindexes auth, admin and unknown routes; public pages stay indexable', () => {
+    expect(routeRobots('/login')).toBe('noindex');
+    expect(routeRobots('/reset-password')).toBe('noindex');
+    expect(routeRobots('/admin/users')).toBe('noindex');
+    expect(routeRobots('/no-such-page')).toBe('noindex');
+    expect(routeRobots('/')).toBe('index');
+    expect(routeRobots('/api-docs')).toBe('index');
+    expect(routeRobots('/finscript')).toBe('index');
+    expect(routeRobots('/privacy')).toBe('index');
   });
 });
 
