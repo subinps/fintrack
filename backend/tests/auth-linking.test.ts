@@ -140,6 +140,32 @@ describe('email templates & verification result pages', () => {
         assert.equal(rich.includes('Line one.<br>Line two.'), true);
         assert.equal(rich.includes('https://fynd.example/reset-password?token=abc&amp;mode=setup'), true);
         assert.equal(rich.includes('Expires in 1 hour.'), true);
+
+        const otpEmail = renderAuthEmail({
+            badge: 'Security check',
+            tone: 'amber',
+            title: 'Verify this action',
+            greeting: 'Hi Alex,',
+            paragraphs: ['Enter the 6-digit code below.'],
+            otpCode: '482910',
+            otpLabel: 'Security verification code',
+            expiryNotice: 'Expires in 10 minutes.',
+        });
+        assert.equal(otpEmail.includes('482910'), true);
+        assert.equal(otpEmail.includes('Security verification code'), true);
+        assert.equal(otpEmail.includes('#fbbf24'), true);
+        assert.equal(otpEmail.includes('Expires in 10 minutes.'), true);
+
+        const dangerEmail = renderAuthEmail({
+            badge: 'Account deletion',
+            tone: 'danger',
+            title: 'Confirm account deletion',
+            paragraphs: ['Confirm deletion.'],
+            otpCode: '<script>1</script>',
+        });
+        assert.equal(dangerEmail.includes('#f87171'), true);
+        assert.equal(dangerEmail.includes('<script>1</script>'), false);
+        assert.equal(dangerEmail.includes('&lt;script&gt;1&lt;/script&gt;'), true);
     });
 
     it('renders CSP-safe verification result pages for verified, expired, resent, and invalid links', () => {

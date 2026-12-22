@@ -221,12 +221,16 @@ router.post('/step-up/otp', stepUpIssuanceLimiter, async (req: AuthRequest, res)
         select: { id: true },
     });
     const html = renderAuthEmail({
-        badge: 'Admin panel',
-        preheader: 'Your admin verification code',
+        badge: 'Admin security',
+        tone: 'amber',
+        preheader: 'Use this code to verify your fynd.money admin action.',
         title: 'Verify this admin action',
-        greeting: 'Someone asked for a verification code for the fynd.money admin panel.',
-        paragraphs: [`Your code is ${code}. It expires in 10 minutes.`],
-        securityNote: 'If this was not you, change your password and review the admin audit log.',
+        greeting: 'Hi admin,',
+        paragraphs: ['We received a request for a verification code in the fynd.money admin panel. Enter the 6-digit code below to continue.'],
+        otpCode: code,
+        otpLabel: 'Admin verification code',
+        expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
+        securityNote: 'If this was not you, change your password and review the admin audit log immediately.',
     });
     await queueEmail(actor.email, 'Your fynd.money admin verification code', html).catch((err) => {
         logger.warn({ err }, 'admin step-up email failed to queue');

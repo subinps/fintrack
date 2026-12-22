@@ -109,7 +109,7 @@ describe('SEC-11 OTP DB backing, rate limits, query secret rejection, and mailer
         assert.ok(smtp.mails.length >= 1, 'expected OTP email to be delivered');
         const sent = smtp.mails[smtp.mails.length - 1];
         const normalizedRaw = sent.raw.replace(/=\r?\n/g, '').replace(/=3D/gi, '=');
-        const codeMatch = normalizedRaw.match(/Verification code:\s*(\d{6})/);
+        const codeMatch = normalizedRaw.match(/Verification code\s*:?\s*(\d{6})/i);
         assert.ok(codeMatch, 'expected 6-digit OTP in email body');
         const code = codeMatch[1];
 

@@ -16,7 +16,8 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
-import { useDeleteInvestment, useEditInvestment, useGetInvestments } from '../../src/hooks/useQueries';
+import { useEditInvestment, useGetInvestments } from '../../src/hooks/useQueries';
+import { useAccountDeletion } from '../../src/features/account/AccountDeleteFlow';
 import { useLookupSymbol, useSearchTickers } from '../../src/hooks/useMarketData';
 import { useAlert } from '../../src/context/AlertContext';
 import { decimalToMinor, minor, minorToDecimal } from '../../src/lib/money';
@@ -33,7 +34,7 @@ export default function EditInvestmentScreen() {
 
   const { colors, currency } = useTheme();
   const editInvestment = useEditInvestment();
-  const deleteInvestment = useDeleteInvestment();
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
   const lookupSymbol = useLookupSymbol();
   const { data: investments, isLoading } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
@@ -128,21 +129,7 @@ export default function EditInvestmentScreen() {
   };
 
   const confirmDelete = () => {
-    showAlert('Delete holding', 'The holding and its cost basis disappear from the portfolio.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteInvestment.mutateAsync(investmentId);
-            router.back();
-          } catch (deleteError) {
-            snackbar.show({ message: 'Could not delete the holding', tone: 'expense' });
-          }
-        },
-      },
-    ]);
+    if (investment) confirmAccountDelete(investment);
   };
 
   if (isLoading) {
@@ -283,6 +270,7 @@ export default function EditInvestmentScreen() {
         onPress={() => void save()}
       />
       <Button label="Delete holding" variant="ghost" icon="trash-outline" onPress={confirmDelete} />
+      {hardDeleteSheet}
     </Screen>
   );
 }

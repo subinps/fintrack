@@ -69,14 +69,16 @@ export async function sendUserStepUpOtp(userId: string, purpose: OtpChallengePur
     const { code, challengeToken, maskedEmail, expiresInSeconds } = await generateDeleteAccountOtpChallenge(user.id, user.email, jwtSecret(), purpose);
     const emailHtml = renderAuthEmail({
         badge: actionLabel,
-        preheader: `Your fynd.money verification code is ${code}.`,
+        tone: 'danger',
+        preheader: `Your fynd.money verification code is ready.`,
         title: actionLabel,
         greeting: `Hi ${user.name},`,
         paragraphs: [
             `We received a request to ${actionLabel.toLowerCase()}.`,
-            `Verification code: ${code}`,
-            'Enter this 6-digit code in fynd.money to confirm. This action cannot be undone.',
+            'Enter the 6-digit code below in fynd.money to confirm. This action cannot be undone.',
         ],
+        otpCode: code,
+        otpLabel: 'Verification code',
         expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
         securityNote: 'If you did not request this action, ignore this email and consider changing your password.',
     });

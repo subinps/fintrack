@@ -5,7 +5,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetInvestments, useAddInvestment, useEditInvestment, useDeleteInvestment } from '../hooks/useQueries';
+import { useGetInvestments, useAddInvestment, useEditInvestment } from '../hooks/useQueries';
+import { useAccountDeletion } from './AccountDeleteDialog';
 import { usePortfolioAnalytics } from '../hooks/useFinance';
 import { Plus, TrendingUp, TrendingDown, DollarSign, PieChart, Edit, Trash2, ArrowLeft, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -42,7 +43,7 @@ export function InvestmentsTab() {
   const portfolio = usePortfolioAnalytics();
   const addInvestment = useAddInvestment();
   const editInvestment = useEditInvestment();
-  const deleteInvestment = useDeleteInvestment();
+  const { requestDelete: requestDeleteInvestment, dialog: deleteDialog } = useAccountDeletion();
   const refreshAllPrices = useRefreshAllPrices();
   const { getPrice, getError } = useCachedMarketData();
 
@@ -192,13 +193,8 @@ export function InvestmentsTab() {
     setOpen(true);
   };
 
-  const handleDelete = async (investmentId: number) => {
-    try {
-      await deleteInvestment.mutateAsync(investmentId);
-      toast.success('Investment deleted successfully');
-    } catch (error) {
-      toast.error('Failed to delete investment');
-    }
+  const handleDelete = (investment: Account) => {
+    void requestDeleteInvestment(investment);
   };
 
   const handleLookup = async () => {
@@ -753,7 +749,7 @@ export function InvestmentsTab() {
                                 </AlertDialogHeader>
                                 <AlertDialogFooter>
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDelete(investment.id)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                                  <AlertDialogAction onClick={() => handleDelete(investment)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
                                     Delete
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -843,6 +839,7 @@ export function InvestmentsTab() {
         accountName={ledgerDialog.accountName}
         onAccountChange={(id: number, name: string) => setLedgerDialog({ open: true, accountId: id, accountName: name })}
       />
+      {deleteDialog}
     </div>
   );
 }

@@ -8,17 +8,55 @@ export const escapeHtml = (value: string): string =>
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 
+export type EmailTone = 'emerald' | 'amber' | 'danger';
+
 export interface AuthEmailOptions {
     badge?: string;
+    tone?: EmailTone;
     preheader?: string;
     title: string;
     greeting?: string;
     paragraphs: string[];
+    otpCode?: string;
+    otpLabel?: string;
     buttonText?: string;
     buttonUrl?: string;
     expiryNotice?: string;
     securityNote?: string;
 }
+
+const TONE_PALETTE: Record<EmailTone, { badgeBg: string; badgeBorder: string; badgeText: string; btnBg: string; btnText: string; linkText: string; codeBorder: string; codeText: string }> = {
+    emerald: {
+        badgeBg: '#10b9811f',
+        badgeBorder: '#10b9814d',
+        badgeText: '#34d399',
+        btnBg: '#10b981',
+        btnText: '#052e16',
+        linkText: '#34d399',
+        codeBorder: '#10b9814d',
+        codeText: '#f8fafc',
+    },
+    amber: {
+        badgeBg: '#f59e0b1f',
+        badgeBorder: '#f59e0b4d',
+        badgeText: '#fbbf24',
+        btnBg: '#f59e0b',
+        btnText: '#451a03',
+        linkText: '#fbbf24',
+        codeBorder: '#f59e0b4d',
+        codeText: '#fef3c7',
+    },
+    danger: {
+        badgeBg: '#ef44441f',
+        badgeBorder: '#ef44444d',
+        badgeText: '#f87171',
+        btnBg: '#ef4444',
+        btnText: '#ffffff',
+        linkText: '#f87171',
+        codeBorder: '#ef44444d',
+        codeText: '#fee2e2',
+    },
+};
 
 const safeHttpUrl = (raw?: string): string => {
     if (!raw || !/^https?:\/\//i.test(raw)) return '';
@@ -33,10 +71,13 @@ const safeHttpUrl = (raw?: string): string => {
 
 export const renderAuthEmail = (options: AuthEmailOptions): string => {
     const year = new Date().getFullYear();
+    const palette = TONE_PALETTE[options.tone ?? 'emerald'];
     const safeTitle = escapeHtml(options.title);
     const safeBadge = options.badge ? escapeHtml(options.badge) : '';
     const safePreheader = escapeHtml(options.preheader || options.paragraphs[0] || options.title);
     const safeGreeting = options.greeting ? escapeHtml(options.greeting) : '';
+    const safeOtp = options.otpCode ? escapeHtml(options.otpCode.trim()) : '';
+    const safeOtpLabel = escapeHtml(options.otpLabel || 'One-time verification code');
     const safeButtonText = options.buttonText ? escapeHtml(options.buttonText) : '';
     const safeButtonUrl = safeHttpUrl(options.buttonUrl);
     const safeExpiry = options.expiryNotice ? escapeHtml(options.expiryNotice) : '';
@@ -74,7 +115,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
                     <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background-color:#ff3f1a;margin-right:8px;vertical-align:middle;"></span>
                     <span style="font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;vertical-align:middle;">fynd.money</span>
                   </td>
-                  ${safeBadge ? `<td align="right" style="vertical-align:middle;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#10b9811f;border:1px solid #10b9814d;color:#34d399;font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">${safeBadge}</span></td>` : ''}
+                  ${safeBadge ? `<td align="right" style="vertical-align:middle;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:${palette.badgeBg};border:1px solid ${palette.badgeBorder};color:${palette.badgeText};font-size:10px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">${safeBadge}</span></td>` : ''}
                 </tr>
               </table>
             </td>
@@ -84,11 +125,21 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
               <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:#f8fafc;">${safeTitle}</h1>
               ${safeGreeting ? `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;font-weight:600;color:#e2e8f0;">${safeGreeting}</p>` : ''}
               ${bodyParagraphs}
+              ${safeOtp ? `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 22px;">
+                <tr>
+                  <td align="center" style="padding:18px 20px;border-radius:12px;background-color:#0b110f;border:1px solid ${palette.codeBorder};">
+                    <div style="margin:0 0 6px;font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#94a3b8;">${safeOtpLabel}</div>
+                    <div style="font-size:32px;line-height:1.2;font-weight:700;letter-spacing:0.28em;color:${palette.codeText};font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;padding-left:0.28em;">${safeOtp}</div>
+                  </td>
+                </tr>
+              </table>
+              ` : ''}
               ${safeButtonText && safeButtonUrl ? `
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:26px 0 22px;">
                 <tr>
-                  <td align="center" style="border-radius:10px;background-color:#10b981;">
-                    <a href="${safeButtonUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#052e16;text-decoration:none;border-radius:10px;letter-spacing:-0.01em;">${safeButtonText}</a>
+                  <td align="center" style="border-radius:10px;background-color:${palette.btnBg};">
+                    <a href="${safeButtonUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:${palette.btnText};text-decoration:none;border-radius:10px;letter-spacing:-0.01em;">${safeButtonText}</a>
                   </td>
                 </tr>
               </table>
@@ -101,7 +152,7 @@ export const renderAuthEmail = (options: AuthEmailOptions): string => {
               ${safeButtonUrl ? `
               <div style="margin:18px 0 0;padding-top:18px;border-top:1px solid #192420;">
                 <p style="margin:0 0 6px;font-size:12px;color:#64748b;">Button not working? Copy and paste this link into your browser:</p>
-                <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;color:#34d399;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;">${safeButtonUrl}</p>
+                <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;color:${palette.linkText};font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;">${safeButtonUrl}</p>
               </div>
               ` : ''}
             </td>

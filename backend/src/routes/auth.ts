@@ -1269,20 +1269,22 @@ async function sendActionOtpEmail(
     const isDelete = purpose === 'delete_account';
     const emailHtml = renderAuthEmail({
         badge: isDelete ? 'Account deletion' : 'Data reset',
+        tone: 'danger',
         preheader: isDelete
-            ? `Your fynd.money account deletion code is ${code}.`
-            : `Your fynd.money data reset code is ${code}.`,
+            ? 'Confirm permanent deletion of your fynd.money account.'
+            : 'Confirm resetting your fynd.money workspace data.',
         title: isDelete ? 'Confirm account deletion' : 'Confirm data reset',
         greeting: `Hi ${user.name},`,
         paragraphs: [
             isDelete
                 ? 'We received a request to permanently delete your fynd.money account and erase all financial data.'
                 : 'We received a request to reset all financial data in your fynd.money workspace.',
-            `Verification code: ${code}`,
             isDelete
-                ? 'Enter this 6-digit code in fynd.money to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
-                : 'Enter this 6-digit code in fynd.money to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
+                ? 'Enter the 6-digit code below in fynd.money to complete deletion. All accounts, transactions, splits, attachments, and active sessions will be permanently removed.'
+                : 'Enter the 6-digit code below in fynd.money to erase all accounts, ledgers, transactions, attachments, and shared groups while keeping your login active.',
         ],
+        otpCode: code,
+        otpLabel: 'Verification code',
         expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
         securityNote:
             'If you did not request this action, ignore this email and consider changing your password or revoking unrecognized sessions.',
@@ -1888,11 +1890,15 @@ router.post('/step-up/otp', authenticateToken, otpSendLimiter, async (req: AuthR
         'Your fynd.money verification code',
         renderAuthEmail({
             badge: 'Security check',
-            preheader: 'Your fynd.money verification code',
+            tone: 'amber',
+            preheader: 'Use this code to verify your sensitive action in fynd.money.',
             title: 'Verify this action',
             greeting: `Hi ${user.name},`,
-            paragraphs: [`Your code is ${code}. It expires in 10 minutes.`],
-            securityNote: 'If this was not you, change your password and review your API tokens.',
+            paragraphs: ['We received a request to confirm a sensitive action on your fynd.money account. Enter the 6-digit code below to continue.'],
+            otpCode: code,
+            otpLabel: 'Security verification code',
+            expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
+            securityNote: 'If this was not you, change your password and review your API tokens and active sessions.',
         }),
     );
     res.json({ challengeId: challenge.id, expiresInSeconds: 600 });
