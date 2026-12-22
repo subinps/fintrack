@@ -6,11 +6,14 @@ import { cn } from '@/lib/utils';
 /**
  * Looping product demo for the landing hero: quick add, balanced journal,
  * updated balance. Three states at four seconds each, so the full loop runs
- * in twelve seconds. It pauses on hover or focus, and with reduced motion it
- * stays on the first state with manual step buttons instead of autoplaying.
+ * in twelve seconds. It pauses on hover or focus, tapping a step holds that
+ * state for twelve seconds before cycling resumes, and with reduced motion
+ * it stays on the first state with manual step buttons instead of
+ * autoplaying.
  */
 
 const STEP_MS = 4000;
+const TAP_HOLD_MS = 12000;
 
 const STEPS = [
   {
@@ -47,7 +50,7 @@ function QuickAddState() {
         </div>
         <div className="rounded-[8px] border border-[hsl(var(--ed-rule))] px-3 py-2">
           <span className="block text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Paid from</span>
-          Slice Savings
+          Savings account
         </div>
       </div>
       <div className="flex items-center gap-2 rounded-[8px] bg-[hsl(var(--ed-accent-wash))] px-3 py-2 text-[12px] font-medium text-foreground">
@@ -61,7 +64,7 @@ function QuickAddState() {
 function JournalState() {
   const lines = [
     { account: 'Food & Dining', side: 'Dr', amount: '₹450.00' },
-    { account: 'Slice Savings', side: 'Cr', amount: '₹450.00' },
+    { account: 'Savings account', side: 'Cr', amount: '₹450.00' },
   ];
   return (
     <div className="space-y-3">
@@ -99,8 +102,8 @@ function BalanceState() {
         <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Updated</span>
       </div>
       <div>
-        <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Slice Savings</p>
-        <p className="mt-1 text-3xl font-semibold tracking-tight text-foreground">₹1,45,038.34</p>
+        <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Savings account</p>
+        <p className="mt-1 text-3xl font-semibold tracking-tight text-foreground">₹42,350.00</p>
         <p className="mt-1 text-[12px] text-muted-foreground">Down ₹450.00 today, from the entry you just posted.</p>
       </div>
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -125,14 +128,21 @@ export function ProductDemo() {
   const reduceMotion = useReducedMotion();
   const [step, setStep] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [holdUntil, setHoldUntil] = useState(0);
 
   useEffect(() => {
     if (reduceMotion || paused) return;
-    const timer = window.setInterval(() => {
+    const delay = Math.max(STEP_MS, holdUntil - Date.now());
+    const timer = window.setTimeout(() => {
       setStep((current) => (current + 1) % STEPS.length);
-    }, STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [reduceMotion, paused]);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [reduceMotion, paused, holdUntil, step]);
+
+  const selectStep = (index: number) => {
+    setStep(index);
+    setHoldUntil(Date.now() + TAP_HOLD_MS);
+  };
 
   const ActiveView = STATE_VIEWS[step];
   const active = STEPS[step];
@@ -163,7 +173,7 @@ export function ProductDemo() {
         {active.caption}
       </p>
 
-      <div className="mt-4 flex items-center gap-2" role="tablist" aria-label="Product demo steps">
+      <div className="mt-1 flex items-center" role="tablist" aria-label="Product demo steps">
         {STEPS.map((item, index) => (
           <button
             key={item.id}
@@ -171,12 +181,17 @@ export function ProductDemo() {
             role="tab"
             aria-selected={index === step}
             aria-label={`Step ${index + 1}: ${item.caption}`}
-            onClick={() => setStep(index)}
-            className={cn(
-              'h-1.5 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]',
-              index === step ? 'w-8 bg-[hsl(var(--ed-accent))]' : 'w-3 bg-foreground/20 hover:bg-foreground/40',
-            )}
-          />
+            onClick={() => selectStep(index)}
+            className="flex h-10 items-center px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'h-1.5 rounded-full transition-all',
+                index === step ? 'w-8 bg-[hsl(var(--ed-accent))]' : 'w-3 bg-foreground/20 hover:bg-foreground/40',
+              )}
+            />
+          </button>
         ))}
         <span className="ml-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
           {step + 1} of {STEPS.length}
