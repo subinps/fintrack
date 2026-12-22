@@ -41,7 +41,7 @@ export default function LocalSetup() {
       <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
         <Ionicons name="checkmark-circle-outline" size={18} color={colors.income} />
         <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-          Starts ready with Cash, Bank Account, Food & Salary so you can log expenses right away - nothing leaves your phone.
+          Next, guided ledger setup lets you pick a starter template, add your own accounts & categories, or import a CSV - nothing leaves your phone.
         </Text>
       </View>
       <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>

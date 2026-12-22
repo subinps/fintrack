@@ -14,6 +14,7 @@ const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token'] as const;
 const ACCOUNT_CACHE_KEYS = [
   'biometric_enabled',
   'modules_onboarded',
+  'fynd.ledger_onboarded',
   'start_tab',
   'notification_keywords',
   'notification_ignored_keywords',
