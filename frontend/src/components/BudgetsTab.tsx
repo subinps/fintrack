@@ -9,6 +9,7 @@ import {
   PiggyBank,
   Plus,
   Search,
+  Sparkles,
   Target,
   Trash2,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import {
   type WarningLevel,
 } from '../hooks/useBudgetPlans';
 import { planLineIssues, rootPercentTotal, toPlanLinesPayload } from '../lib/budget-lines';
+import { categoryKey, categoryLabel, defaultCategoryNames, slugify } from '../lib/categories';
 import { parseRupeesToPaiseDetailed, parseRupeesToPaiseString, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 import { extractServerError } from '@/lib/server-error';
 import { formatINR } from '../lib/finance';
@@ -130,8 +132,11 @@ function LineRow({
 }) {
   const level = warningCopy[line.warningLevel];
   const percentUsed = Math.round(line.percentUsed);
-  const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+  const categoryNames = line.categoryNames ?? [];
+  const hasCategories = (line.categoryKeys?.length ?? 0) > 0;
+  const title = line.label ?? (categoryNames.length > 0 ? categoryNames.join(', ') : line.accountNames.join(', ') || 'Line');
   const grouped = line.label ? line.accountNames : [];
+  const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
   return (
     <div
       className={cn('group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed', depth > 0 && 'ml-5')}
@@ -141,7 +146,15 @@ function LineRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="truncate text-[13px] font-medium text-foreground">{title}</p>
-            {grouped.length > 0 ? (
+            {hasCategories ? (
+              <span
+                className="mono hidden shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong sm:inline-flex"
+                title={`Dynamic category tracking: ${categoryNames.join(', ')}${line.accountNames.length > 0 ? ` (${line.accountNames.join(', ')})` : ' (no accounts yet)'}`}
+              >
+                <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                Dynamic · {matchedCount}
+              </span>
+            ) : grouped.length > 0 ? (
               <span
                 className="mono hidden shrink-0 items-center gap-1 rounded-full border border-border px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:inline-flex"
                 title={grouped.join(', ')}
@@ -543,10 +556,236 @@ function AccountGroupPicker({
   );
 }
 
+/**
+ * Multi-select for dynamic category keys (`Account.subType`). Any account added later
+ * under a selected category is automatically counted by this budget line.
+ */
+function CategoryGroupPicker({
+  value,
+  accounts,
+  usedBy,
+  onChange,
+}: {
+  value: string[];
+  accounts: Account[];
+  usedBy: Map<string, string>;
+  onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const selected = useMemo(() => new Set(value), [value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'nearest' }));
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const options = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; type: string; typeLabel: string; count: number; accountNames: string[] }>();
+    for (const name of defaultCategoryNames('EXPENSE')) {
+      const key = slugify(name);
+      if (!key) continue;
+      map.set(key, {
+        key,
+        label: categoryLabel(key),
+        type: 'EXPENSE',
+        typeLabel: ACCOUNT_META.EXPENSE.label,
+        count: 0,
+        accountNames: [],
+      });
+    }
+    for (const account of accounts) {
+      const key = categoryKey(account.subType);
+      if (!key || key === 'category') continue;
+      const type = (account.type ?? 'EXPENSE').toUpperCase();
+      const meta = ACCOUNT_META[type] ?? { label: type, hint: '', order: 99 };
+      const existing = map.get(key) ?? {
+        key,
+        label: categoryLabel(account.subType),
+        type,
+        typeLabel: meta.label,
+        count: 0,
+        accountNames: [],
+      };
+      existing.count += 1;
+      existing.accountNames.push(account.name);
+      map.set(key, existing);
+    }
+    const needle = query.trim().toLowerCase();
+    const rank = (type: string) => ACCOUNT_META[type]?.order ?? 99;
+    return [...map.values()]
+      .filter((item) => !needle || item.label.toLowerCase().includes(needle) || item.key.includes(needle) || item.typeLabel.toLowerCase().includes(needle))
+      .sort((a, b) => rank(a.type) - rank(b.type) || b.count - a.count || a.label.localeCompare(b.label));
+  }, [accounts, query]);
+
+  const grouped = useMemo(() => {
+    const groups: { type: string; typeLabel: string; items: typeof options }[] = [];
+    for (const item of options) {
+      const last = groups[groups.length - 1];
+      if (last && last.type === item.type) last.items.push(item);
+      else groups.push({ type: item.type, typeLabel: item.typeLabel, items: [item] });
+    }
+    return groups;
+  }, [options]);
+
+  const toggle = (key: string) => {
+    const next = new Set(selected);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    onChange([...next]);
+  };
+
+  const matchedTotal = useMemo(() => {
+    if (selected.size === 0) return 0;
+    return accounts.filter((account) => selected.has(categoryKey(account.subType))).length;
+  }, [accounts, selected]);
+
+  const chips = value.map((key) => categoryLabel(key));
+
+  return (
+    <div ref={rootRef}>
+      <button
+        type="button"
+        className={cn(
+          'flex h-9 w-full min-w-0 items-center gap-1.5 rounded-sm border border-input bg-transparent px-2.5 text-left text-[12.5px] transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          open && 'border-primary/60',
+        )}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((current) => !current)}
+        aria-label={chips.length > 0 ? `Categories tracked dynamically: ${chips.join(', ')}` : 'Choose categories to track dynamically'}
+      >
+        {chips.length === 0 ? (
+          <span className="truncate text-muted-foreground">Select categories…</span>
+        ) : (
+          <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            <Sparkles className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
+            <span className="truncate text-foreground">{chips[0]}</span>
+            {chips.length > 1 ? (
+              <span className="mono shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong">
+                +{chips.length - 1}
+              </span>
+            ) : null}
+          </span>
+        )}
+        <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          id={panelId}
+          ref={panelRef}
+          className="mb-2 mt-1.5 overflow-hidden rounded-sm border border-border bg-popover shadow-lifted"
+        >
+          <div className="space-y-1.5 border-b border-border p-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search categories"
+                className="h-8 pl-8 text-[12.5px]"
+                aria-label="Search categories"
+              />
+            </div>
+            <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Sparkles className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
+              Dynamic: new accounts added under selected categories are tracked automatically.
+            </p>
+          </div>
+          <div className="max-h-[min(18rem,42dvh)] overflow-y-auto overscroll-contain p-1.5">
+            {grouped.length === 0 ? (
+              <p className="px-2 py-6 text-center text-[12px] text-muted-foreground">No category matches “{query}”.</p>
+            ) : (
+              grouped.map((group, groupIndex) => (
+                <div key={group.type} role="group" aria-label={group.typeLabel}>
+                  <div className={cn('px-1.5 pb-1 pt-2', groupIndex > 0 && 'mt-1 border-t border-border')}>
+                    <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-foreground/70">{group.typeLabel}</p>
+                  </div>
+                  {group.items.map((item) => {
+                    const takenBy = usedBy.get(item.key);
+                    const checked = selected.has(item.key);
+                    return (
+                      <label
+                        key={item.key}
+                        className={cn(
+                          'flex min-h-[36px] cursor-pointer items-center gap-2.5 rounded-sm px-1.5 py-1.5 transition-colors hover:bg-recessed',
+                          takenBy && !checked && 'opacity-55',
+                        )}
+                      >
+                        <Checkbox checked={checked} onCheckedChange={() => toggle(item.key)} aria-label={item.label} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[12.5px] text-foreground [overflow-wrap:anywhere]">{item.label}</span>
+                          <span className="block text-[10.5px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {item.count === 0
+                              ? '0 accounts yet'
+                              : `${item.count} account${item.count === 1 ? '' : 's'} · ${item.accountNames.slice(0, 3).join(', ')}${item.accountNames.length > 3 ? '…' : ''}`}
+                            {takenBy && !checked ? ` · Already in “${takenBy}”` : ''}
+                          </span>
+                        </span>
+                        {checked ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" /> : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-border px-2.5 py-2">
+            <span className="mono min-w-0 truncate text-[10.5px] tabular-nums text-muted-foreground">
+              {value.length === 0
+                ? 'No categories selected'
+                : `${value.length} categor${value.length === 1 ? 'y' : 'ies'} · ${matchedTotal} live account${matchedTotal === 1 ? '' : 's'}`}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              {value.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onChange([])}
+                  className="mono rounded-full px-2 py-1 text-[10px] uppercase leading-4 tracking-[0.08em] text-muted-foreground transition-colors hover:bg-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Clear
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="mono rounded-full bg-primary-solid px-2.5 py-1 text-[10px] uppercase leading-4 tracking-[0.08em] text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 interface LineDraft {
   key: string;
   id?: string;
+  trackMode: 'ACCOUNTS' | 'CATEGORIES';
   accountIds: number[];
+  categoryKeys: string[];
   label: string;
   percent: string;
   target: string;
@@ -556,17 +795,23 @@ interface LineDraft {
 }
 
 let draftSeq = 0;
-const draftFromLine = (line?: PlanLineStatus): LineDraft => ({
-  key: `d${draftSeq++}`,
-  id: line?.id,
-  accountIds: line?.accountIds ?? [],
-  label: line?.label ?? '',
-  percent: percentInput(line?.percent ?? null),
-  target: line && line.baseTargetPaise !== '0' ? String(Number(line.baseTargetPaise) / 100) : '',
-  rollover: line?.rollover ?? false,
-  cap: line && (line as unknown as { rolloverCapPaise?: string }).rolloverCapPaise ? String(Number((line as unknown as { rolloverCapPaise: string }).rolloverCapPaise) / 100) : '',
-  parentId: line?.parentId ?? null,
-});
+const draftFromLine = (line?: PlanLineStatus): LineDraft => {
+  const categoryKeys = line?.categoryKeys ?? [];
+  const accountIds = line?.accountIds ?? [];
+  return {
+    key: `d${draftSeq++}`,
+    id: line?.id,
+    trackMode: categoryKeys.length > 0 ? 'CATEGORIES' : 'ACCOUNTS',
+    accountIds,
+    categoryKeys,
+    label: line?.label ?? '',
+    percent: percentInput(line?.percent ?? null),
+    target: line && line.baseTargetPaise !== '0' ? String(Number(line.baseTargetPaise) / 100) : '',
+    rollover: line?.rollover ?? false,
+    cap: line && (line as unknown as { rolloverCapPaise?: string }).rolloverCapPaise ? String(Number((line as unknown as { rolloverCapPaise: string }).rolloverCapPaise) / 100) : '',
+    parentId: line?.parentId ?? null,
+  };
+};
 
 function flattenForEdit(lines: PlanLineStatus[]): PlanLineStatus[] {
   return lines.flatMap((line) => [line, ...flattenForEdit(line.children)]);
@@ -605,11 +850,27 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
   const usedBy = useMemo(() => {
     const owners = new Map<number, string>();
     for (const draft of drafts) {
-      const name = draft.label.trim() || draft.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(', ') || 'another line';
+      const name =
+        draft.label.trim() ||
+        draft.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(', ') ||
+        draft.categoryKeys.map((key) => categoryLabel(key)).join(', ') ||
+        'another line';
       for (const id of draft.accountIds) if (!owners.has(id)) owners.set(id, name);
     }
     return owners;
   }, [drafts, accounts]);
+
+  const usedCategoryBy = useMemo(() => {
+    const owners = new Map<string, string>();
+    for (const draft of drafts) {
+      const name =
+        draft.label.trim() ||
+        draft.categoryKeys.map((key) => categoryLabel(key)).join(', ') ||
+        'another line';
+      for (const key of draft.categoryKeys) if (!owners.has(key)) owners.set(key, name);
+    }
+    return owners;
+  }, [drafts]);
 
   const update = (key: string, patch: Partial<LineDraft>) =>
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
@@ -682,13 +943,63 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
             ) : null}
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1 space-y-1">
-                <span className="mono block text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">Accounts in this line</span>
-                <AccountGroupPicker
-                  value={draft.accountIds}
-                  accounts={accounts}
-                  usedBy={new Map([...usedBy].filter(([id]) => !draft.accountIds.includes(id)))}
-                  onChange={(next) => update(draft.key, { accountIds: next })}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="mono block text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">
+                    {draft.trackMode === 'CATEGORIES' ? 'Categories (dynamic)' : 'Accounts in this line'}
+                  </span>
+                  <div
+                    role="tablist"
+                    aria-label="Line tracking mode"
+                    className="inline-flex rounded-sm border border-border bg-recessed p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={draft.trackMode === 'ACCOUNTS'}
+                      onClick={() => update(draft.key, { trackMode: 'ACCOUNTS', categoryKeys: [] })}
+                      className={cn(
+                        'mono rounded-[3px] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition-colors',
+                        draft.trackMode === 'ACCOUNTS'
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Accounts
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={draft.trackMode === 'CATEGORIES'}
+                      onClick={() => update(draft.key, { trackMode: 'CATEGORIES', accountIds: [] })}
+                      className={cn(
+                        'mono rounded-[3px] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition-colors',
+                        draft.trackMode === 'CATEGORIES'
+                          ? 'bg-background text-primary-strong shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Categories
+                    </button>
+                  </div>
+                </div>
+                {draft.trackMode === 'CATEGORIES' ? (
+                  <CategoryGroupPicker
+                    value={draft.categoryKeys}
+                    accounts={accounts}
+                    usedBy={new Map([...usedCategoryBy].filter(([key]) => !draft.categoryKeys.includes(key)))}
+                    onChange={(next) => {
+                      const autoLabel = !draft.label.trim() && next.length === 1 ? categoryLabel(next[0]) : draft.label;
+                      update(draft.key, { categoryKeys: next, label: autoLabel });
+                    }}
+                  />
+                ) : (
+                  <AccountGroupPicker
+                    value={draft.accountIds}
+                    accounts={accounts}
+                    usedBy={new Map([...usedBy].filter(([id]) => !draft.accountIds.includes(id)))}
+                    onChange={(next) => update(draft.key, { accountIds: next })}
+                  />
+                )}
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <span className="mono block text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">Line name</span>
@@ -746,7 +1057,12 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
                 />
                 Roll over
               </label>
-              {draft.accountIds.length > 1 ? (
+              {draft.trackMode === 'CATEGORIES' && draft.categoryKeys.length > 0 ? (
+                <span className="mono inline-flex items-center gap-1 text-[10.5px] tabular-nums text-primary-strong">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  Dynamic · {accounts.filter((a) => draft.categoryKeys.includes(categoryKey(a.subType))).length} live account{accounts.filter((a) => draft.categoryKeys.includes(categoryKey(a.subType))).length === 1 ? '' : 's'}
+                </span>
+              ) : draft.accountIds.length > 1 ? (
                 <span className="mono text-[10.5px] tabular-nums text-muted-foreground">
                   {draft.accountIds.length} ledgers share one budget
                 </span>

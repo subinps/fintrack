@@ -46,6 +46,7 @@ import {
 } from '../../hooks/useBudgetPlans';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal, sanitizeAmountInput } from '../../lib/money';
 import { errorCode, errorMessage, notifyError } from '../../lib/notify';
+import { categoryLabel, defaultCategoryRows, slugify } from '../../lib/categories';
 
 const cleanDecimal = (paiseStr: string, currency: string) => {
   const val = minor(paiseStr);
@@ -59,6 +60,7 @@ const newLineDraft = (): EditableBudgetLine => ({
   key: `pl-${++draftSeq}`,
   parentId: null,
   accountIds: [],
+  categoryKeys: [],
   label: '',
   percent: '',
   target: '',
@@ -67,6 +69,7 @@ const newLineDraft = (): EditableBudgetLine => ({
 });
 
 const categoryOf = (account: Account) => (account.subType ?? '').trim() || 'Other';
+const subTypeKeyOf = (account: Account) => (account.subType ? slugify(account.subType) : '');
 
 // ---------------------------------------------------------------------------
 // 1. New Income Budget Plan Sheet
@@ -214,10 +217,20 @@ export function PlanLinesSheet({
   const addAccount = useAddAccount();
 
   const [drafts, setDrafts] = useState<EditableBudgetLine[]>([]);
-  const [step, setStep] = useState<'lines' | 'pickAccounts'>('lines');
+  const [trackModes, setTrackModes] = useState<Record<string, 'ACCOUNTS' | 'CATEGORIES'>>({});
+  const [step, setStep] = useState<'lines' | 'pickAccounts' | 'pickCategories'>('lines');
   const [pickingKey, setPickingKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [createdAccounts, setCreatedAccounts] = useState<Account[]>([]);
+
+  const allActiveAccounts = useMemo(() => {
+    const merged = new Map<number, Account>();
+    for (const acc of accounts) merged.set(acc.id, acc);
+    for (const acc of createdAccounts) {
+      if (!merged.has(acc.id)) merged.set(acc.id, acc);
+    }
+    return [...merged.values()];
+  }, [accounts, createdAccounts]);
 
   const expenseAccounts = useMemo(() => {
     const merged = new Map<number, Account>();
@@ -248,19 +261,24 @@ export function PlanLinesSheet({
     setSearch('');
 
     const flattened: EditableBudgetLine[] = [];
+    const nextModes: Record<string, 'ACCOUNTS' | 'CATEGORIES'> = {};
     const walk = (lines: PlanStatus['lines']) => {
       for (const line of lines) {
+        const key = `pl-${++draftSeq}`;
+        const categoryKeys = line.categoryKeys ?? [];
         flattened.push({
-          key: `pl-${++draftSeq}`,
+          key,
           id: line.id,
           parentId: line.parentId,
           accountIds: line.accountIds ?? [],
+          categoryKeys,
           label: line.label ?? '',
           percent: line.percent != null ? String(Math.round(line.percent * 100) / 100) : '',
           target: cleanDecimal(line.baseTargetPaise, currencyRef.current),
           rollover: line.rollover,
           cap: '',
         });
+        nextModes[key] = categoryKeys.length > 0 ? 'CATEGORIES' : 'ACCOUNTS';
         if (line.children?.length) walk(line.children);
       }
     };
@@ -268,16 +286,21 @@ export function PlanLinesSheet({
 
     if (initialNewAccountId) {
       const acc = expenseAccountsRef.current.find((a) => a.id === initialNewAccountId);
-      flattened.push({
+      const nextDraft = {
         ...newLineDraft(),
         accountIds: [initialNewAccountId],
         label: acc?.name ?? '',
         rollover: currentPlan.rolloverDefault,
-      });
+      };
+      flattened.push(nextDraft);
+      nextModes[nextDraft.key] = 'ACCOUNTS';
     } else if (flattened.length === 0) {
-      flattened.push({ ...newLineDraft(), rollover: currentPlan.rolloverDefault });
+      const nextDraft = { ...newLineDraft(), rollover: currentPlan.rolloverDefault };
+      flattened.push(nextDraft);
+      nextModes[nextDraft.key] = 'ACCOUNTS';
     }
     setDrafts(flattened);
+    setTrackModes(nextModes);
   }, [visible, planId, initialNewAccountId]);
 
   const percentTotal = rootPercentTotal(drafts);
@@ -299,10 +322,49 @@ export function PlanLinesSheet({
       .sort((a, b) => a.category.localeCompare(b.category));
   }, [expenseAccounts, search]);
 
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; type: string; count: number; accountNames: string[] }>();
+    for (const row of defaultCategoryRows()) {
+      if (row.type !== 'EXPENSE') continue;
+      map.set(row.key, { key: row.key, label: row.name, type: row.type, count: 0, accountNames: [] });
+    }
+    for (const acc of allActiveAccounts) {
+      const key = subTypeKeyOf(acc);
+      if (!key || key === 'category') continue;
+      const existing = map.get(key) ?? {
+        key,
+        label: categoryLabel(key),
+        type: acc.type,
+        count: 0,
+        accountNames: [],
+      };
+      existing.count += 1;
+      existing.accountNames.push(acc.name);
+      map.set(key, existing);
+    }
+    const q = search.trim().toLowerCase();
+    const rank = (type: string) =>
+      type === 'EXPENSE' ? 0 : type === 'ASSET' ? 1 : type === 'LIABILITY' ? 2 : type === 'INCOME' ? 3 : 4;
+    return [...map.values()]
+      .filter((item) => !q || item.label.toLowerCase().includes(q) || item.key.includes(q))
+      .sort((a, b) => rank(a.type) - rank(b.type) || b.count - a.count || a.label.localeCompare(b.label));
+  }, [allActiveAccounts, search]);
+
   const activeDraft = drafts.find((d) => d.key === pickingKey) ?? null;
 
   const updateDraft = (key: string, patch: Partial<EditableBudgetLine>) => {
     setDrafts((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  };
+
+  const toggleCategoryOnPicking = (catKey: string) => {
+    if (!pickingKey || !activeDraft) return;
+    const current = activeDraft.categoryKeys ?? [];
+    const next = current.includes(catKey)
+      ? current.filter((item) => item !== catKey)
+      : [...current, catKey];
+    const autoLabel =
+      !activeDraft.label.trim() && next.length === 1 ? categoryLabel(next[0]) : activeDraft.label;
+    updateDraft(pickingKey, { categoryKeys: next, label: autoLabel });
   };
 
   const toggleAccountOnPicking = (id: number, labelFallback?: string) => {
@@ -365,22 +427,30 @@ export function PlanLinesSheet({
     <Sheet
       visible={visible && Boolean(plan)}
       onClose={() => {
-        if (step === 'pickAccounts') {
+        if (step === 'pickAccounts' || step === 'pickCategories') {
           setStep('lines');
           return;
         }
         onClose();
       }}
-      height={step === 'pickAccounts' ? '82%' : '85%'}
+      height={step !== 'lines' ? '82%' : '85%'}
       scroll={step === 'lines'}
-      title={step === 'pickAccounts' ? 'Group expense categories' : `Edit ${plan?.name ?? 'plan'}`}
+      title={
+        step === 'pickCategories'
+          ? 'Track categories dynamically'
+          : step === 'pickAccounts'
+            ? 'Group expense accounts'
+            : `Edit ${plan?.name ?? 'plan'}`
+      }
       description={
-        step === 'pickAccounts'
-          ? 'Pick one or more expense accounts tracked by this budget line.'
-          : `${planMode !== 'FIXED' ? `${Math.round(percentTotal * 100) / 100}% of 100% allocated` : `${drafts.length} lines`}`
+        step === 'pickCategories'
+          ? 'New accounts added under selected categories are tracked automatically.'
+          : step === 'pickAccounts'
+            ? 'Pick one or more expense accounts tracked by this budget line.'
+            : `${planMode !== 'FIXED' ? `${Math.round(percentTotal * 100) / 100}% of 100% allocated` : `${drafts.length} lines`}`
       }
       footer={
-        step === 'pickAccounts' ? (
+        step !== 'lines' ? (
           <Button label="Done selecting" onPress={() => setStep('lines')} size="lg" />
         ) : (
           <Button
@@ -393,7 +463,51 @@ export function PlanLinesSheet({
         )
       }
     >
-      {step === 'pickAccounts' ? (
+      {step === 'pickCategories' ? (
+        <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
+          <TextField
+            placeholder="Search categories…"
+            value={search}
+            onChangeText={setSearch}
+            icon="search-outline"
+            autoCorrect={false}
+          />
+          <ScrollView
+            style={{ flex: 1, minHeight: 0 }}
+            keyboardShouldPersistTaps="always"
+            removeClippedSubviews={false}
+          >
+            <View style={{ gap: space.sm, paddingBottom: space.md }}>
+              {categoryOptions.length === 0 ? (
+                <Text variant="body" tone="muted" align="center" style={{ paddingVertical: space.lg }}>
+                  No matching categories.
+                </Text>
+              ) : (
+                <Card padding={0}>
+                  {categoryOptions.map((item, idx) => {
+                    const checked = activeDraft?.categoryKeys?.includes(item.key) ?? false;
+                    const subtitle =
+                      item.count === 0
+                        ? '0 accounts yet · auto-tracks new ones'
+                        : `${item.count} account${item.count === 1 ? '' : 's'} · ${item.accountNames.slice(0, 3).join(', ')}${item.accountNames.length > 3 ? '…' : ''}`;
+                    return (
+                      <ListItem
+                        key={item.key}
+                        title={item.label}
+                        subtitle={subtitle}
+                        icon={checked ? 'checkmark-circle' : 'ellipse-outline'}
+                        iconTone={checked ? colors.primary : colors.mutedForeground}
+                        divider={idx < categoryOptions.length - 1}
+                        onPress={() => toggleCategoryOnPicking(item.key)}
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      ) : step === 'pickAccounts' ? (
         <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
           <TextField
             placeholder="Search or type new category…"
@@ -461,7 +575,14 @@ export function PlanLinesSheet({
           ) : null}
 
           {drafts.map((draft, idx) => {
+            const catKeys = draft.categoryKeys ?? [];
+            const mode = trackModes[draft.key] ?? (catKeys.length > 0 ? 'CATEGORIES' : 'ACCOUNTS');
             const names = draft.accountIds.map((id) => accountById.get(id)?.name).filter(Boolean);
+            const catNames = catKeys.map((key) => categoryLabel(key));
+            const liveCount =
+              catKeys.length > 0
+                ? allActiveAccounts.filter((acc) => catKeys.includes(subTypeKeyOf(acc))).length
+                : 0;
             return (
               <Card key={draft.key} padding={space.md} style={{ gap: space.sm }}>
                 <View style={styles.lineTopRow}>
@@ -478,35 +599,81 @@ export function PlanLinesSheet({
                   </Pressable>
                 </View>
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Pick expense accounts for this line"
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setPickingKey(draft.key);
-                    setSearch('');
-                    setStep('pickAccounts');
+                <SegmentedControl
+                  value={mode}
+                  onChange={(nextMode) => {
+                    setTrackModes((cur) => ({ ...cur, [draft.key]: nextMode }));
+                    if (nextMode === 'CATEGORIES') {
+                      updateDraft(draft.key, { accountIds: [] });
+                    } else {
+                      updateDraft(draft.key, { categoryKeys: [] });
+                    }
                   }}
-                  style={({ pressed }) => [
-                    styles.accountBtn,
-                    { borderColor: colors.border, backgroundColor: colors.surfaceStrong, opacity: pressed ? 0.8 : 1 },
+                  options={[
+                    { value: 'ACCOUNTS', label: 'Accounts' },
+                    { value: 'CATEGORIES', label: 'Categories' },
                   ]}
-                >
-                  <Ionicons name="layers-outline" size={16} color={names.length ? colors.primaryStrong : colors.mutedForeground} />
-                  <Text
-                    variant="label"
-                    numberOfLines={1}
-                    color={names.length ? colors.foreground : colors.mutedForeground}
-                    style={styles.flex}
+                />
+
+                {mode === 'CATEGORIES' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Pick categories to track dynamically"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPickingKey(draft.key);
+                      setSearch('');
+                      setStep('pickCategories');
+                    }}
+                    style={({ pressed }) => [
+                      styles.accountBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceStrong, opacity: pressed ? 0.8 : 1 },
+                    ]}
                   >
-                    {names.length === 0
-                      ? 'Pick expense accounts…'
-                      : names.length === 1
-                        ? names[0]
-                        : `${names[0]} +${names.length - 1} more`}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
-                </Pressable>
+                    <Ionicons name="sparkles-outline" size={16} color={catNames.length ? colors.primaryStrong : colors.mutedForeground} />
+                    <Text
+                      variant="label"
+                      numberOfLines={1}
+                      color={catNames.length ? colors.foreground : colors.mutedForeground}
+                      style={styles.flex}
+                    >
+                      {catNames.length === 0
+                        ? 'Pick categories (dynamic)…'
+                        : `${catNames[0]}${catNames.length > 1 ? ` +${catNames.length - 1}` : ''} · ${liveCount} live account${liveCount === 1 ? '' : 's'}`}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Pick expense accounts for this line"
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setPickingKey(draft.key);
+                      setSearch('');
+                      setStep('pickAccounts');
+                    }}
+                    style={({ pressed }) => [
+                      styles.accountBtn,
+                      { borderColor: colors.border, backgroundColor: colors.surfaceStrong, opacity: pressed ? 0.8 : 1 },
+                    ]}
+                  >
+                    <Ionicons name="layers-outline" size={16} color={names.length ? colors.primaryStrong : colors.mutedForeground} />
+                    <Text
+                      variant="label"
+                      numberOfLines={1}
+                      color={names.length ? colors.foreground : colors.mutedForeground}
+                      style={styles.flex}
+                    >
+                      {names.length === 0
+                        ? 'Pick expense accounts…'
+                        : names.length === 1
+                          ? names[0]
+                          : `${names[0]} +${names.length - 1} more`}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
+                  </Pressable>
+                )}
 
                 <TextField
                   label="Line name"
@@ -559,9 +726,11 @@ export function PlanLinesSheet({
             label="Add budget line"
             variant="outline"
             icon="add-circle-outline"
-            onPress={() =>
-              setDrafts((cur) => [...cur, { ...newLineDraft(), rollover: plan?.rolloverDefault ?? false }])
-            }
+            onPress={() => {
+              const nextDraft = { ...newLineDraft(), rollover: plan?.rolloverDefault ?? false };
+              setDrafts((cur) => [...cur, nextDraft]);
+              setTrackModes((cur) => ({ ...cur, [nextDraft.key]: 'ACCOUNTS' }));
+            }}
           />
         </View>
       )}

@@ -290,6 +290,8 @@ export interface BudgetLineDoc {
     planId: string;
     parentId: string | null;
     accountIds: number[];
+    /** Canonical category keys (Account.subType) tracked dynamically. */
+    categoryKeys?: string[];
     label: string | null;
     percent: number | null;
     targetPaise: string;

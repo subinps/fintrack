@@ -11,6 +11,7 @@ import { LedgerError } from '../services/ledger';
 import { safeExternalFetch, validateSafeExternalUrl } from '../lib/ssrf';
 import { decryptSecretValue, encryptSecretValue } from '../services/automation';
 import {
+    accountMatchesCategoryKeys,
     assertAccountsOwned,
     computePlanStatus,
     createPlan,
@@ -18,6 +19,7 @@ import {
     evaluatePlanWarnings,
     findPlan,
     flattenLines,
+    normaliseCategoryKeys,
     normaliseTree,
     planOverview,
     planWindow,
@@ -44,6 +46,7 @@ const lineSchema: z.ZodType<LineInput> = z
         id: z.string().uuid().optional(),
         parentId: z.string().uuid().nullable().optional(),
         accountIds: z.array(z.coerce.number().int().positive()).max(50).optional(),
+        categoryKeys: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
         label: z.string().trim().min(1).max(80).nullable().optional(),
         percent: z.number().min(0).max(100).nullable().optional(),
         targetPaise: paiseSchema.nullable().optional(),
@@ -52,11 +55,18 @@ const lineSchema: z.ZodType<LineInput> = z
         order: z.number().int().min(0).max(999).optional(),
         notes: z.string().trim().max(500).nullable().optional(),
     })
-    .refine((line) => (line.accountIds?.length ?? 0) > 0 || Boolean(line.label), { message: 'A line needs an account or a label' });
+    .refine(
+        (line) =>
+            (line.accountIds?.length ?? 0) > 0 ||
+            normaliseCategoryKeys(line.categoryKeys).length > 0 ||
+            Boolean(line.label),
+        { message: 'A line needs an account, category, or label' },
+    );
 
 const linePatchSchema = z
     .object({
         accountIds: z.array(z.coerce.number().int().positive()).max(50).optional(),
+        categoryKeys: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
         label: z.string().trim().min(1).max(80).nullable().optional(),
         percent: z.number().min(0).max(100).nullable().optional(),
         targetPaise: paiseSchema.nullable().optional(),
@@ -157,8 +167,8 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
     const zone = (await prisma.user.findUnique({ where: { id: req.user!.id }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
     const window = planWindow('MONTHLY', new Date(), zone);
     const accounts = await prisma.account.findMany({
-        where: { userId: req.user!.id, type: 'EXPENSE' },
-        select: { id: true, name: true },
+        where: { userId: req.user!.id, type: 'EXPENSE', deletedAt: null },
+        select: { id: true, name: true, type: true, subType: true, deletedAt: true },
         orderBy: { name: 'asc' },
     });
     const accountIds = accounts.map((a) => a.id);
@@ -179,16 +189,17 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
     }
     const planLines = await prisma.budgetLine.findMany({
         where: { plan: { userId: req.user!.id, deletedAt: null } },
-        select: { accountIds: true },
+        select: { accountIds: true, categoryKeys: true },
     });
-    const budgeted = new Set(planLines.flatMap((line) => line.accountIds ?? []));
+    const budgetedAccountIds = new Set(planLines.flatMap((line) => line.accountIds ?? []));
+    const budgetedCategoryKeys = new Set(planLines.flatMap((line) => normaliseCategoryKeys(line.categoryKeys)));
     res.json({
         month: monthKeyOf(window.start),
         categories: accounts.map((account) => ({
             accountId: account.id,
             name: account.name,
             spentPaise: (spendByAccount.get(account.id) ?? 0n).toString(),
-            budgeted: budgeted.has(account.id),
+            budgeted: budgetedAccountIds.has(account.id) || accountMatchesCategoryKeys(account, budgetedCategoryKeys),
         })),
     });
 });
@@ -382,6 +393,7 @@ router.post('/:id/lines', writeLimiter, async (req: AuthRequest, res) => {
             planId: plan.id,
             parentId: line.parentId ?? null,
             accountIds: [...new Set(line.accountIds ?? [])],
+            categoryKeys: normaliseCategoryKeys(line.categoryKeys),
             label: line.label ?? null,
             percent: line.percent ?? null,
             targetPaise: line.targetPaise != null ? BigInt(line.targetPaise) : 0n,
@@ -411,6 +423,7 @@ router.patch('/:id/lines/:lineId', writeLimiter, async (req: AuthRequest, res) =
         where: { id: line.id },
         data: {
             accountIds: data.accountIds ? [...new Set(data.accountIds)] : undefined,
+            categoryKeys: data.categoryKeys ? normaliseCategoryKeys(data.categoryKeys) : undefined,
             label: data.label ?? undefined,
             percent: data.percent ?? undefined,
             targetPaise: data.targetPaise != null ? BigInt(data.targetPaise) : undefined,

@@ -10,8 +10,16 @@ export type WarningLevel = 'NONE' | 'SOFT' | 'WATCH' | 'HARD';
 export interface PlanLineStatus {
   id: string;
   parentId: string | null;
+  /** Explicitly pinned account IDs stored on the line. */
   accountIds: number[];
+  /** Names of all resolved accounts currently matched (pinned + dynamic category matches). */
   accountNames: string[];
+  /** Canonical category keys (Account.subType) tracked dynamically. */
+  categoryKeys?: string[];
+  /** Human-readable category labels for categoryKeys. */
+  categoryNames?: string[];
+  /** Total active accounts matched by this line (pinned + dynamic). */
+  matchedAccountCount?: number;
   label: string | null;
   percent: number | null;
   targetPaise: string;
@@ -81,6 +89,7 @@ export interface PlanLinePayload {
   id?: string;
   parentId?: string | null;
   accountIds?: number[];
+  categoryKeys?: string[];
   label?: string | null;
   percent?: number | null;
   targetPaise?: string | null;

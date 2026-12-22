@@ -22,6 +22,7 @@ const planRef = z.union([z.string().trim().min(1), z.number().int().positive()])
 const lineInput = z.object({
     account: accountRef.optional().describe('The ledger this line tracks'),
     accounts: z.array(accountRef).optional().describe('Several ledgers on one line'),
+    categories: z.array(z.string().trim().min(1).max(60)).max(30).optional().describe('Category keys (e.g. food, groceries) tracked dynamically as accounts are added'),
     label: z.string().trim().min(1).max(60).optional().describe('Display name when no single account fits'),
     percent: z.number().min(0).max(100).optional().describe('Share of income, for PERCENT and HYBRID plans'),
     amount: moneyInput.optional().describe('Fixed limit in rupees, for FIXED and HYBRID plans'),
@@ -46,14 +47,15 @@ async function resolvePlan(userId: string, ref: string | number) {
  */
 async function toLines(userId: string, lines: LineArgs[], existingIds: Set<string>): Promise<LineInput[]> {
     const keys = new Map<string, string>();
-    const resolved = [] as { accountIds: number[]; accountNames: string[]; args: LineArgs }[];
+    const resolved = [] as { accountIds: number[]; categoryKeys: string[]; accountNames: string[]; args: LineArgs }[];
 
     for (const [index, args] of lines.entries()) {
         const refs = [...(args.account !== undefined ? [args.account] : []), ...(args.accounts ?? [])];
         const accounts = await Promise.all(refs.map((ref) => accountFromRef(userId, ref)));
         const accountIds = [...new Set(accounts.map((account) => account.id))];
-        if (!accountIds.length && !args.label) throw new Error(`Line ${index + 1} needs an account or a label`);
-        resolved.push({ accountIds, accountNames: accounts.map((account) => account.name), args });
+        const categoryKeys = [...new Set((args.categories ?? []).map((c) => c.trim().toLowerCase()).filter(Boolean))];
+        if (!accountIds.length && !categoryKeys.length && !args.label) throw new Error(`Line ${index + 1} needs an account, category, or label`);
+        resolved.push({ accountIds, categoryKeys, accountNames: accounts.map((account) => account.name), args });
         keys.set(`#${index}`, `#${index}`);
         if (args.label) keys.set(args.label.toLowerCase(), `#${index}`);
         for (const account of accounts) {
@@ -62,7 +64,7 @@ async function toLines(userId: string, lines: LineArgs[], existingIds: Set<strin
         }
     }
 
-    return resolved.map(({ accountIds, args }, index) => {
+    return resolved.map(({ accountIds, categoryKeys, args }, index) => {
         let parentId: string | null = null;
         if (args.parent) {
             const key = args.parent.toLowerCase();
@@ -73,6 +75,7 @@ async function toLines(userId: string, lines: LineArgs[], existingIds: Set<strin
             id: `#${index}`,
             parentId,
             accountIds,
+            categoryKeys,
             label: args.label ?? null,
             percent: args.percent ?? null,
             targetPaise: args.amount !== undefined ? rupeesToPaise(args.amount).toString() : null,
@@ -205,6 +208,7 @@ export function registerBudgetTools({ userId, read, write }: ToolContext) {
                 id: line.id,
                 parentId: line.parentId,
                 accountIds: line.accountIds,
+                categoryKeys: line.categoryKeys,
                 label: line.label,
                 percent: line.id === target.id && input.percent !== undefined ? input.percent : line.percent,
                 targetPaise: line.id === target.id && input.amount !== undefined ? rupeesToPaise(input.amount).toString() : line.targetPaise.toString(),

@@ -403,6 +403,76 @@ describe('budget plans', () => {
         assert.equal(overview.status, 200);
         assert.ok('billing' in overview.body);
     });
+
+    it('dynamically tracks newly added accounts under selected categoryKeys', async () => {
+        const created = await createPlan({ name: 'Dynamic category plan', anchorMonth: thisMonthKey });
+        const planId = created.body.plan.id;
+
+        const swiggy = await createAccount(user, 'Swiggy', 'EXPENSE', 'food');
+        const saved = await api(`/api/budget-plans/${planId}/lines`, {
+            method: 'PUT',
+            token: user.token,
+            body: {
+                version: 1,
+                lines: [{ categoryKeys: ['food'], targetPaise: '500000', label: 'All Food' }],
+            },
+        });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        await spend(swiggy, '120000', today, 'Lunch');
+
+        // Add a brand new account under the same category AFTER creating the plan.
+        const zomato = await createAccount(user, 'Zomato', 'EXPENSE', 'Food');
+        await spend(zomato, '80000', today, 'Dinner');
+
+        const detail = await api(`/api/budget-plans/${planId}`, { token: user.token });
+        assert.equal(detail.status, 200);
+        const line = detail.body.plan.lines.find((entry: any) => entry.label === 'All Food');
+        assert.deepEqual(line.accountIds, []);
+        assert.deepEqual(line.categoryKeys, ['food']);
+        assert.deepEqual(line.categoryNames, ['Food']);
+        assert.ok(line.matchedAccountCount >= 2);
+        assert.ok(line.accountNames.includes('Swiggy'));
+        assert.ok(line.accountNames.includes('Zomato'));
+        assert.equal(line.spentPaise, '200000');
+
+        // Categories endpoint marks dynamically matched accounts as budgeted too.
+        const cats = await api('/api/budget-plans/categories', { token: user.token });
+        assert.equal(cats.status, 200);
+        const zomatoCat = cats.body.categories.find((c: any) => c.accountId === zomato);
+        assert.equal(zomatoCat?.budgeted, true);
+    });
+
+    it('deduplicates spend when a pinned line overlaps a dynamic category line', async () => {
+        const created = await createPlan({ name: 'Overlap plan', anchorMonth: thisMonthKey });
+        const planId = created.body.plan.id;
+
+        const coffee = await createAccount(user, 'Third Wave', 'EXPENSE', 'food');
+        const bakery = await createAccount(user, 'Bakery', 'EXPENSE', 'food');
+
+        const saved = await api(`/api/budget-plans/${planId}/lines`, {
+            method: 'PUT',
+            token: user.token,
+            body: {
+                version: 1,
+                lines: [
+                    { categoryKeys: ['food'], targetPaise: '500000', label: 'Food Category' },
+                    { accountIds: [coffee], targetPaise: '100000', label: 'Coffee Pin' },
+                ],
+            },
+        });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+
+        await spend(coffee, '30000', today, 'Latte');
+        await spend(bakery, '50000', today, 'Bread');
+
+        const detail = await api(`/api/budget-plans/${planId}`, { token: user.token });
+        const foodLine = detail.body.plan.lines.find((entry: any) => entry.label === 'Food Category');
+        const coffeeLine = detail.body.plan.lines.find((entry: any) => entry.label === 'Coffee Pin');
+        // Explicit pin wins for coffee; category line captures remaining food spend.
+        assert.equal(coffeeLine.spentPaise, '30000');
+        assert.equal(foodLine.spentPaise, '50000');
+        assert.equal(detail.body.plan.totalSpentPaise, '80000');
+    });
 });
 
 describe('budget windows follow the user calendar, not UTC', () => {

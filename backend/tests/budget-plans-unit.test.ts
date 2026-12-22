@@ -87,11 +87,14 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
         const capturedWheres: Array<Record<string, any>> = [];
 
         (prisma.user as any).findUnique = async () => ({ timezone: 'UTC' });
-        (prisma.account as any).findMany = async () => [];
+        (prisma.account as any).findMany = async () => [
+            { id: 10, name: 'Food', type: 'EXPENSE', subType: 'food', deletedAt: null },
+        ];
 
         const mockSplits = [
             { userId: victimId, accountId: 999, accountType: 'EXPENSE', amount: 42_000_00n },
             { userId: attackerId, accountId: 10, accountType: 'EXPENSE', amount: 1_000_00n },
+            { userId: victimId, accountId: 10, accountType: 'EXPENSE', amount: 9_000_00n },
         ];
 
         const prevGroupBy = (prisma.transactionSplit as any).groupBy;
@@ -148,8 +151,9 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
                         id: '22222222-2222-4222-8222-222222222222',
                         planId: '11111111-1111-4111-8111-111111111111',
                         parentId: null,
-                        accountIds: [999],
-                        label: 'Foreign',
+                        accountIds: [10, 999],
+                        categoryKeys: [],
+                        label: 'Mixed',
                         percent: null,
                         targetPaise: 50_000_00n,
                         rollover: false,
@@ -157,6 +161,7 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
                         order: 0,
                         notes: null,
                         createdAt: now,
+                        updatedAt: now,
                     },
                 ],
             },
@@ -164,11 +169,12 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
             'UTC'
         );
 
-        assert.equal(status.totalSpentPaise, 0n);
+        assert.equal(status.totalSpentPaise, 1_000_00n);
         const spendQuery = capturedWheres.find(
-            (where) => where?.accountId === 999 || (Array.isArray(where?.accountId?.in) && where.accountId.in.includes(999)),
+            (where) => Array.isArray(where?.accountId?.in) && where.accountId.in.includes(10),
         );
-        assert.ok(spendQuery, 'expected batched spend query for accountId 999');
+        assert.ok(spendQuery, 'expected batched spend query for owned accountId 10');
+        assert.equal(spendQuery.accountId.in.includes(999), false, 'foreign accountId 999 must be excluded');
         assert.equal(spendQuery.transaction.userId, attackerId);
         assert.equal(spendQuery.account?.userId, attackerId);
         } finally {

@@ -6,6 +6,8 @@ export interface EditableBudgetLine {
   id?: string;
   parentId: string | null;
   accountIds: number[];
+  /** Canonical category keys (Account.subType) tracked dynamically. */
+  categoryKeys?: string[];
   label: string;
   percent: string;
   target: string;
@@ -59,11 +61,12 @@ export function rootPercentTotal(lines: EditableBudgetLine[]): number {
  */
 export function toPlanLinesPayload(lines: EditableBudgetLine[], mode: string): PlanLinePayload[] {
   return lines
-    .filter((line) => line.accountIds.length > 0 || line.label.trim())
+    .filter((line) => line.accountIds.length > 0 || (line.categoryKeys?.length ?? 0) > 0 || line.label.trim())
     .map((line, index) => ({
       id: line.id,
       parentId: line.parentId,
       accountIds: line.accountIds,
+      categoryKeys: line.categoryKeys ?? [],
       label: line.label.trim() || null,
       percent: mode !== 'FIXED' && line.percent ? Number(line.percent) : null,
       targetPaise: line.target ? toPaise(line.target) : '0',

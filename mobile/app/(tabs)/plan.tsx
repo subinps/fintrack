@@ -503,7 +503,13 @@ function PlanScreenContent() {
                         {activePlan.lines.map((line, idx) => {
                           const target = minor(line.effectiveTargetPaise);
                           const spent = minor(line.spentPaise);
-                          const title = line.label ?? (line.accountNames.join(', ') || 'Line');
+                          const categoryNames = line.categoryNames ?? [];
+                          const isDynamic = (line.categoryKeys?.length ?? 0) > 0;
+                          const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
+                          const baseTitle =
+                            line.label ??
+                            (categoryNames.length > 0 ? categoryNames.join(', ') : line.accountNames.join(', ') || 'Line');
+                          const title = isDynamic ? `${baseTitle} · Dynamic (${matchedCount})` : baseTitle;
                           return (
                             <React.Fragment key={line.id}>
                               <Pressable

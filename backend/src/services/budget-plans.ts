@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { findCategoryDef, slug, subTypeLabel } from '../lib/categories';
 import { calendarDay, utcDayStart, zonedDateParts, zonedDayStart, zonedMonthKey } from '../lib/dates';
 import { emitLedgerEvent } from '../lib/events';
 import { LedgerError } from './ledger';
@@ -148,6 +149,8 @@ export interface LineInput {
     parentId?: string | null;
     /** Accounts grouped under this line; a line may span several ledgers of any type. */
     accountIds?: number[];
+    /** Canonical category keys (Account.subType) tracked dynamically. */
+    categoryKeys?: string[];
     label?: string | null;
     percent?: number | null;
     targetPaise?: string | number | bigint | null;
@@ -170,8 +173,16 @@ export interface PlanInput {
 export interface LineStatus {
     id: string;
     parentId: string | null;
+    /** Explicitly pinned account IDs stored on the line. */
     accountIds: number[];
+    /** Names of all accounts currently resolved for this line (pinned + dynamic category matches). */
     accountNames: string[];
+    /** Canonical category keys tracked dynamically. */
+    categoryKeys: string[];
+    /** Display names for categoryKeys. */
+    categoryNames: string[];
+    /** Total number of active accounts currently matched by this line (pinned + dynamic). */
+    matchedAccountCount: number;
     label: string | null;
     percent: number | null;
     /** Percent mode: the target recomputed from this month's income. */
@@ -226,13 +237,65 @@ export interface PlanWarning {
     createdAt: Date;
 }
 
-interface AccountInfo {
+export interface AccountInfo {
     name: string;
+    type: string;
+    subType: string | null;
+    deletedAt: Date | null;
+}
+
+export function normaliseCategoryKeys(keys: readonly string[] | null | undefined): string[] {
+    if (!keys || keys.length === 0) return [];
+    return [...new Set(keys.map((key) => slug(key)).filter(Boolean))];
+}
+
+export function accountMatchesCategoryKeys(
+    account: Pick<AccountInfo, 'type' | 'subType' | 'deletedAt'>,
+    keys: ReadonlySet<string>,
+): boolean {
+    if (account.deletedAt || !account.subType || keys.size === 0) return false;
+    const rawKey = slug(account.subType);
+    if (keys.has(rawKey)) return true;
+    const canonical = findCategoryDef(account.type, account.subType)?.key;
+    return canonical ? keys.has(canonical) : false;
+}
+
+function resolveLineAccountIds(
+    line: { accountIds?: number[]; categoryKeys?: string[] },
+    accounts: Map<number, AccountInfo>,
+): number[] {
+    const resolved = new Set<number>();
+    for (const accountId of line.accountIds ?? []) {
+        if (accounts.has(accountId)) resolved.add(accountId);
+    }
+    const keys = normaliseCategoryKeys(line.categoryKeys);
+    if (keys.length > 0) {
+        const keySet = new Set(keys);
+        for (const [accountId, account] of accounts) {
+            if (!resolved.has(accountId) && accountMatchesCategoryKeys(account, keySet)) {
+                resolved.add(accountId);
+            }
+        }
+    }
+    return [...resolved];
 }
 
 async function accountIndex(userId: string): Promise<Map<number, AccountInfo>> {
-    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, name: true } });
-    return new Map(accounts.map((account) => [account.id, { name: account.name }]));
+    const accounts = await prisma.account.findMany({
+        where: { userId },
+        select: { id: true, name: true, type: true, subType: true, deletedAt: true },
+    });
+    return new Map(
+        accounts.map((account) => [
+            account.id,
+            {
+                name: account.name,
+                type: account.type,
+                subType: account.subType,
+                deletedAt: account.deletedAt,
+            },
+        ]),
+    );
 }
 
 async function timeZoneOf(userId: string): Promise<string> {
@@ -240,15 +303,19 @@ async function timeZoneOf(userId: string): Promise<string> {
     return user?.timezone ?? 'Asia/Kolkata';
 }
 
-/** A line is named by its own label, or by the accounts it groups when it carries none. */
+/** A line is named by its own label, its tracked categories, or the accounts it groups. */
 function labelOfLine(
-    lines: Array<{ id: string; label: string | null; accountIds: number[] }>,
+    lines: Array<{ id: string; label: string | null; accountIds: number[]; categoryKeys?: string[] }>,
     accounts: Map<number, AccountInfo>,
     lineId: string,
 ): string | null {
     const line = lines.find((entry) => entry.id === lineId);
     if (!line) return null;
     if (line.label) return line.label;
+    const keys = normaliseCategoryKeys(line.categoryKeys);
+    if (keys.length > 0) {
+        return keys.map((key) => subTypeLabel(key)).join(', ');
+    }
     const names = line.accountIds.map((accountId) => accounts.get(accountId)?.name).filter((name): name is string => Boolean(name));
     return names.length > 0 ? names.join(', ') : null;
 }
@@ -346,9 +413,14 @@ export async function computePlanStatus(
     const elapsedShare = elapsedDays / totalDays;
     const daysLeft = Math.max(0, totalDays - elapsedDays);
 
-    const lineAccountIds = [...new Set(plan.lines.flatMap((line) => line.accountIds ?? []))];
-    const rolloverLines = plan.lines.filter((line) => line.rollover && (line.accountIds?.length ?? 0) > 0);
-    const rolloverAccountIds = [...new Set(rolloverLines.flatMap((line) => line.accountIds ?? []))];
+    const resolvedByLineId = new Map<string, number[]>();
+    for (const line of plan.lines) {
+        resolvedByLineId.set(line.id, resolveLineAccountIds(line, index));
+    }
+
+    const lineAccountIds = [...new Set([...resolvedByLineId.values()].flat())];
+    const rolloverLines = plan.lines.filter((line) => line.rollover && (resolvedByLineId.get(line.id)?.length ?? 0) > 0);
+    const rolloverAccountIds = [...new Set(rolloverLines.flatMap((line) => resolvedByLineId.get(line.id) ?? []))];
     const priorWindows = rolloverLines.length > 0 ? previousMonthWindows(now, zone, plan.anchorMonth) : [];
 
     const [spendByAccount, ...priorMaps] = await Promise.all([
@@ -360,7 +432,7 @@ export async function computePlanStatus(
     if (rolloverLines.length > 0) {
         for (const line of rolloverLines) {
             let carry = 0n;
-            const ids = line.accountIds ?? [];
+            const ids = resolvedByLineId.get(line.id) ?? [];
             const base = baseTarget(line, mode, income);
             // M21: oldest month first; each month's limit includes carry-in.
             for (let wi = priorWindows.length - 1; wi >= 0; wi -= 1) {
@@ -379,12 +451,17 @@ export async function computePlanStatus(
             .filter((other) => other.parentId === line.id)
             .sort((a, b) => a.order - b.order)
             .map(build);
-        const accountIds = (line.accountIds ?? []).filter((accountId) => index.has(accountId));
+        const pinnedIds = (line.accountIds ?? []).filter((accountId) => index.has(accountId));
+        const categoryKeys = normaliseCategoryKeys((line as { categoryKeys?: string[] }).categoryKeys);
+        const resolvedIds = resolvedByLineId.get(line.id) ?? pinnedIds;
         const status: LineStatus = {
             id: line.id,
             parentId: line.parentId,
-            accountIds,
-            accountNames: accountIds.map((accountId) => index.get(accountId)?.name ?? String(accountId)),
+            accountIds: pinnedIds,
+            accountNames: resolvedIds.map((accountId) => index.get(accountId)?.name ?? String(accountId)),
+            categoryKeys,
+            categoryNames: categoryKeys.map((key) => subTypeLabel(key)),
+            matchedAccountCount: resolvedIds.length,
             label: line.label,
             percent: line.percent,
             targetPaise: baseTarget(line, mode, income),
@@ -410,14 +487,42 @@ export async function computePlanStatus(
         .sort((a, b) => a.order - b.order)
         .map(build);
 
-    const finalize = (line: LineStatus, claimed: Set<number>): LineStatus => {
-        line.children = line.children.map((child) => finalize(child, claimed));
+    // Two-pass post-order claiming prevents double-counting when lines overlap
+    // (e.g. a dynamic category line alongside a line pinning one account in it):
+    // explicit pinned accounts win first, then remaining dynamic category matches.
+    const claimed = new Set<number>();
+    const ownSpendByLineId = new Map<string, bigint>();
+    const postOrder: LineStatus[] = [];
+    const collectPostOrder = (line: LineStatus) => {
+        for (const child of line.children) collectPostOrder(child);
+        postOrder.push(line);
+    };
+    for (const root of roots) collectPostOrder(root);
+
+    for (const line of postOrder) {
         let own = 0n;
         for (const accountId of line.accountIds) {
             if (claimed.has(accountId)) continue;
             claimed.add(accountId);
             own += spendByAccount.get(accountId) ?? 0n;
         }
+        ownSpendByLineId.set(line.id, own);
+    }
+    for (const line of postOrder) {
+        let extra = 0n;
+        for (const accountId of resolvedByLineId.get(line.id) ?? []) {
+            if (claimed.has(accountId)) continue;
+            claimed.add(accountId);
+            extra += spendByAccount.get(accountId) ?? 0n;
+        }
+        if (extra !== 0n) {
+            ownSpendByLineId.set(line.id, (ownSpendByLineId.get(line.id) ?? 0n) + extra);
+        }
+    }
+
+    const finalize = (line: LineStatus): LineStatus => {
+        line.children = line.children.map((child) => finalize(child));
+        const own = ownSpendByLineId.get(line.id) ?? 0n;
         const childSpend = line.children.reduce((sum, child) => sum + child.spentPaise, 0n);
         line.spentPaise = own + childSpend;
         line.effectiveTargetPaise = effectiveTargetOf(line);
@@ -430,7 +535,7 @@ export async function computePlanStatus(
         return line;
     };
 
-    const nested = roots.map((root) => finalize(root, new Set()));
+    const nested = roots.map((root) => finalize(root));
 
     const totalTarget = nested.reduce((sum, line) => sum + line.effectiveTargetPaise, 0n);
     const totalSpent = nested.reduce((sum, line) => sum + line.spentPaise, 0n);
@@ -547,6 +652,7 @@ export function lineInputToData(planId: string, line: LineInput, order: number):
     return {
         planId,
         accountIds: [...new Set(line.accountIds ?? [])],
+        categoryKeys: normaliseCategoryKeys(line.categoryKeys),
         label: line.label ?? null,
         percent: line.percent ?? null,
         targetPaise: line.targetPaise != null ? BigInt(line.targetPaise) : 0n,
@@ -727,6 +833,7 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
         planId: plan.id,
         parentId: entry.node.parentId ? (idMap.get(entry.node.parentId) ?? null) : null,
         accountIds: [...new Set(entry.node.line.accountIds ?? [])],
+        categoryKeys: normaliseCategoryKeys(entry.node.line.categoryKeys),
         label: entry.node.line.label ?? null,
         percent: entry.node.line.percent ?? null,
         targetPaise: entry.node.line.targetPaise != null ? BigInt(entry.node.line.targetPaise) : 0n,
@@ -755,7 +862,7 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
                 await tx.budgetLine.upsert({
                     where: { id: row.id },
                     create: row,
-                    update: { parentId: row.parentId, accountIds: row.accountIds, label: row.label, percent: row.percent, targetPaise: row.targetPaise, rollover: row.rollover, rolloverCapPaise: row.rolloverCapPaise, order: row.order, notes: row.notes },
+                    update: { parentId: row.parentId, accountIds: row.accountIds, categoryKeys: row.categoryKeys, label: row.label, percent: row.percent, targetPaise: row.targetPaise, rollover: row.rollover, rolloverCapPaise: row.rolloverCapPaise, order: row.order, notes: row.notes },
                 });
                 insertedIds.add(row.id);
             }

@@ -353,8 +353,10 @@ model BudgetLine {
   parentId         String?
   parent           BudgetLine?  @relation("BudgetLineTree", fields: [parentId], references: [id], onDelete: Cascade)
   children         BudgetLine[] @relation("BudgetLineTree")
-  /// Account.ids where type = EXPENSE; a line groups one or more accounts.
+  /// Account.ids where type = EXPENSE (or any ledger); a line groups one or more accounts.
   accountIds       Int[]        @default([])
+  /// Canonical category keys (Account.subType) tracked dynamically as new accounts are added.
+  categoryKeys     String[]     @default([])
   label            String?
   percent          Float?
   targetPaise      BigInt       @default(0)

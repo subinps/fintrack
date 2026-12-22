@@ -12,6 +12,43 @@ import {
 } from './store';
 import { ApiError } from './ledger';
 import { expenseFor, incomeFor, netAccountMovement } from './budgets';
+import { categoryLabel, findCategoryDef, slugify } from '../../lib/categories';
+
+function normaliseCategoryKeys(keys: unknown): string[] {
+    if (!Array.isArray(keys)) return [];
+    return [...new Set(keys.map((k) => slugify(String(k ?? ''))).filter(Boolean))];
+}
+
+function accountMatchesCategoryKeys(
+    account: { type: string; subType?: string | null },
+    keys: ReadonlySet<string>,
+): boolean {
+    if (!account.subType || keys.size === 0) return false;
+    const rawKey = slugify(account.subType);
+    if (keys.has(rawKey)) return true;
+    const canonical = findCategoryDef(account.type, account.subType)?.key;
+    return canonical ? keys.has(canonical) : false;
+}
+
+function resolveLineAccountIds(
+    line: { accountIds?: number[]; categoryKeys?: string[] },
+    accountById: Map<number, { id: number; type: string; subType?: string | null }>,
+): number[] {
+    const resolved = new Set<number>();
+    for (const id of line.accountIds ?? []) {
+        if (accountById.has(id)) resolved.add(id);
+    }
+    const keys = normaliseCategoryKeys(line.categoryKeys);
+    if (keys.length > 0) {
+        const keySet = new Set(keys);
+        for (const [id, account] of accountById) {
+            if (!resolved.has(id) && accountMatchesCategoryKeys(account, keySet)) {
+                resolved.add(id);
+            }
+        }
+    }
+    return [...resolved];
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 const SOFT_THRESHOLD = 50;
@@ -95,11 +132,12 @@ function rolloverCarryForLine(
     data: Db,
     plan: BudgetPlanDoc,
     line: BudgetLineDoc,
+    resolvedAccountIds: number[],
     now: Date,
     currentWindowStart: Date,
     baseTarget: number,
 ): number {
-    if (!line.rollover || (line.accountIds ?? []).length === 0) return 0;
+    if (!line.rollover || resolvedAccountIds.length === 0) return 0;
     const anchor = plan.anchorMonth || monthKeyOf(currentWindowStart);
     const curYear = now.getFullYear();
     const curMonth = now.getMonth() + 1;
@@ -114,7 +152,7 @@ function rolloverCarryForLine(
     const cap = line.rolloverCapPaise ? money(line.rolloverCapPaise) : Infinity;
     let carry = 0;
     for (const win of windows.reverse()) {
-        const spent = (line.accountIds ?? []).reduce((sum, id) => sum + netAccountMovement(data, win, id), 0);
+        const spent = resolvedAccountIds.reduce((sum, id) => sum + netAccountMovement(data, win, id), 0);
         const winIncome = incomeFor(data, win);
         const target =
             plan.mode !== 'FIXED' && line.percent != null
@@ -137,7 +175,13 @@ function syncWarnings(
         for (const node of nodes) {
             const level = String(node.warningLevel ?? 'NONE');
             const lineId = String(node.id);
-            const label = node.label ? String(node.label) : Array.isArray(node.accountNames) ? (node.accountNames as string[]).join(', ') : null;
+            const label = node.label
+                ? String(node.label)
+                : Array.isArray(node.categoryNames) && node.categoryNames.length > 0
+                  ? (node.categoryNames as string[]).join(', ')
+                  : Array.isArray(node.accountNames)
+                    ? (node.accountNames as string[]).join(', ')
+                    : null;
             if (level !== 'NONE') {
                 const exists = data.planWarnings!.find(
                     (w) => w.planId === plan.id && w.lineId === lineId && w.monthKey === monthKey && w.level === level,
@@ -179,11 +223,45 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
         .sort((a, b) => a.order - b.order);
 
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+    const resolvedByLineId = new Map<string, number[]>();
+    for (const line of allLines) {
+        resolvedByLineId.set(line.id, resolveLineAccountIds(line, accountById));
+    }
+
+    // Two-pass post-order claiming: explicit pinned accounts claim first, then dynamic category matches.
     const claimed = new Set<number>();
+    const ownSpendByLineId = new Map<string, number>();
+    const postOrder: BudgetLineDoc[] = [];
+    const roots = allLines.filter((line) => !line.parentId);
+    for (const root of roots) {
+        for (const child of allLines.filter((c) => c.parentId === root.id)) postOrder.push(child);
+        postOrder.push(root);
+    }
+    for (const line of postOrder) {
+        let own = 0;
+        for (const id of line.accountIds ?? []) {
+            if (!accountById.has(id) || claimed.has(id)) continue;
+            claimed.add(id);
+            own += netAccountMovement(data, win, id);
+        }
+        ownSpendByLineId.set(line.id, own);
+    }
+    for (const line of postOrder) {
+        let extra = 0;
+        for (const id of resolvedByLineId.get(line.id) ?? []) {
+            if (claimed.has(id)) continue;
+            claimed.add(id);
+            extra += netAccountMovement(data, win, id);
+        }
+        if (extra !== 0) ownSpendByLineId.set(line.id, (ownSpendByLineId.get(line.id) ?? 0) + extra);
+    }
 
     const buildLine = (line: BudgetLineDoc, isChild: boolean): Record<string, unknown> => {
-        const accountIds = line.accountIds ?? [];
-        const accountNames = accountIds.map((id) => accountById.get(id)?.name).filter((n): n is string => Boolean(n));
+        const pinnedIds = (line.accountIds ?? []).filter((id) => accountById.has(id));
+        const categoryKeys = normaliseCategoryKeys(line.categoryKeys);
+        const categoryNames = categoryKeys.map((key) => categoryLabel(key));
+        const resolvedIds = resolvedByLineId.get(line.id) ?? pinnedIds;
+        const accountNames = resolvedIds.map((id) => accountById.get(id)?.name).filter((n): n is string => Boolean(n));
         let baseTarget = money(line.targetPaise);
         if (plan.mode !== 'FIXED' && line.percent != null) {
             const fromPercent = Math.round((income * line.percent) / 100);
@@ -194,18 +272,13 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
             ? []
             : allLines.filter((child) => child.parentId === line.id).map((child) => buildLine(child, true));
 
-        let own = 0;
-        for (const id of accountIds) {
-            if (claimed.has(id)) continue;
-            claimed.add(id);
-            own += netAccountMovement(data, win, id);
-        }
+        const own = ownSpendByLineId.get(line.id) ?? 0;
         const childSpent = children.reduce((sum, child) => sum + money(child.spentPaise as string), 0);
         const spent = own + childSpent;
 
         const childEffective = children.reduce((sum, child) => sum + money(child.effectiveTargetPaise as string), 0);
         const ownEffectiveBase = baseTarget > 0 ? baseTarget : childEffective;
-        const carry = rolloverCarryForLine(data, plan, line, now, win.start, ownEffectiveBase);
+        const carry = rolloverCarryForLine(data, plan, line, resolvedIds, now, win.start, ownEffectiveBase);
         const effectiveTarget = ownEffectiveBase + carry;
 
         const remaining = effectiveTarget - spent;
@@ -217,8 +290,11 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
         return {
             id: line.id,
             parentId: line.parentId,
-            accountIds,
+            accountIds: pinnedIds,
             accountNames,
+            categoryKeys,
+            categoryNames,
+            matchedAccountCount: resolvedIds.length,
             label: line.label,
             percent: line.percent,
             targetPaise: paise(baseTarget),
@@ -238,7 +314,6 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
         };
     };
 
-    const roots = allLines.filter((line) => !line.parentId);
     const serializedRoots = roots.map((line) => buildLine(line, false));
     const totalTarget = serializedRoots.reduce((sum, line) => sum + money(line.effectiveTargetPaise as string), 0);
     const totalSpent = serializedRoots.reduce((sum, line) => sum + money(line.spentPaise as string), 0);
@@ -313,11 +388,9 @@ export async function planCategories() {
     const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
     const endExclusive = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 1));
     const activeIds = new Set(data.budgetPlans!.filter((p) => !p.deletedAt).map((p) => p.id));
-    const budgeted = new Set(
-        data.budgetLines!
-            .filter((line) => activeIds.has(line.planId))
-            .flatMap((line) => line.accountIds ?? []),
-    );
+    const activeLines = data.budgetLines!.filter((line) => activeIds.has(line.planId));
+    const budgetedAccountIds = new Set(activeLines.flatMap((line) => line.accountIds ?? []));
+    const budgetedCategoryKeys = new Set(activeLines.flatMap((line) => normaliseCategoryKeys(line.categoryKeys)));
     const categories = data.accounts
         .filter((account) => account.type === 'EXPENSE')
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -325,7 +398,7 @@ export async function planCategories() {
             accountId: account.id,
             name: account.name,
             spentPaise: paise(expenseFor(data, { start, end: new Date(endExclusive.getTime() - 1), endExclusive }, { accountId: account.id })),
-            budgeted: budgeted.has(account.id),
+            budgeted: budgetedAccountIds.has(account.id) || accountMatchesCategoryKeys(account, budgetedCategoryKeys),
         }));
     return { month: monthKeyOf(start), categories };
 }
@@ -402,6 +475,7 @@ export async function savePlanLines(id: string, body: Record<string, unknown>) {
                 planId: plan.id,
                 parentId: raw.parentId ? String(raw.parentId) : null,
                 accountIds: Array.isArray(raw.accountIds) ? raw.accountIds.map(Number) : [],
+                categoryKeys: normaliseCategoryKeys(raw.categoryKeys),
                 label: raw.label ? String(raw.label) : null,
                 percent: raw.percent !== undefined && raw.percent !== null ? Number(raw.percent) : null,
                 targetPaise: paise(raw.targetPaise as string),
@@ -429,6 +503,7 @@ export async function addPlanLine(id: string, raw: Record<string, unknown>) {
             planId: id,
             parentId: raw.parentId ? String(raw.parentId) : null,
             accountIds: Array.isArray(raw.accountIds) ? raw.accountIds.map(Number) : [],
+            categoryKeys: normaliseCategoryKeys(raw.categoryKeys),
             label: raw.label ? String(raw.label) : null,
             percent: raw.percent !== undefined && raw.percent !== null ? Number(raw.percent) : null,
             targetPaise: paise(raw.targetPaise as string),
@@ -450,6 +525,7 @@ export async function updatePlanLine(id: string, lineId: string, raw: Record<str
         const line = data.budgetLines!.find((l) => l.id === lineId && l.planId === id);
         if (!plan || !line) throw new ApiError(404, 'Line not found');
         if (raw.accountIds !== undefined) line.accountIds = Array.isArray(raw.accountIds) ? raw.accountIds.map(Number) : [];
+        if (raw.categoryKeys !== undefined) line.categoryKeys = normaliseCategoryKeys(raw.categoryKeys);
         if (raw.label !== undefined) line.label = raw.label ? String(raw.label) : null;
         if (raw.percent !== undefined) line.percent = raw.percent === null ? null : Number(raw.percent);
         if (raw.targetPaise !== undefined) line.targetPaise = paise(raw.targetPaise as string);

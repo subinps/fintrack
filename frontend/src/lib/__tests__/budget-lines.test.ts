@@ -40,4 +40,15 @@ describe('toPlanLinesPayload', () => {
     expect(payload[0].targetPaise).toBe('49950');
     expect(payload[0].rolloverCapPaise).toBe('1005');
   });
+
+  it('keeps dynamic category lines without pinned accountIds', () => {
+    const payload = toPlanLinesPayload(
+      [line({ accountIds: [], categoryKeys: ['food', 'groceries'], label: '', target: '2500' })],
+      'FIXED',
+    );
+    expect(payload).toHaveLength(1);
+    expect(payload[0].accountIds).toEqual([]);
+    expect(payload[0].categoryKeys).toEqual(['food', 'groceries']);
+    expect(payload[0].targetPaise).toBe('250000');
+  });
 });

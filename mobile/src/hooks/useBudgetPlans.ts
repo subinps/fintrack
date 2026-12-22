@@ -26,6 +26,9 @@ export interface PlanLineStatus {
   parentId: string | null;
   accountIds: number[];
   accountNames: string[];
+  categoryKeys?: string[];
+  categoryNames?: string[];
+  matchedAccountCount?: number;
   label: string | null;
   percent: number | null;
   targetPaise: string;
@@ -95,6 +98,7 @@ export interface PlanLinePayload {
   id?: string;
   parentId?: string | null;
   accountIds?: number[];
+  categoryKeys?: string[];
   label?: string | null;
   percent?: number | null;
   targetPaise?: string | null;
@@ -119,6 +123,7 @@ export interface EditableBudgetLine {
   id?: string;
   parentId: string | null;
   accountIds: number[];
+  categoryKeys?: string[];
   label: string;
   percent: string;
   target: string;
@@ -143,11 +148,12 @@ export function toPlanLinesPayload(
   currency = 'INR',
 ): PlanLinePayload[] {
   return lines
-    .filter((line) => line.accountIds.length > 0 || line.label.trim())
+    .filter((line) => line.accountIds.length > 0 || (line.categoryKeys?.length ?? 0) > 0 || line.label.trim())
     .map((line, index) => ({
       id: line.id,
       parentId: line.parentId,
       accountIds: line.accountIds,
+      categoryKeys: line.categoryKeys ?? [],
       label: line.label.trim() || null,
       percent: mode !== 'FIXED' && line.percent ? Number(line.percent) : null,
       targetPaise: line.target ? toPaiseString(line.target, currency) : '0',
