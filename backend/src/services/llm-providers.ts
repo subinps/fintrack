@@ -392,6 +392,7 @@ export function normalizeNvidiaModel(model: string | undefined): string {
 // (hashed, never the raw key) for a while and walk the preset chain instead
 // of failing the turn after a single retry.
 const NVIDIA_DEAD_MODEL_TTL_MS = 30 * 60 * 1000;
+const MAX_NVIDIA_DEAD_MODELS = 2000;
 const nvidiaDeadModels = new Map<string, number>();
 
 function nvidiaDeadKey(apiKey: string, model: string): string {
@@ -400,17 +401,31 @@ function nvidiaDeadKey(apiKey: string, model: string): string {
 }
 
 function nvidiaModelIsDead(apiKey: string, model: string): boolean {
-    const expiresAt = nvidiaDeadModels.get(nvidiaDeadKey(apiKey, model));
+    const key = nvidiaDeadKey(apiKey, model);
+    const expiresAt = nvidiaDeadModels.get(key);
     if (expiresAt === undefined) return false;
     if (expiresAt <= Date.now()) {
-        nvidiaDeadModels.delete(nvidiaDeadKey(apiKey, model));
+        nvidiaDeadModels.delete(key);
         return false;
     }
     return true;
 }
 
 function markNvidiaModelDead(apiKey: string, model: string): void {
-    nvidiaDeadModels.set(nvidiaDeadKey(apiKey, model), Date.now() + NVIDIA_DEAD_MODEL_TTL_MS);
+    const now = Date.now();
+    const key = nvidiaDeadKey(apiKey, model);
+    nvidiaDeadModels.delete(key);
+    if (nvidiaDeadModels.size >= MAX_NVIDIA_DEAD_MODELS) {
+        for (const [k, exp] of nvidiaDeadModels) {
+            if (exp <= now) nvidiaDeadModels.delete(k);
+        }
+        while (nvidiaDeadModels.size >= MAX_NVIDIA_DEAD_MODELS) {
+            const oldest = nvidiaDeadModels.keys().next().value;
+            if (oldest === undefined) break;
+            nvidiaDeadModels.delete(oldest);
+        }
+    }
+    nvidiaDeadModels.set(key, now + NVIDIA_DEAD_MODEL_TTL_MS);
 }
 
 export function resetNvidiaDeadModelsForTests(): void {

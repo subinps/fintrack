@@ -3,10 +3,11 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { extractClientIp } from '../lib/session-device';
+import { extractSecurityClientIp } from '../lib/session-device';
 import { isAdminCached, isSuspendedCached } from '../lib/admin-access';
 import { getCachedMaintenanceMode } from '../lib/admin-settings';
 import { STEP_UP_HEADER, adminBinding, verifyStepUpToken } from '../lib/admin-stepup';
+import { isTokenVersionStale } from '../lib/token-version';
 import type { AuthRequest } from './auth';
 
 /**
@@ -96,7 +97,10 @@ export function ipMatchesRule(ip: string, rule: string): boolean {
     const cleanRule = rule.trim().replace(/^::ffff:/, '');
     if (!cleanRule) return false;
     if (!cleanRule.includes('/')) return cleanIp === cleanRule;
-    const [network, bitsRaw] = cleanRule.split('/');
+    const parts = cleanRule.split('/');
+    if (parts.length !== 2) return false;
+    const [network, bitsRaw] = parts;
+    if (!/^\d{1,2}$/.test(bitsRaw)) return false;
     const bits = Number(bitsRaw);
     const ipInt = ipv4ToInt(cleanIp);
     const netInt = ipv4ToInt(network);
@@ -120,8 +124,9 @@ export function adminIpAllowlist(req: Request, res: Response, next: NextFunction
         next();
         return;
     }
-    const ip = extractClientIp(req);
-    if (isLoopback(ip) || rules.some((rule) => ipMatchesRule(ip, rule))) {
+    const { ip, hasForwardedHeaders } = extractSecurityClientIp(req);
+    const directLoopback = isLoopback(ip) && !hasForwardedHeaders;
+    if (directLoopback || rules.some((rule) => ipMatchesRule(ip, rule))) {
         next();
         return;
     }
@@ -175,21 +180,43 @@ export function maintenanceGuard(req: Request, res: Response, next: NextFunction
         return;
     }
     let callerId: string | null = null;
+    let tokenVersion: number | undefined;
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as { id?: string; type?: string };
-        if (decoded?.type === 'access' && decoded.id) callerId = decoded.id;
+        const decoded = jwt.verify(token, process.env.JWT_SECRET as string, { algorithms: ['HS256'] }) as {
+            id?: string;
+            type?: string;
+            tv?: number;
+        };
+        if (decoded?.type === 'access' && decoded.id) {
+            callerId = decoded.id;
+            tokenVersion = typeof decoded.tv === 'number' ? decoded.tv : undefined;
+        }
     } catch {
         callerId = null;
     }
-    if (callerId && isAdminCached(callerId) && !isSuspendedCached(callerId)) {
-        next();
+    if (!callerId) {
+        res.status(503).json({
+            error: 'fynd.money is in maintenance mode. Please check back shortly.',
+            code: 'MAINTENANCE_MODE',
+        });
         return;
     }
     void (async () => {
+        if (await isTokenVersionStale(callerId, tokenVersion)) {
+            res.status(503).json({
+                error: 'fynd.money is in maintenance mode. Please check back shortly.',
+                code: 'MAINTENANCE_MODE',
+            });
+            return;
+        }
+        if (isAdminCached(callerId) && !isSuspendedCached(callerId)) {
+            next();
+            return;
+        }
         // Cache miss: confirm against the database so a freshly promoted admin is
         // not locked out of the very panel that turns maintenance off.
         try {
-            const row = await prisma.user.findUnique({ where: { id: callerId ?? '' }, select: { role: true, status: true } });
+            const row = await prisma.user.findUnique({ where: { id: callerId }, select: { role: true, status: true } });
             if (row && row.role === 'ADMIN' && row.status === 'ACTIVE') {
                 next();
                 return;

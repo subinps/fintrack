@@ -719,10 +719,22 @@ export function validateMobileProviderBaseUrl(rawUrl: string): string {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('Provider Base URL must start with http:// or https://.');
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const isLocalHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '10.0.2.2' ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host);
+  if (parsed.protocol === 'http:' && !isLocalHost) {
+    throw new Error('Provider Base URL must use https:// for remote hosts.');
+  }
   if (
     host === 'metadata' ||
     host === 'metadata.google.internal' ||
+    host.endsWith('.internal') ||
     host.startsWith('169.254.') ||
     host.startsWith('100.64.') ||
     host.startsWith('fe80:') ||

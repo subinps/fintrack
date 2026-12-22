@@ -96,6 +96,14 @@ export function pendingOutboxCountSync(): number {
     return (cache ?? []).filter((entry) => entry.status === 'pending').length;
 }
 
+const MAX_OUTBOX_ENTRIES = 500;
+let outboxWriteChain: Promise<unknown> = Promise.resolve();
+function withOutboxLock<T>(task: () => Promise<T>): Promise<T> {
+    const next = outboxWriteChain.then(task, task);
+    outboxWriteChain = next.catch(() => undefined);
+    return next;
+}
+
 export async function enqueueOutbox(input: {
     kind: OutboxKind;
     method: 'post' | 'put';
@@ -103,44 +111,53 @@ export async function enqueueOutbox(input: {
     body: unknown;
     idempotencyKey: string;
 }): Promise<OutboxEntry> {
-    const entries = await loadOutbox();
-    // One queue slot per submission: re-enqueueing the same key (e.g. the
-    // user retries while offline) updates the payload instead of duplicating.
-    const existing = entries.find((entry) => entry.idempotencyKey === input.idempotencyKey);
-    if (existing) {
-        existing.body = input.body;
-        existing.status = 'pending';
-        existing.nextAttemptAt = Date.now();
+    return withOutboxLock(async () => {
+        const entries = await loadOutbox();
+        // One queue slot per submission: re-enqueueing the same key (e.g. the
+        // user retries while offline) updates the payload instead of duplicating.
+        const existing = entries.find((entry) => entry.idempotencyKey === input.idempotencyKey);
+        if (existing) {
+            existing.body = input.body;
+            existing.status = 'pending';
+            existing.nextAttemptAt = Date.now();
+            await saveOutbox();
+            return existing;
+        }
+        const entry: OutboxEntry = {
+            id: generateIdempotencyKey('outbox'),
+            kind: input.kind,
+            method: input.method,
+            url: input.url,
+            body: input.body,
+            idempotencyKey: input.idempotencyKey,
+            createdAt: new Date().toISOString(),
+            attempts: 0,
+            nextAttemptAt: Date.now(),
+            status: 'pending',
+        };
+        if (entries.length >= MAX_OUTBOX_ENTRIES) {
+            throw new Error('Offline sync queue is full. Connect to the internet to sync pending changes.');
+        }
+        entries.push(entry);
         await saveOutbox();
-        return existing;
-    }
-    const entry: OutboxEntry = {
-        id: generateIdempotencyKey('outbox'),
-        kind: input.kind,
-        method: input.method,
-        url: input.url,
-        body: input.body,
-        idempotencyKey: input.idempotencyKey,
-        createdAt: new Date().toISOString(),
-        attempts: 0,
-        nextAttemptAt: Date.now(),
-        status: 'pending',
-    };
-    entries.push(entry);
-    await saveOutbox();
-    return entry;
+        return entry;
+    });
 }
 
 export async function removeOutboxEntry(id: string): Promise<void> {
-    const entries = await loadOutbox();
-    cache = entries.filter((entry) => entry.id !== id);
-    await saveOutbox();
+    return withOutboxLock(async () => {
+        const entries = await loadOutbox();
+        cache = entries.filter((entry) => entry.id !== id);
+        await saveOutbox();
+    });
 }
 
 export async function clearOutbox(): Promise<void> {
-    cache = [];
-    await persistentKv().removeItem(OUTBOX_KEY);
-    notify();
+    return withOutboxLock(async () => {
+        cache = [];
+        await persistentKv().removeItem(OUTBOX_KEY);
+        notify();
+    });
 }
 
 /** Test seam: drop the in-memory cache so the next read comes from storage. */

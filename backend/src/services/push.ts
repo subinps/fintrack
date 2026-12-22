@@ -294,7 +294,7 @@ export async function sendExpoPushMessages(
                     invalidTokens.push(token);
                 } else {
                     tokenErrors.set(token, reason.slice(0, 250));
-                    logger.warn({ token, ticket }, 'Expo push ticket error');
+                    logger.warn({ tokenPrefix: token.slice(0, 12), errorCode }, 'Expo push ticket error');
                 }
             }
         } catch (err) {
@@ -327,11 +327,17 @@ export async function sendExpoPushMessages(
     }
 
     if (persist && tokenErrors.size > 0) {
+        const grouped = new Map<string, string[]>();
+        for (const [token, lastError] of tokenErrors.entries()) {
+            const list = grouped.get(lastError) ?? [];
+            list.push(token);
+            grouped.set(lastError, list);
+        }
         await Promise.all(
-            Array.from(tokenErrors.entries()).map(([token, lastError]) =>
+            Array.from(grouped.entries()).map(([lastError, tokens]) =>
                 prisma.pushToken
                     .updateMany({
-                        where: { token },
+                        where: { token: { in: tokens } },
                         data: { lastError },
                     })
                     .catch(() => undefined)

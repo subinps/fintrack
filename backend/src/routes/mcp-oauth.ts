@@ -559,18 +559,51 @@ const oauthProvider: OAuthServerProvider = {
     async revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {
         const now = new Date();
         const hashed = hashToken(request.token);
-        await prisma.mcpOAuthRefreshToken
-            .updateMany({
-                where: { tokenHash: hashed, clientId: client.client_id, revokedAt: null },
-                data: { revokedAt: now },
-            })
-            .catch(() => undefined);
-        await prisma.personalAccessToken
-            .updateMany({
+        try {
+            const refreshRow = await prisma.mcpOAuthRefreshToken.findFirst({
+                where: { tokenHash: hashed, clientId: client.client_id },
+                select: { tokenHash: true, patId: true, familyId: true },
+            });
+            if (refreshRow) {
+                await prisma.mcpOAuthRefreshToken.updateMany({
+                    where: refreshRow.familyId
+                        ? { familyId: refreshRow.familyId, clientId: client.client_id, revokedAt: null }
+                        : { tokenHash: hashed, clientId: client.client_id, revokedAt: null },
+                    data: { revokedAt: now },
+                });
+                if (refreshRow.patId) {
+                    await prisma.personalAccessToken.updateMany({
+                        where: { id: refreshRow.patId, revokedAt: null },
+                        data: { revokedAt: now },
+                    });
+                }
+                return;
+            }
+            const patRow = await prisma.personalAccessToken.findFirst({
                 where: { tokenHash: hashed, revokedAt: null },
-                data: { revokedAt: now },
-            })
-            .catch(() => undefined);
+                select: { id: true, userId: true },
+            });
+            if (patRow) {
+                const linkedRefresh = await prisma.mcpOAuthRefreshToken.findFirst({
+                    where: { patId: patRow.id, clientId: client.client_id },
+                    select: { familyId: true },
+                });
+                if (linkedRefresh) {
+                    await prisma.personalAccessToken.updateMany({
+                        where: { id: patRow.id, userId: patRow.userId, revokedAt: null },
+                        data: { revokedAt: now },
+                    });
+                    await prisma.mcpOAuthRefreshToken.updateMany({
+                        where: linkedRefresh.familyId
+                            ? { familyId: linkedRefresh.familyId, clientId: client.client_id, revokedAt: null }
+                            : { patId: patRow.id, clientId: client.client_id, revokedAt: null },
+                        data: { revokedAt: now },
+                    });
+                }
+            }
+        } catch {
+            // RFC 7009: revocation endpoint succeeds even if token is unknown or already revoked.
+        }
     },
 };
 
@@ -656,10 +689,10 @@ function extractBasicClientAuth(req: Request, _res: Response, next: NextFunction
 }
 
 const confirmBodySchema = z.object({
-    request_token: z.string().min(1),
+    request_token: z.string().min(1).max(4096),
     decision: z.enum(['approve', 'deny']).default('approve'),
-    email: z.string().optional(),
-    password: z.string().optional(),
+    email: z.string().max(254).optional(),
+    password: z.string().max(128).optional(),
     access_scope: z.enum(['read', 'write:transactions']).default('read'),
     write_mode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
 });
@@ -669,7 +702,9 @@ function isDcrEnabled(): boolean {
     return raw !== 'false' && raw !== '0' && raw !== 'no';
 }
 
-function isSafeDcrRedirectUri(rawUri: unknown): boolean {
+const ALLOWED_SINGLE_LABEL_NATIVE_SCHEMES = new Set(['cursor:', 'claude:', 'windsurf:', 'zed:', 'vscode:', 'raycast:', 'obsidian:', 'fyndmoney:']);
+
+export function isSafeDcrRedirectUri(rawUri: unknown): boolean {
     if (typeof rawUri !== 'string' || rawUri.length === 0 || rawUri.length > 2048 || /[\s\r\n\0]/.test(rawUri)) {
         return false;
     }
@@ -682,7 +717,7 @@ function isSafeDcrRedirectUri(rawUri: unknown): boolean {
     if (parsed.username || parsed.password) return false;
 
     const proto = parsed.protocol.toLowerCase();
-    if (proto === 'javascript:' || proto === 'data:' || proto === 'vbscript:' || proto === 'file:' || proto === 'about:' || proto === 'blob:') {
+    if (proto === 'javascript:' || proto === 'data:' || proto === 'vbscript:' || proto === 'file:' || proto === 'about:' || proto === 'blob:' || proto === 'intent:') {
         return false;
     }
     if (proto === 'http:' || proto === 'https:') {
@@ -696,7 +731,10 @@ function isSafeDcrRedirectUri(rawUri: unknown): boolean {
             return false;
         }
     }
-    return true;
+    // RFC 8252 private-use URI schemes: allow reverse-DNS schemes (e.g. com.example.app:/) or known desktop AI app schemes.
+    if (ALLOWED_SINGLE_LABEL_NATIVE_SCHEMES.has(proto)) return true;
+    const schemeName = proto.slice(0, -1);
+    return /^[a-z][a-z0-9+-]*\.[a-z0-9.-]+$/.test(schemeName);
 }
 
 async function enforceDcrPolicy(req: Request, res: Response, next: NextFunction) {
@@ -1037,6 +1075,7 @@ export function buildMcpOAuthRouter(): express.Router {
         }
 
         if (parsed.data.decision === 'deny') {
+            res.clearCookie(OAUTH_CSRF_COOKIE, { path: '/' });
             const target = new URL(pending.redirectUri);
             target.searchParams.set('error', 'access_denied');
             target.searchParams.set('error_description', 'User denied access');
@@ -1065,22 +1104,6 @@ export function buildMcpOAuthRouter(): express.Router {
             );
         }
         const user = email ? await findUserByEmail(email) : null;
-        if (user && !user.hasPassword) {
-            return res.status(401).type('html').send(
-                renderConsentPage({
-                    requestToken: parsed.data.request_token,
-                    clientName: pending.clientName,
-                    redirectHost,
-                    defaultScope: parsed.data.access_scope,
-                    defaultWriteMode: parsed.data.write_mode,
-                    actionBase: req.baseUrl,
-                    email,
-                    error: isGoogleSignInConfigured()
-                        ? 'This account uses Google Sign-In without a password. Tap Continue with Google above.'
-                        : 'This account uses Google Sign-In and does not have a password yet. Create a password in fynd.money Settings → Security.',
-                })
-            );
-        }
         const passwordOk = user && user.hasPassword ? await bcrypt.compare(password, user.password) : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).then(() => false);
         if (!user || !passwordOk) {
             // Consent password guessing counts toward the login lockout (L18).

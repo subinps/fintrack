@@ -1,4 +1,5 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { createAsyncRouter } from '../lib/async-handler';
 import { parsePositiveIntId } from '../lib/id';
 import { z } from 'zod';
@@ -16,6 +17,16 @@ import { openingBalanceAccount } from '../lib/opening-balance';
 import { rupeesToPaise } from '../lib/money';
 import { createAccount, updateAccount } from '../services/accounts';
 import { canonicalSubType } from '../lib/categories';
+
+const otpSendLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    keyGenerator: (req) => `user:${(req as AuthRequest).user?.id || 'anonymous'}`,
+    validate: { keyGeneratorIpFallback: false },
+    message: 'Too many verification code requests. Please try again after 15 minutes.',
+    standardHeaders: true,
+    legacyHeaders: false,
+});
 import { removeAttachmentFile } from '../lib/attachment-store';
 import { sendUserStepUpOtp, verifyUserStepUp } from '../lib/user-stepup';
 import { unitsFromLegs } from '../services/investments';
@@ -420,7 +431,7 @@ router.post('/:id/restore', authenticateToken, async (req: AuthRequest, res) => 
     }
 });
 
-router.post('/:id/hard-delete/send-otp', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:id/hard-delete/send-otp', authenticateToken, otpSendLimiter, async (req: AuthRequest, res) => {
     try {
         const result = await sendUserStepUpOtp(req.user!.id, 'hard_delete_account', 'Permanently delete account');
         if (!result.ok) return res.status(result.statusCode).json({ error: result.error, code: result.code });
@@ -785,12 +796,15 @@ async function calculateLedgerData(
 // Get Ledger Data (JSON)
 router.get('/:id/ledger', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { id } = req.params;
+        const accountId = parseAccountId(req.params.id);
+        if (accountId === null) {
+            return res.status(400).json({ error: 'Invalid account ID', code: 'INVALID_ACCOUNT_ID' });
+        }
         const { startDate, endDate, limit, beforeId } = req.query;
         const userId = req.user!.id;
 
         const account = await prisma.account.findFirst({
-            where: { id: parseInt(id), userId }
+            where: { id: accountId, userId },
         });
 
         if (!account) {
@@ -802,10 +816,10 @@ router.get('/:id/ledger', authenticateToken, async (req: AuthRequest, res) => {
             : undefined;
 
         const rows = await calculateLedgerData(
-            parseInt(id),
+            accountId,
             startDate as string,
             endDate as string,
-            { limit: parseLedgerLimit(limit), beforeId: cursor }
+            { limit: parseLedgerLimit(limit), beforeId: cursor },
         );
 
         res.json(rows);
@@ -818,12 +832,15 @@ router.get('/:id/ledger', authenticateToken, async (req: AuthRequest, res) => {
 // Export Ledger (Excel)
 router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { id } = req.params;
+        const accountId = parseAccountId(req.params.id);
+        if (accountId === null) {
+            return res.status(400).json({ error: 'Invalid account ID', code: 'INVALID_ACCOUNT_ID' });
+        }
         const { startDate, endDate } = req.query;
         const userId = req.user!.id;
 
         const account = await prisma.account.findFirst({
-            where: { id: parseInt(id), userId }
+            where: { id: accountId, userId },
         });
 
         if (!account) {
@@ -831,13 +848,16 @@ router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
         }
 
         const rows = await calculateLedgerData(
-            parseInt(id),
+            accountId,
             startDate as string,
             endDate as string,
-            { limit: null }
+            { limit: null },
         );
 
-        const workbook = new ExcelJS.Workbook();
+        res.setHeader('Content-Disposition', `attachment; filename="ledger_${account.name.replace(/[^a-z0-9]/gi, '_')}.xlsx"`);
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: false });
         const sheet = workbook.addWorksheet('Ledger');
 
         sheet.columns = [
@@ -850,7 +870,7 @@ router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
             { header: 'Balance', key: 'balance', width: 15 },
         ];
 
-        rows.forEach((row) => {
+        for (const row of rows) {
             sheet.addRow({
                 id: row.id,
                 date: row.date,
@@ -859,18 +879,18 @@ router.get('/:id/export', authenticateToken, async (req: AuthRequest, res) => {
                 debit: safeLedgerExportNumber(row.debit),
                 credit: safeLedgerExportNumber(row.credit),
                 balance: safeLedgerExportNumber(row.balance),
-            });
-        });
+            }).commit();
+        }
 
-        res.setHeader('Content-Disposition', `attachment; filename="ledger_${account.name.replace(/[^a-z0-9]/gi, '_')}.xlsx"`);
-        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-
-        await workbook.xlsx.write(res);
-        res.end();
-
+        sheet.commit();
+        await workbook.commit();
     } catch (error) {
         console.error('Export error:', error);
-        res.status(500).json({ error: 'Failed to export ledger' });
+        if (!res.headersSent) {
+            res.status(500).json({ error: 'Failed to export ledger' });
+        } else if (!res.writableEnded) {
+            res.end();
+        }
     }
 });
 

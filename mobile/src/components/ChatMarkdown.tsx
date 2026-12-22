@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, useTheme } from '../design-system';
 import { alpha, radius, space } from '../design-system/tokens';
@@ -158,7 +158,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
   return blocks;
 }
 
-export function ChatMarkdown({ content, inverse = false }: { content: string; inverse?: boolean }) {
+export const ChatMarkdown = memo(function ChatMarkdown({ content, inverse = false }: { content: string; inverse?: boolean }) {
   const { colors, fonts } = useTheme();
   const baseColor = inverse ? colors.onPrimary : colors.foreground;
 
@@ -217,7 +217,7 @@ export function ChatMarkdown({ content, inverse = false }: { content: string; in
       );
     });
 
-  const blocks = parseMarkdownBlocks(content);
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
     <View style={styles.wrap}>
@@ -386,7 +386,7 @@ export function ChatMarkdown({ content, inverse = false }: { content: string; in
       })}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { gap: space.xs + 2 },

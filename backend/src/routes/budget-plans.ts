@@ -161,7 +161,22 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
     });
-    const spendEntries = await Promise.all(accounts.map((account) => spendInWindow(req.user!.id, account.id, window)));
+    const accountIds = accounts.map((a) => a.id);
+    const spendByAccount = new Map<number, bigint>();
+    if (accountIds.length > 0) {
+        const grouped = await prisma.transactionSplit.groupBy({
+            by: ['accountId'],
+            where: {
+                accountId: { in: accountIds },
+                account: { userId: req.user!.id },
+                transaction: { userId: req.user!.id, status: 'COMPLETED', deletedAt: null, date: { gte: window.start, lt: window.end } },
+            },
+            _sum: { amount: true },
+        });
+        for (const row of grouped) {
+            spendByAccount.set(row.accountId, row._sum.amount ?? 0n);
+        }
+    }
     const planLines = await prisma.budgetLine.findMany({
         where: { plan: { userId: req.user!.id, deletedAt: null } },
         select: { accountIds: true },
@@ -169,10 +184,10 @@ router.get('/categories', readLimiter, async (req: AuthRequest, res) => {
     const budgeted = new Set(planLines.flatMap((line) => line.accountIds ?? []));
     res.json({
         month: monthKeyOf(window.start),
-        categories: accounts.map((account, index) => ({
+        categories: accounts.map((account) => ({
             accountId: account.id,
             name: account.name,
-            spentPaise: spendEntries[index].toString(),
+            spentPaise: (spendByAccount.get(account.id) ?? 0n).toString(),
             budgeted: budgeted.has(account.id),
         })),
     });

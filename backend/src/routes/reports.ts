@@ -97,7 +97,7 @@ router.post('/export-xlsx', authenticateToken, async (req: AuthRequest, res) => 
         );
         const name = String(body.title ?? 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename="fynd-money--${new Date().toISOString().slice(0, 10)}.xlsx"`);
+        res.setHeader('Content-Disposition', `attachment; filename="fynd-money-${name}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
         res.send(buffer);
     } catch (error) {
         if (error instanceof LedgerError) {

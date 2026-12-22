@@ -455,9 +455,13 @@ const daysApart = (left: string, right: string): number => {
 export type ImportRuleMatcher = (description: string) => { ruleId: string; name: string; accountId: number; accountName: string } | null;
 
 function compileRuleMatcher(rule: { matchType: string; pattern: string }): (description: string, haystack: string) => boolean {
-    if (rule.matchType === 'EQUALS') {
+    if (rule.matchType === 'EQUALS' || rule.matchType === 'EXACT') {
         const target = rule.pattern.toLowerCase().trim();
         return (_description, haystack) => haystack.trim() === target;
+    }
+    if (rule.matchType === 'STARTS_WITH') {
+        const prefix = rule.pattern.toLowerCase();
+        return (_description, haystack) => haystack.trimStart().startsWith(prefix);
     }
     if (rule.matchType === 'REGEX') {
         const compiled = compileSafeRegex(rule.pattern);

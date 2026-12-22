@@ -170,12 +170,10 @@ jobs:
             else
               GRADLE_TASKS="$GRADLE_TASKS assembleRelease"
             fi
-            GRADLE_ARGS+=(
-              "-PMYAPP_UPLOAD_STORE_FILE=my-upload-key.keystore"
-              "-PMYAPP_UPLOAD_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-              "-PMYAPP_UPLOAD_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-              "-PMYAPP_UPLOAD_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
-            )
+            export ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_FILE="my-upload-key.keystore"
+            export ORG_GRADLE_PROJECT_MYAPP_UPLOAD_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            export ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            export ORG_GRADLE_PROJECT_MYAPP_UPLOAD_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
           fi
 
           ./gradlew $GRADLE_TASKS "${GRADLE_ARGS[@]}"

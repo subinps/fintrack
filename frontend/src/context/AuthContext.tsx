@@ -91,7 +91,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                             await refreshAccessToken();
                             break;
                         } catch (error) {
-                            if (attempt >= 3) throw error;
+                            const status = (error as { response?: { status?: number } })?.response?.status;
+                            if (status === 400 || status === 401 || status === 403 || attempt >= 3) {
+                                throw error;
+                            }
                             await new Promise((resolve) => setTimeout(resolve, 300));
                         }
                     }

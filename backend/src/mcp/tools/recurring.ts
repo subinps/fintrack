@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { RRule } from 'rrule';
 import { prisma } from '../../lib/prisma';
-import { dayKey, cashFlowForecast, nextDueAfter, processRecurringRule, suggestRecurring, todayInZone } from '../../services/recurring';
-import { isDraftToken, isoDay, parseDate, type ToolContext } from '../lib';
+import { dayKey, cashFlowForecast, nextDueAfter, parseSafeRRuleOptions, processRecurringRule, suggestRecurring, todayInZone } from '../../services/recurring';
+import { assertMoneyOutAllowed, isDraftToken, isoDay, parseDate, type ToolContext } from '../lib';
 
 const ruleRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Recurring rule id or name');
 
@@ -192,8 +192,10 @@ export function registerRecurringTools({ userId, token, read, write }: ToolConte
                 include: { splits: true },
             });
             if (!tx) throw new Error(`Transaction ${input.transaction_id} not found`);
+            assertMoneyOutAllowed(token, tx.splits.map((s) => ({ accountId: s.accountId, amount: s.amount })));
             const cleaned = input.rrule.replace(/^RRULE:/i, '');
-            const ruleObj = RRule.parseString(cleaned);
+            const ruleObj = parseSafeRRuleOptions(cleaned);
+            if (!ruleObj) throw new Error('Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency.');
             const rrule = new RRule(ruleObj);
             const start = new Date();
             const created = await prisma.recurringRule.create({

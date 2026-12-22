@@ -164,11 +164,20 @@ export default function StorageConnectionsScreen() {
     try {
       const isWeb = Platform.OS === 'web';
       const { url } = await startDrive.mutateAsync(isWeb ? undefined : MOBILE_STORAGE_RETURN);
+      let oauthUrl: URL;
+      try {
+        oauthUrl = new URL(url);
+      } catch {
+        throw new Error('Invalid Google sign-in URL returned by server.');
+      }
+      if (oauthUrl.protocol !== 'https:' || oauthUrl.hostname.toLowerCase() !== 'accounts.google.com') {
+        throw new Error('Blocked unexpected Google sign-in redirect host.');
+      }
       if (isWeb) {
-        await Linking.openURL(url);
+        await Linking.openURL(oauthUrl.toString());
         return;
       }
-      const result = await WebBrowser.openAuthSessionAsync(url, MOBILE_STORAGE_RETURN);
+      const result = await WebBrowser.openAuthSessionAsync(oauthUrl.toString(), MOBILE_STORAGE_RETURN);
       if (result.type !== 'success' || !result.url) return;
       const parsed = ExpoLinking.parse(result.url);
       const query = (parsed.queryParams ?? {}) as Record<string, string | undefined>;

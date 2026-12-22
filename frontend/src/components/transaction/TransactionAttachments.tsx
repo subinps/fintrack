@@ -96,7 +96,7 @@ function useAuthenticatedAttachment(
         const rawMime = (mimeType || '').toLowerCase();
         const blob = new Blob([data], { type: SAFE_PREVIEW_MIMES.has(rawMime) ? rawMime : 'application/octet-stream' });
         createdUrl = URL.createObjectURL(blob);
-        setBuffer(data);
+        setBuffer(rawMime === 'application/pdf' ? data : null);
         setBlobUrl(createdUrl);
       })
       .catch(() => {

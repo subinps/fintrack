@@ -253,6 +253,11 @@ function UserSheet({ userId, onClose, onChanged }: { userId: string | null; onCl
     const [busy, setBusy] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
 
+    useEffect(() => {
+        setReason('');
+        setConfirmDelete(false);
+    }, [userId]);
+
     const detail = useQuery({
         queryKey: ['admin', 'user', userId],
         queryFn: () => adminApi.user(userId as string),

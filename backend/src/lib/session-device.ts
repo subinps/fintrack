@@ -52,6 +52,15 @@ function isPrivateOrLoopback(ip: string): boolean {
  * Prefers proxy forwarding headers when `req.ip` is a loopback or private
  * Docker/reverse-proxy address (`::ffff:10.0.1.20`), and always strips `::ffff:`.
  */
+function parseForwardedChain(raw: string | string[] | undefined): string[] {
+    if (!raw) return [];
+    const list = Array.isArray(raw) ? raw : [raw];
+    return list
+        .flatMap((entry) => String(entry).split(','))
+        .map((part) => cleanIpDisplay(part))
+        .filter((ip) => ip !== 'Unknown IP');
+}
+
 export function extractClientIp(
     req: Pick<express.Request, 'ip' | 'headers' | 'socket'> & {
         app?: { get?: (key: string) => unknown };
@@ -77,32 +86,53 @@ export function extractClientIp(
         }
     }
 
-    const headerCandidates = [
-        req.headers?.['cf-connecting-ip'],
-        req.headers?.['x-real-ip'],
-        req.headers?.['x-forwarded-for'],
-    ];
-
-    for (const raw of headerCandidates) {
-        if (!raw) continue;
-        const first = Array.isArray(raw) ? raw[0] : String(raw).split(',')[0];
-        const cleaned = cleanIpDisplay(first);
-        if (cleaned !== 'Unknown IP' && !isPrivateOrLoopback(cleaned)) {
-            return cleaned;
-        }
+    // Only trust CF-Connecting-IP when explicitly deployed behind Cloudflare.
+    if (process.env.TRUST_CF_HEADERS === 'true') {
+        const cfIps = parseForwardedChain(req.headers?.['cf-connecting-ip']);
+        if (cfIps.length > 0) return cfIps[cfIps.length - 1];
     }
 
-    // Fall back to the cleaned forwarded IP if direct is localhost/Unknown, else direct
-    for (const raw of headerCandidates) {
-        if (!raw) continue;
-        const first = Array.isArray(raw) ? raw[0] : String(raw).split(',')[0];
-        const cleaned = cleanIpDisplay(first);
-        if (cleaned !== 'Unknown IP') {
-            return cleaned;
-        }
+    // For X-Forwarded-For chains, walk right-to-left so a client-supplied leftmost
+    // value cannot spoof 127.0.0.1 or another IP ahead of proxy-appended hops.
+    const xffIps = parseForwardedChain(req.headers?.['x-forwarded-for']);
+    for (let i = xffIps.length - 1; i >= 0; i -= 1) {
+        if (!isPrivateOrLoopback(xffIps[i])) return xffIps[i];
     }
+
+    const realIps = parseForwardedChain(req.headers?.['x-real-ip']);
+    if (realIps.length > 0 && !isPrivateOrLoopback(realIps[realIps.length - 1])) {
+        return realIps[realIps.length - 1];
+    }
+
+    if (realIps.length > 0) return realIps[realIps.length - 1];
+    if (xffIps.length > 0) return xffIps[xffIps.length - 1];
 
     return directIp;
+}
+
+/**
+ * Security-sensitive client IP extractor for network allowlists (e.g. ADMIN_ALLOWED_IPS).
+ * Relies strictly on Express's hop-counted `req.ip` (and CF-Connecting-IP only when
+ * TRUST_CF_HEADERS=true) so untrusted headers cannot spoof loopback access.
+ */
+export function extractSecurityClientIp(
+    req: Pick<express.Request, 'ip' | 'headers' | 'socket'> & {
+        app?: { get?: (key: string) => unknown };
+    },
+): { ip: string; hasForwardedHeaders: boolean } {
+    const hasForwardedHeaders = Boolean(
+        req.headers?.['x-forwarded-for'] ||
+            req.headers?.['x-real-ip'] ||
+            req.headers?.['cf-connecting-ip'] ||
+            req.headers?.['forwarded'],
+    );
+    const trustProxy = req.app?.get ? Boolean(req.app.get('trust proxy')) : false;
+    if (trustProxy && process.env.TRUST_CF_HEADERS === 'true') {
+        const cfIps = parseForwardedChain(req.headers?.['cf-connecting-ip']);
+        if (cfIps.length > 0) return { ip: cfIps[cfIps.length - 1], hasForwardedHeaders };
+    }
+    const ip = cleanIpDisplay(req.ip || req.socket?.remoteAddress || '');
+    return { ip, hasForwardedHeaders };
 }
 
 function sanitizeDeviceHeader(raw: unknown): string | null {

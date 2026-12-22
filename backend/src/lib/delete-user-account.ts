@@ -230,18 +230,29 @@ export async function deleteUserAccount(
         }
 
         await tx.attachment.deleteMany({ where: { userId } });
+        const uniqueKeys = Array.from(new Set(keysToDelete));
+        if (uniqueKeys.length > 0) {
+            const stillReferenced = await tx.attachment.findMany({
+                where: { storageKey: { in: uniqueKeys } },
+                select: { storageKey: true },
+            });
+            const keep = new Set(stillReferenced.map((r) => r.storageKey).filter((k): k is string => Boolean(k)));
+            keysToDelete.length = 0;
+            for (const k of uniqueKeys) {
+                if (!keep.has(k)) keysToDelete.push(k);
+            }
+        }
         await tx.recurringOccurrence.deleteMany({ where: { rule: { userId } } });
         await tx.mcpAuditLog.deleteMany({ where: { userId } });
         await tx.transaction.deleteMany({ where: { userId } });
         await tx.user.delete({ where: { id: userId } });
     });
 
-    // 4. Delete personal attachment files from R2 / local disk after commit.
+    // 4. Delete personal attachment files from R2 / local disk after commit,
+    // excluding any storageKey still referenced by another user's attachment.
     let deletedAttachmentFiles = 0;
     if (keysToDelete.length > 0) {
-        const results = await Promise.allSettled(
-            Array.from(new Set(keysToDelete)).map((key) => removeFile(key))
-        );
+        const results = await Promise.allSettled(keysToDelete.map((key) => removeFile(key)));
         deletedAttachmentFiles = results.filter((r) => r.status === 'fulfilled').length;
     }
 

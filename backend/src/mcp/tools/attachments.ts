@@ -169,14 +169,18 @@ export function registerAttachmentTools({ userId, read, write }: ToolContext) {
         'Upload a receipt image or PDF (base64, max 5 MB; PNG/JPEG/WEBP/HEIC/PDF) and optionally link it to a transaction or shared split expense.',
         {
             filename: z.string().trim().min(1).max(160),
-            content_base64: z.string().min(1).describe('Base64 file bytes (data URL prefix allowed)'),
+            content_base64: z.string().min(1).max(Math.ceil((MAX_FILE_BYTES * 4) / 3 * 1.1) + 1024).describe('Base64 file bytes (data URL prefix allowed)'),
             mime_type: z.string().trim().optional().describe('MIME type (inferred from filename if omitted)'),
             transaction_id: z.number().int().positive().optional(),
             split_group_id: z.string().trim().min(1).optional().describe('Required together with split_expense_id to attach to a shared expense'),
             split_expense_id: z.string().trim().min(1).optional(),
         },
         async (input: any) => {
-            const rawB64 = String(input.content_base64).replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+            const maxBase64Chars = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 1024;
+            const rawInput = String(input.content_base64);
+            if (rawInput.length > maxBase64Chars * 1.1) throw new Error('Attach a photo or PDF (max 5 MB).');
+            const rawB64 = rawInput.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+            if (rawB64.length > maxBase64Chars) throw new Error('Attach a photo or PDF (max 5 MB).');
             const buffer = Buffer.from(rawB64, 'base64');
             if (buffer.length === 0) throw new Error('Decoded file is empty.');
             if (buffer.length > MAX_FILE_BYTES) throw new Error('Attach a photo or PDF (max 5 MB).');
@@ -191,7 +195,7 @@ export function registerAttachmentTools({ userId, read, write }: ToolContext) {
 
             const transactionId = input.transaction_id ?? null;
             const { backend: userBackend } = await resolveUserBackend(userId);
-            const filename = input.filename.slice(0, 160);
+            const filename = input.filename.replace(/[\r\n\0/\\]+/g, '_').slice(0, 160);
 
             const attachment = await prisma.$transaction(async (tx) => {
                 await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;

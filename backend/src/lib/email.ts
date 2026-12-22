@@ -20,8 +20,16 @@ export interface AuthEmailOptions {
     securityNote?: string;
 }
 
-const safeHttpUrl = (raw?: string): string =>
-    raw && /^https?:\/\//i.test(raw) ? raw.replace(/"/g, '&quot;') : '';
+const safeHttpUrl = (raw?: string): string => {
+    if (!raw || !/^https?:\/\//i.test(raw)) return '';
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        return escapeHtml(raw);
+    } catch {
+        return '';
+    }
+};
 
 export const renderAuthEmail = (options: AuthEmailOptions): string => {
     const year = new Date().getFullYear();

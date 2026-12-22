@@ -38,25 +38,47 @@ export async function hydrateQueryCache(queryClient: QueryClient): Promise<void>
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let persistenceEpoch = 0;
+
+const SENSITIVE_QUERY_PREFIXES = new Set([
+    'ai',
+    'mcp',
+    'sessions',
+    'auth',
+    'storage',
+    'storage-connections',
+    'admin',
+]);
+
+function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
+    const head = String(queryKey[0] ?? '').toLowerCase();
+    if (!head || SENSITIVE_QUERY_PREFIXES.has(head)) return false;
+    return true;
+}
 
 export function startQueryCachePersistence(queryClient: QueryClient): void {
     queryClient.getQueryCache().subscribe(() => {
         if (saveTimer) clearTimeout(saveTimer);
+        const capturedEpoch = persistenceEpoch;
         saveTimer = setTimeout(() => {
+            saveTimer = null;
             void (async () => {
                 try {
+                    if (capturedEpoch !== persistenceEpoch) return;
                     const mode = await SecureStore.getItemAsync('app_mode');
-                    if (mode === 'local') return;
+                    if (mode === 'local' || capturedEpoch !== persistenceEpoch) return;
                     const queries: PersistedQuery[] = [];
                     let bytes = 0;
                     for (const query of queryClient.getQueryCache().getAll()) {
                         if (query.state.status !== 'success' || query.state.data === undefined) continue;
+                        if (!isPersistableQueryKey(query.queryKey)) continue;
                         const entry: PersistedQuery = { key: query.queryKey as unknown[], data: query.state.data };
                         const size = JSON.stringify(entry)?.length ?? 0;
                         if (bytes + size > MAX_BYTES) continue;
                         bytes += size;
                         queries.push(entry);
                     }
+                    if (capturedEpoch !== persistenceEpoch) return;
                     await persistentKv().setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), queries }));
                 } catch {
                     // Persistence is best-effort; the live cache still works.
@@ -67,5 +89,10 @@ export function startQueryCachePersistence(queryClient: QueryClient): void {
 }
 
 export async function clearPersistedQueryCache(): Promise<void> {
+    persistenceEpoch += 1;
+    if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+    }
     await persistentKv().removeItem(CACHE_KEY).catch(() => undefined);
 }

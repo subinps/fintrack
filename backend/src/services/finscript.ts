@@ -238,18 +238,19 @@ function tokenise(source: string): Token[] {
                 continue;
             }
         }
-        while (rest.length) {
-            const char = rest[0];
+        let pos = 0;
+        while (pos < rest.length) {
+            const char = rest[pos];
             if (char === ' ' || char === '\t') {
-                rest = rest.slice(1);
+                pos += 1;
                 continue;
             }
-            if (char === '/' && rest[1] === '/') break; // comment to end of line
+            if (char === '/' && rest[pos + 1] === '/') break; // comment to end of line
             if (char === '#' && depth <= 0) break; // a stray directive or hash comment
             if (char === '"' || char === "'") {
                 const quote = char;
                 let body = '';
-                let cursor = 1;
+                let cursor = pos + 1;
                 while (cursor < rest.length && rest[cursor] !== quote) {
                     if (rest[cursor] === '\\' && (rest[cursor + 1] === quote || rest[cursor + 1] === '\\')) {
                         body += rest[cursor + 1];
@@ -261,30 +262,34 @@ function tokenise(source: string): Token[] {
                 }
                 if (cursor >= rest.length) throw new FinError('Unterminated string - close the quote', line);
                 tokens.push({ kind: 'str', value: body, line });
-                rest = rest.slice(cursor + 1);
+                pos = cursor + 1;
                 continue;
             }
-            if (/[0-9]/.test(char) || (char === '.' && /[0-9]/.test(rest[1] ?? ''))) {
-                const match = rest.match(/^(\d+(?:\.\d+)?|\.\d+)/);
-                if (!match) throw new FinError('Bad number', line);
-                tokens.push({ kind: 'num', value: match[1], line });
-                rest = rest.slice(match[1].length);
+            if ((char >= '0' && char <= '9') || (char === '.' && rest[pos + 1] >= '0' && rest[pos + 1] <= '9')) {
+                let cursor = pos;
+                while (cursor < rest.length && rest[cursor] >= '0' && rest[cursor] <= '9') cursor += 1;
+                if (rest[cursor] === '.') {
+                    cursor += 1;
+                    while (cursor < rest.length && rest[cursor] >= '0' && rest[cursor] <= '9') cursor += 1;
+                }
+                tokens.push({ kind: 'num', value: rest.slice(pos, cursor), line });
+                pos = cursor;
                 continue;
             }
             if (isIdentStart(char)) {
-                let cursor = 0;
+                let cursor = pos;
                 while (cursor < rest.length && isIdentChar(rest[cursor])) cursor += 1;
-                const word = rest.slice(0, cursor);
+                const word = rest.slice(pos, cursor);
                 tokens.push({ kind: KEYWORDS.has(word) ? 'keyword' : 'ident', value: word, line });
-                rest = rest.slice(cursor);
+                pos = cursor;
                 continue;
             }
-            const op = OPERATORS.find((candidate) => rest.startsWith(candidate));
+            const op = OPERATORS.find((candidate) => rest.startsWith(candidate, pos));
             if (!op) throw new FinError(`Unexpected "${char}"`, line);
             if (op === '(' || op === '[' || op === '{') depth += 1;
             if (op === ')' || op === ']' || op === '}') depth = Math.max(0, depth - 1);
             tokens.push({ kind: 'op', value: op, line });
-            rest = rest.slice(op.length);
+            pos += op.length;
             continue;
         }
         if (depth <= 0) tokens.push({ kind: 'nl', value: '\n', line });
@@ -1073,7 +1078,36 @@ class Interpreter {
         return true;
     }
 
-    private stringify(value: Value): string {
+    private safeSerialize(value: Value, line = 0): string {
+        const MAX_NODES = 10_000;
+        const MAX_CHARS = MAX_STRING_LENGTH;
+        let nodes = 0;
+        let chars = 0;
+        const visit = (item: unknown, depth: number): string => {
+            nodes += 1;
+            if (nodes > MAX_NODES) throw new FinError('Value is too large to serialize', line);
+            if (depth > 32) throw new FinError('Value is nested too deeply to serialize', line);
+            let out: string;
+            if (item === null || typeof item === 'number' || typeof item === 'boolean') {
+                out = JSON.stringify(item);
+            } else if (typeof item === 'string') {
+                out = JSON.stringify(item);
+            } else if (Array.isArray(item)) {
+                out = `[${item.map((el) => visit(el, depth + 1)).join(',')}]`;
+            } else if (isPlainObject(item)) {
+                const entries = Object.keys(item).map((k) => `${JSON.stringify(k)}:${visit(item[k], depth + 1)}`);
+                out = `{${entries.join(',')}}`;
+            } else {
+                out = 'null';
+            }
+            chars += out.length;
+            if (chars > MAX_CHARS) throw new FinError('Serialized value exceeds size limit', line);
+            return out;
+        };
+        return visit(value, 0);
+    }
+
+    private stringify(value: Value, line = 0): string {
         if (value === null) return 'nothing';
         if (typeof value === 'string') return value;
         if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -1081,12 +1115,12 @@ class Interpreter {
             if (Number.isInteger(value)) return String(value);
             return String(roundTo(value, 6));
         }
-        return JSON.stringify(value);
+        return this.safeSerialize(value, line);
     }
 
     private same(left: Value, right: Value): boolean {
         if (Array.isArray(left) || Array.isArray(right) || isPlainObject(left) || isPlainObject(right)) {
-            return JSON.stringify(left) === JSON.stringify(right);
+            return this.safeSerialize(left) === this.safeSerialize(right);
         }
         return left === right;
     }
@@ -1297,11 +1331,28 @@ class Interpreter {
                 return out;
             }
             case 'replace': {
-                const src = this.stringify(first);
-                const find = this.stringify(args[1] ?? '');
-                const repl = this.stringify(args[2] ?? '');
+                const src = this.stringify(first, line);
+                const find = this.stringify(args[1] ?? '', line);
+                const repl = this.stringify(args[2] ?? '', line);
                 this.tick(line, 1 + Math.ceil(src.length / 20));
-                return this.checkString(src.split(find).join(repl), line);
+                if (find.length === 0) {
+                    const estLen = src.length + (src.length + 1) * repl.length;
+                    if (estLen > 64_000) throw new FinError('replace() output exceeds text size limit', line);
+                    return this.checkString(src.split('').join(repl), line);
+                }
+                let result = '';
+                let cursor = 0;
+                while (cursor <= src.length) {
+                    const hit = src.indexOf(find, cursor);
+                    if (hit === -1) {
+                        result = this.checkString(result + src.slice(cursor), line);
+                        break;
+                    }
+                    result = this.checkString(result + src.slice(cursor, hit) + repl, line);
+                    cursor = hit + find.length;
+                    this.tick(line, 1);
+                }
+                return result;
             }
             case 'startsWith':
                 return this.stringify(first).toLowerCase().startsWith(this.stringify(args[1] ?? '').toLowerCase());
@@ -1386,7 +1437,7 @@ class Interpreter {
                 if (name === 'unique') {
                     const seen = new Set<string>();
                     return list.filter((item) => {
-                        const key = JSON.stringify(item);
+                        const key = this.safeSerialize(item, line);
                         if (seen.has(key)) return false;
                         seen.add(key);
                         return true;
@@ -1416,10 +1467,12 @@ class Interpreter {
                 const to = Math.round(this.requireNumber(args[1] ?? 0, line, 'range()'));
                 const step = args.length > 2 ? Math.round(this.requireNumber(args[2], line, 'range()')) : 1;
                 if (step === 0) throw new FinError('range() needs a step other than 0', line);
+                const expectedCount =
+                    step > 0 ? Math.max(0, Math.ceil((to - from) / step)) : Math.max(0, Math.ceil((from - to) / -step));
+                if (expectedCount > 10_000) throw new FinError('range() produced more than 10,000 values', line);
                 const out: Value[] = [];
                 if (step > 0) for (let value = from; value < to; value += step) out.push(value);
                 else for (let value = from; value > to; value += step) out.push(value);
-                if (out.length > 10_000) throw new FinError('range() produced more than 10,000 values', line);
                 return out;
             }
             case 'keys': {
@@ -2001,7 +2054,30 @@ export function runFinScript(source: string, env: FinScriptEnv, options?: FinScr
  * limits and a hard `worker.terminate()` wall-clock kill so runaway scripts
  * cannot starve the API or worker event loop.
  */
-export function runFinScriptInWorker(
+const MAX_CONCURRENT_FINSCRIPT_WORKERS = Math.max(1, Number(process.env.FINSCRIPT_MAX_WORKERS || 4));
+let activeFinScriptWorkers = 0;
+const finScriptWorkerQueue: Array<() => void> = [];
+
+function acquireFinScriptWorkerSlot(): Promise<void> {
+    if (activeFinScriptWorkers < MAX_CONCURRENT_FINSCRIPT_WORKERS) {
+        activeFinScriptWorkers += 1;
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        finScriptWorkerQueue.push(() => {
+            activeFinScriptWorkers += 1;
+            resolve();
+        });
+    });
+}
+
+function releaseFinScriptWorkerSlot(): void {
+    activeFinScriptWorkers = Math.max(0, activeFinScriptWorkers - 1);
+    const next = finScriptWorkerQueue.shift();
+    if (next) next();
+}
+
+export async function runFinScriptInWorker(
     source: string,
     env: FinScriptEnv,
     options?: FinScriptWorkerOptions
@@ -2011,6 +2087,8 @@ export function runFinScriptInWorker(
     const workerPath = path.join(__dirname, isTypeScript ? 'finscript-worker.ts' : 'finscript-worker.js');
     const { log, post, notify, ...cloneableEnv } = env;
 
+    await acquireFinScriptWorkerSlot();
+
     return new Promise((resolve) => {
         let settled = false;
         let timedOut = false;
@@ -2019,6 +2097,7 @@ export function runFinScriptInWorker(
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            releaseFinScriptWorkerSlot();
             for (const entry of result.logs) log(entry);
             for (const entry of result.posts) post(entry);
             for (const entry of result.notifications) notify?.(entry);

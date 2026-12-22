@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 
 type InlinePart =
@@ -213,8 +213,8 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
   return blocks;
 }
 
-export function ChatMarkdown({ content, inverse = false }: { content: string; inverse?: boolean }) {
-  const blocks = parseMarkdownBlocks(content);
+export const ChatMarkdown = memo(function ChatMarkdown({ content, inverse = false }: { content: string; inverse?: boolean }) {
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
 
   return (
     <div className="space-y-2 text-[13.5px] leading-relaxed">
@@ -363,4 +363,4 @@ export function ChatMarkdown({ content, inverse = false }: { content: string; in
       })}
     </div>
   );
-}
+});

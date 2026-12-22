@@ -116,12 +116,41 @@ async function loadDecryptedAiSettings(userId: string): Promise<z.infer<typeof s
     };
 }
 
-async function resolveProviderApiKey(userId: string, provider: z.infer<typeof providerEnum>, supplied?: string): Promise<string | undefined> {
+function normalizedUrlOrigin(raw?: string): string | null {
+    const clean = typeof raw === 'string' ? raw.trim() : '';
+    if (!clean) return null;
+    try {
+        const parsed = new URL(clean);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+        return parsed.origin.toLowerCase();
+    } catch {
+        return null;
+    }
+}
+
+async function resolveProviderApiKey(
+    userId: string,
+    provider: z.infer<typeof providerEnum>,
+    supplied?: string,
+    suppliedBaseUrl?: string,
+): Promise<string | undefined> {
     const clean = typeof supplied === 'string' ? supplied.trim() : '';
     if (clean && clean !== KEEP_KEY_SENTINEL) return clean;
     const saved = await loadDecryptedAiSettings(userId).catch(() => null);
-    const storedKey = saved?.entries?.[provider]?.apiKey?.trim();
-    return storedKey || undefined;
+    const entry = saved?.entries?.[provider];
+    const storedKey = entry?.apiKey?.trim();
+    if (!storedKey) return undefined;
+
+    // Never forward a stored API key to an attacker-supplied baseUrl origin.
+    const requestedOrigin = normalizedUrlOrigin(suppliedBaseUrl);
+    if (requestedOrigin) {
+        const savedOrigin = normalizedUrlOrigin(entry?.baseUrl);
+        const presetOrigin = normalizedUrlOrigin(PROVIDER_PRESETS.find((p) => p.id === provider)?.defaultBaseUrl);
+        if (requestedOrigin !== savedOrigin && requestedOrigin !== presetOrigin) {
+            throw new Error('Supply a fresh API key when changing the provider base URL.');
+        }
+    }
+    return storedKey;
 }
 
 function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSchema>, updatedAt?: string) {
@@ -190,8 +219,8 @@ router.get('/settings', readLimiter, async (req: AuthRequest, res) => {
         res.json({
             data: redactAiSettingsForClient(saved, saved.updatedAt),
         });
-    } catch (error) {
-        res.status(500).json({ error: error instanceof Error ? error.message : 'Could not load AI settings' });
+    } catch {
+        res.status(500).json({ error: 'Could not load AI settings' });
     }
 });
 
@@ -258,8 +287,8 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
             status: providerHealth?.status === 'READY' ? 'READY' : 'SAVED_UNVERIFIED',
             providerHealth,
         });
-    } catch (error) {
-        res.status(500).json({ error: error instanceof Error ? error.message : 'Could not save AI settings' });
+    } catch {
+        res.status(500).json({ error: 'Could not save AI settings' });
     }
 });
 
@@ -267,12 +296,12 @@ router.get('/providers', readLimiter, (_req, res) => {
     res.json({ data: PROVIDER_PRESETS });
 });
 
-router.post('/models', readLimiter, async (req: AuthRequest, res) => {
+router.post('/models', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(providerConfigSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
         const result = await listAvailableProviderModels({
             provider: parsed.data.provider,
             apiKey,
@@ -288,8 +317,8 @@ router.get('/tools', readLimiter, async (req: AuthRequest, res) => {
     try {
         const tools = await listUserMcpTools(req.user!.id);
         res.json({ data: tools });
-    } catch (error) {
-        res.status(500).json({ error: error instanceof Error ? error.message : 'Could not load AI tools' });
+    } catch {
+        res.status(500).json({ error: 'Could not load AI tools' });
     }
 });
 
@@ -298,7 +327,7 @@ router.post('/test', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
         const verdict = classifyChatModel(parsed.data.provider, parsed.data.model);
         if (!verdict.chatCapable && verdict.confidence === 'known') {
             return res.status(400).json({
@@ -329,7 +358,7 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
@@ -360,19 +389,24 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
     req.setTimeout(0);
     res.setTimeout?.(0);
 
+    let clientClosed = false;
+    res.on('close', () => {
+        clientClosed = true;
+    });
+
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     const writeLine = (obj: unknown) => {
-        if (!res.writableEnded) {
+        if (!clientClosed && !res.writableEnded) {
             res.write(`${JSON.stringify(obj)}\n`);
         }
     };
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
@@ -424,7 +458,7 @@ router.post('/parse-notifications', writeLimiter, async (req: AuthRequest, res) 
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
         const transactions = await parseNotificationsWithByok({
             config: {
                 provider: parsed.data.provider,

@@ -138,7 +138,7 @@ describe('email templates & verification result pages', () => {
         });
         assert.equal(rich.includes('CREATE PASSWORD'.toLowerCase()) || rich.includes('Create password'), true);
         assert.equal(rich.includes('Line one.<br>Line two.'), true);
-        assert.equal(rich.includes('https://fynd.example/reset-password?token=abc&mode=setup'), true);
+        assert.equal(rich.includes('https://fynd.example/reset-password?token=abc&amp;mode=setup'), true);
         assert.equal(rich.includes('Expires in 1 hour.'), true);
     });
 

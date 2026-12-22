@@ -866,12 +866,15 @@ router.delete('/users/:id', adminSensitiveLimiter, requireStepUp('user.deleted')
     const targetId = String(req.params.id);
     if (targetId === actor.id) return error(res, 400, 'You cannot delete your own account here.', 'SELF_ACTION');
 
-    const target = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true } });
-    if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
-    if (target.role === 'ADMIN') return error(res, 409, 'Admins cannot be deleted from the panel. Demote first.', 'TARGET_IS_ADMIN');
-    if (target.role === 'ADMIN' && (await adminCount(target.id)) === 0) {
-        return error(res, 409, 'You cannot delete the only admin.', 'LAST_ADMIN');
-    }
+    const outcome = await withAdminSetLock(async (tx) => {
+        const target = await tx.user.findUnique({ where: { id: targetId }, select: { id: true, email: true, role: true } });
+        if (!target) return { kind: 'not_found' as const };
+        if (target.role === 'ADMIN') return { kind: 'is_admin' as const };
+        return { kind: 'ok' as const, target };
+    });
+    if (outcome.kind === 'not_found') return error(res, 404, 'User not found', 'NOT_FOUND');
+    if (outcome.kind === 'is_admin') return error(res, 409, 'Admins cannot be deleted from the panel. Demote first.', 'TARGET_IS_ADMIN');
+    const target = outcome.target;
 
     const summary = await deleteUserAccount(target.id);
     await recordAdminAudit({
@@ -972,6 +975,9 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
             (body.retention.auditDays !== undefined && body.retention.auditDays < current.auditDays) ||
             (body.retention.metricsDays !== undefined && body.retention.metricsDays < current.metricsDays);
     }
+    if (retentionDecrease && sensitiveKeys.length > 0) {
+        return error(res, 400, 'Update retention limits separately from other sensitive settings.', 'VALIDATION_ERROR');
+    }
     if (retentionDecrease) {
         return requireStepUp('settings.retention_decrease', () => 'retention')(req, res, next);
     }
@@ -981,7 +987,9 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
     next();
 }, async (req: AuthRequest, res) => {
     const actor = admin(req);
-    const body = req.body as z.infer<typeof settingsSchema>;
+    const parsed = settingsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return error(res, 400, parsed.error.issues[0]?.message ?? 'Invalid settings', 'VALIDATION_ERROR');
+    const body = parsed.data;
     const changed: string[] = [];
     const auditMetadata: Record<string, unknown> = {};
 

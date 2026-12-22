@@ -28,11 +28,25 @@ import {
 } from '../lib';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_BASE64_CHARS = Math.ceil((MAX_IMPORT_BYTES * 4) / 3) + 1024;
 
 function readUpload(input: { filename: string; content_base64?: string; csv_text?: string }): { buffer: Buffer; originalname: string } {
-    const buffer = input.content_base64
-        ? Buffer.from(input.content_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, ''), 'base64')
-        : Buffer.from(input.csv_text ?? '', 'utf8');
+    if (input.content_base64) {
+        if (input.content_base64.length > MAX_IMPORT_BASE64_CHARS * 1.1) {
+            throw new Error('File exceeds 10 MB limit.');
+        }
+        const stripped = input.content_base64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+        if (stripped.length > MAX_IMPORT_BASE64_CHARS) {
+            throw new Error('File exceeds 10 MB limit.');
+        }
+        const buffer = Buffer.from(stripped, 'base64');
+        if (buffer.length === 0) throw new Error('Provide csv_text or content_base64.');
+        if (buffer.length > MAX_IMPORT_BYTES) throw new Error('File exceeds 10 MB limit.');
+        return { buffer, originalname: input.filename };
+    }
+    const text = input.csv_text ?? '';
+    if (text.length > MAX_IMPORT_BYTES) throw new Error('File exceeds 10 MB limit.');
+    const buffer = Buffer.from(text, 'utf8');
     if (buffer.length === 0) throw new Error('Provide csv_text or content_base64.');
     if (buffer.length > MAX_IMPORT_BYTES) throw new Error('File exceeds 10 MB limit.');
     return { buffer, originalname: input.filename };
@@ -45,8 +59,8 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
         {
             account: accountRef,
             filename: z.string().trim().min(1).max(160).describe('e.g. statement.csv, statement.xlsx, bank.ofx'),
-            csv_text: z.string().optional().describe('Raw CSV/TSV text content'),
-            content_base64: z.string().optional().describe('Base64 file bytes for XLSX/OFX/CSV'),
+            csv_text: z.string().max(MAX_IMPORT_BYTES).optional().describe('Raw CSV/TSV text content'),
+            content_base64: z.string().max(Math.ceil(MAX_IMPORT_BASE64_CHARS * 1.1)).optional().describe('Base64 file bytes for XLSX/OFX/CSV'),
             mode: z.enum(['ledger', 'statement']).optional().describe('Default ledger'),
             mapping: z.record(z.string(), z.unknown()).optional().describe('Optional explicit ColumnMapping override'),
         },
@@ -113,12 +127,32 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
 
             const ruleMatcher = await loadRuleMatcher(userId);
             const knownKeys = new Set<string>();
+            const rowMeta = input.rows.map((row: any) => {
+                const parsedAmt = parseStatementAmount(row.amount);
+                if (!parsedAmt) return { parsedAmt: null as string | null, paise: 0n, key: '' };
+                const paise = rupeesToPaise(parsedAmt) * (flipSigns ? -1n : 1n);
+                return { parsedAmt, paise, key: '' };
+            });
             if (skipDuplicates) {
-                const existing = await prisma.transaction.findMany({
-                    where: { userId, idempotencyKey: { startsWith: `import:${account.id}:` } },
-                    select: { idempotencyKey: true },
-                });
-                for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
+                const occForKeys = new Map<string, number>();
+                const candidateKeys: string[] = [];
+                for (let i = 0; i < input.rows.length; i += 1) {
+                    const meta = rowMeta[i];
+                    if (!meta.parsedAmt || meta.paise === 0n) continue;
+                    const row = input.rows[i];
+                    const baseKey = importKey(account.id, { ...row, amount: formatPaise(meta.paise) });
+                    const n = occForKeys.get(baseKey) ?? 0;
+                    occForKeys.set(baseKey, n + 1);
+                    const key = importKey(account.id, { ...row, amount: formatPaise(meta.paise) }, n);
+                    candidateKeys.push(key);
+                }
+                if (candidateKeys.length > 0) {
+                    const existing = await prisma.transaction.findMany({
+                        where: { userId, idempotencyKey: { in: candidateKeys } },
+                        select: { idempotencyKey: true },
+                    });
+                    for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
+                }
             }
 
             const catIds = [...new Set(input.rows.map((r: any) => r.categoryAccountId).filter((id: any): id is number => id != null))] as number[];
@@ -127,24 +161,38 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
             const result = { imported: 0, reconciled: 0, skipped: 0, failed: [] as { index: number; error: string }[], transactionIds: [] as number[] };
             const prepared: { index: number; row: any; paise: bigint; key: string; categoryId: number }[] = [];
             const occ = new Map<string, number>();
+            const MATCH_TOLERANCE_PAISE = 100n;
 
             for (let i = 0; i < input.rows.length; i += 1) {
                 const row = input.rows[i];
+                const parsedAmt = rowMeta[i].parsedAmt;
+                if (!parsedAmt) {
+                    result.failed.push({ index: i, error: `Invalid amount "${row.amount}"` });
+                    continue;
+                }
+                const paise = rowMeta[i].paise;
                 if (mode === 'statement' && row.matchSplitId) {
-                    const updated = await prisma.transactionSplit.updateMany({
+                    const targetSplit = await prisma.transactionSplit.findFirst({
                         where: { id: row.matchSplitId, accountId: account.id, reconciledAt: null, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
+                        select: { id: true, amount: true },
+                    });
+                    if (!targetSplit) {
+                        result.skipped += 1;
+                        continue;
+                    }
+                    const diff = targetSplit.amount >= paise ? targetSplit.amount - paise : paise - targetSplit.amount;
+                    if (diff > MATCH_TOLERANCE_PAISE) {
+                        result.failed.push({ index: i, error: `Matched split #${row.matchSplitId} amount does not match statement row.` });
+                        continue;
+                    }
+                    const updated = await prisma.transactionSplit.updateMany({
+                        where: { id: targetSplit.id, accountId: account.id, reconciledAt: null, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
                         data: { reconciledAt: new Date(), statementRunId: `statement:${new Date().toISOString().slice(0, 10)}` },
                     });
                     if (updated.count === 1) result.reconciled += 1;
                     else result.skipped += 1;
                     continue;
                 }
-                const parsedAmt = parseStatementAmount(row.amount);
-                if (!parsedAmt) {
-                    result.failed.push({ index: i, error: `Invalid amount "${row.amount}"` });
-                    continue;
-                }
-                const paise = rupeesToPaise(parsedAmt) * (flipSigns ? -1n : 1n);
                 if (paise === 0n) {
                     result.skipped += 1;
                     continue;
@@ -224,22 +272,25 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
         'Create an auto-categorisation rule that assigns matching statement descriptions to an account.',
         {
             name: z.string().trim().min(1).max(80),
-            match_type: z.enum(['CONTAINS', 'EXACT', 'STARTS_WITH', 'REGEX']),
+            match_type: z.enum(['CONTAINS', 'EQUALS', 'EXACT', 'STARTS_WITH', 'REGEX']),
             pattern: z.string().trim().min(1).max(200),
             account: accountRef,
             priority: z.number().int().min(0).max(1000).optional(),
             active: z.boolean().optional(),
         },
         async (input: any) => {
-            if (input.match_type === 'REGEX' && !compileSafeRegex(input.pattern)) {
-                throw new Error('Invalid or unsafe regex pattern.');
+            if (input.match_type === 'REGEX') {
+                const compiled = compileSafeRegex(input.pattern);
+                if (!compiled.ok) {
+                    throw new Error(compiled.error || 'Invalid or unsafe regex pattern.');
+                }
             }
             const account = await accountFromRef(userId, input.account, undefined, { write: true });
             const created = await prisma.importRule.create({
                 data: {
                     userId,
                     name: input.name,
-                    matchType: input.match_type,
+                    matchType: input.match_type === 'EXACT' ? 'EQUALS' : input.match_type,
                     pattern: input.pattern,
                     accountId: account.id,
                     priority: input.priority ?? 100,
@@ -257,7 +308,7 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
         {
             id: z.string().trim().min(1),
             name: z.string().trim().min(1).max(80).optional(),
-            match_type: z.enum(['CONTAINS', 'EXACT', 'STARTS_WITH', 'REGEX']).optional(),
+            match_type: z.enum(['CONTAINS', 'EQUALS', 'EXACT', 'STARTS_WITH', 'REGEX']).optional(),
             pattern: z.string().trim().min(1).max(200).optional(),
             account: accountRef.optional(),
             priority: z.number().int().min(0).max(1000).optional(),
@@ -266,10 +317,14 @@ export function registerImportTools({ userId, token, read, write }: ToolContext)
         async (input: any) => {
             const existing = await prisma.importRule.findFirst({ where: { id: input.id, userId } });
             if (!existing) throw new LedgerError(404, 'RULE_NOT_FOUND', 'Import rule not found.');
-            const nextMatchType = input.match_type ?? existing.matchType;
+            const rawMatchType = input.match_type ?? existing.matchType;
+            const nextMatchType = rawMatchType === 'EXACT' ? 'EQUALS' : rawMatchType;
             const nextPattern = input.pattern ?? existing.pattern;
-            if (nextMatchType === 'REGEX' && !compileSafeRegex(nextPattern)) {
-                throw new Error('Invalid or unsafe regex pattern.');
+            if (nextMatchType === 'REGEX') {
+                const compiled = compileSafeRegex(nextPattern);
+                if (!compiled.ok) {
+                    throw new Error(compiled.error || 'Invalid or unsafe regex pattern.');
+                }
             }
             const nextAccountId = input.account !== undefined ? (await accountFromRef(userId, input.account, undefined, { write: true })).id : existing.accountId;
             const updated = await prisma.importRule.update({

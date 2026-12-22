@@ -20,12 +20,16 @@ export function assertSafeZipArchive(buffer: Buffer): void {
     }
 
     // Locate End of Central Directory (PK\x05\x06) within max comment window (64 KB + 22 bytes)
+    // and ensure the comment ends exactly at EOF to prevent parser differentials.
     const minSearch = Math.max(0, buffer.length - 65557);
     let eocdOffset = -1;
     for (let pos = buffer.length - 22; pos >= minSearch; pos -= 1) {
         if (buffer.readUInt32LE(pos) === 0x06054b50) {
-            eocdOffset = pos;
-            break;
+            const commentLength = buffer.readUInt16LE(pos + 20);
+            if (pos + 22 + commentLength === buffer.length) {
+                eocdOffset = pos;
+                break;
+            }
         }
     }
     if (eocdOffset === -1) {
@@ -42,12 +46,13 @@ export function assertSafeZipArchive(buffer: Buffer): void {
     if (totalEntries === 0 || totalEntries > MAX_XLSX_ENTRIES) {
         throw new Error(`Spreadsheet entry count (${totalEntries}) exceeds limit (${MAX_XLSX_ENTRIES}).`);
     }
-    if (cdOffset + cdSize > buffer.length) {
+    if (cdOffset + cdSize > buffer.length || cdOffset + cdSize > eocdOffset) {
         throw new Error('Corrupt XLSX central directory bounds.');
     }
 
     let cursor = cdOffset;
     let totalUncompressed = 0;
+    const seenNames = new Set<string>();
 
     for (let index = 0; index < totalEntries; index += 1) {
         if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) {
@@ -62,6 +67,15 @@ export function assertSafeZipArchive(buffer: Buffer): void {
         const extraLen = buffer.readUInt16LE(cursor + 30);
         const commentLen = buffer.readUInt16LE(cursor + 32);
         const localHeaderOffset = buffer.readUInt32LE(cursor + 42);
+
+        if (cursor + 46 + nameLen > buffer.length) {
+            throw new Error('Corrupt XLSX central directory filename bounds.');
+        }
+        const entryName = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+        if (seenNames.has(entryName)) {
+            throw new Error('Duplicate archive entry detected in XLSX file.');
+        }
+        seenNames.add(entryName);
 
         if ((flags & 1) !== 0) {
             throw new Error('Encrypted XLSX files are not supported.');
@@ -86,6 +100,7 @@ export function assertSafeZipArchive(buffer: Buffer): void {
 
         const remainingBudget = MAX_XLSX_UNCOMPRESSED_BYTES - totalUncompressed;
         let actualUncompressed = 0;
+        let content: Buffer;
         const slice = buffer.subarray(dataStart, dataEnd);
 
         if (method === 0) {
@@ -93,16 +108,28 @@ export function assertSafeZipArchive(buffer: Buffer): void {
             if (actualUncompressed > remainingBudget) {
                 throw new Error('Spreadsheet uncompressed content exceeds limit (20 MB).');
             }
+            content = slice;
         } else {
             try {
-                const inflated = zlib.inflateRawSync(slice, { maxOutputLength: remainingBudget });
-                actualUncompressed = inflated.length;
+                content = zlib.inflateRawSync(slice, { maxOutputLength: remainingBudget });
+                actualUncompressed = content.length;
             } catch (error) {
                 const code = (error as NodeJS.ErrnoException)?.code;
                 if (code === 'ERR_BUFFER_TOO_LARGE' || /cannot create a buffer larger|buffer length/i.test(String(error))) {
                     throw new Error('Spreadsheet uncompressed content exceeds limit (20 MB).');
                 }
                 throw new Error('Corrupt deflated stream in XLSX archive.');
+            }
+        }
+
+        if (actualUncompressed !== declaredUncompressed) {
+            throw new Error('Corrupt XLSX archive: entry size mismatch.');
+        }
+
+        if (/\.(xml|rels)$/i.test(entryName)) {
+            const text = content.toString('utf8');
+            if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(text)) {
+                throw new Error('Unsafe XML declarations are not permitted in XLSX files.');
             }
         }
 

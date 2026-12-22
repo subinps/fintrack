@@ -37,12 +37,40 @@ export function channelForNotificationType(type?: string | null): string {
   return 'general';
 }
 
+const ALLOWED_NOTIFICATION_ROUTE_PREFIXES = [
+  '/(tabs)/',
+  '/notifications',
+  '/splits',
+  '/recurring',
+  '/automation',
+  '/transactions',
+  '/budgets',
+  '/plan',
+  '/settings',
+  '/accounts',
+  '/goals',
+];
+
+function sanitizeNotificationRoute(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value || value.length > 200) return null;
+  if (!value.startsWith('/') || value.startsWith('//') || /[\u0000-\u001f\u007f\\]/.test(value)) {
+    return null;
+  }
+  const pathOnly = value.split(/[?#]/)[0];
+  if (ALLOWED_NOTIFICATION_ROUTE_PREFIXES.some((prefix) => pathOnly === prefix || pathOnly.startsWith(prefix))) {
+    return value;
+  }
+  return null;
+}
+
 export function routeFromNotificationData(data: Record<string, unknown> | undefined | null): string {
   if (!data) return '/notifications';
-  const explicit = typeof data.route === 'string' ? data.route.trim() : '';
-  if (explicit.startsWith('/')) return explicit;
-  const url = typeof data.url === 'string' ? data.url.trim() : '';
-  if (url.startsWith('/')) return url;
+  const explicit = sanitizeNotificationRoute(data.route);
+  if (explicit) return explicit;
+  const url = sanitizeNotificationRoute(data.url);
+  if (url) return url;
 
   const type = typeof data.type === 'string' ? data.type.trim().toLowerCase() : '';
   const href = typeof data.href === 'string' ? data.href.trim().toLowerCase() : '';
