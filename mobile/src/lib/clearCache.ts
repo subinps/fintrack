@@ -16,6 +16,7 @@ const ACCOUNT_CACHE_KEYS = [
   'modules_onboarded',
   'start_tab',
   'notification_keywords',
+  'notification_ignored_keywords',
   ...ALL_AI_SECURE_KEYS,
 ] as const;
 

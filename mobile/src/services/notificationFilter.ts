@@ -2,6 +2,67 @@ import * as SecureStore from '../lib/secureStore';
 
 export const NOTIFICATION_KEYWORDS_KEY = 'notification_keywords';
 export const KEYWORD_FILTER_ENABLED_KEY = 'notification_keyword_filter_enabled';
+export const NOTIFICATION_IGNORED_KEYWORDS_KEY = 'notification_ignored_keywords';
+
+/**
+ * Sensitive/security keywords that are ALWAYS ignored before queueing, logging,
+ * or sending anything to AI — even if the include-keyword filter is turned off
+ * or a message also contains payment words (e.g. a 3DS card OTP for a purchase).
+ */
+export const DEFAULT_SAFETY_IGNORED_KEYWORDS: readonly string[] = [
+  'otp',
+  'one-time password',
+  'one time password',
+  'one-time passcode',
+  'one time passcode',
+  'passcode',
+  'verification code',
+  'security code',
+  'auth code',
+  'authentication code',
+  'login code',
+  'sign-in code',
+  '2fa',
+  'two-factor',
+  'mfa',
+  'totp',
+  'mpin',
+  'tpin',
+  'upi pin',
+  'atm pin',
+  'card pin',
+  'login pin',
+  'set pin',
+  'pin is',
+  'cvv',
+  'cvc',
+  'secret code',
+  'do not share',
+  "don't share",
+  'never share',
+  'password reset',
+  'reset password',
+];
+
+/**
+ * Default editable ignore list for noisy/promotional/reminder alerts.
+ * Users can add their own words or remove any of these; safety keywords above
+ * remain locked ON.
+ */
+export const DEFAULT_CUSTOM_IGNORED_KEYWORDS: readonly string[] = [
+  'scratch card',
+  'pre-approved',
+  'cashback offer',
+  'reward waiting',
+  'spin the wheel',
+  'exclusive offer',
+  'statement ready',
+  'bill due',
+  'payment due',
+  'minimum due',
+  'activate card',
+  'kyc',
+];
 
 export const DEFAULT_NOTIFICATION_KEYWORDS: readonly string[] = [
   'spent',
@@ -33,12 +94,14 @@ const IGNORED_SELF_PACKAGES = new Set(['money.fynd.app', 'com.fintrack.mobile'])
 export interface NotificationFilterSettings {
   keywords: string[];
   keywordFilterEnabled: boolean;
+  ignoredKeywords: string[];
 }
 
 export function normalizeFilterText(value: string): string {
   return value
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/\u00A0/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -135,9 +198,10 @@ export function parseKeywordList(raw: string | null | undefined): string[] {
 }
 
 export async function loadNotificationFilterSettings(): Promise<NotificationFilterSettings> {
-  const [rawKeywords, rawEnabled] = await Promise.all([
+  const [rawKeywords, rawEnabled, rawIgnored] = await Promise.all([
     SecureStore.getItemAsync(NOTIFICATION_KEYWORDS_KEY),
     SecureStore.getItemAsync(KEYWORD_FILTER_ENABLED_KEY),
+    SecureStore.getItemAsync(NOTIFICATION_IGNORED_KEYWORDS_KEY),
   ]);
 
   const keywords =
@@ -146,23 +210,43 @@ export async function loadNotificationFilterSettings(): Promise<NotificationFilt
   const keywordFilterEnabled =
     rawEnabled === null ? keywords.length > 0 : rawEnabled !== 'false';
 
-  return { keywords, keywordFilterEnabled };
+  const ignoredKeywords =
+    rawIgnored === null ? [...DEFAULT_CUSTOM_IGNORED_KEYWORDS] : parseKeywordList(rawIgnored);
+
+  return { keywords, keywordFilterEnabled, ignoredKeywords };
 }
 
-export async function saveNotificationFilterSettings(
-  settings: NotificationFilterSettings,
-): Promise<NotificationFilterSettings> {
+export async function saveNotificationFilterSettings(settings: {
+  keywords: string[];
+  keywordFilterEnabled: boolean;
+  ignoredKeywords?: string[];
+}): Promise<NotificationFilterSettings> {
   const unique = parseKeywordList(settings.keywords.join(','));
-  await Promise.all([
+  const writes: Array<Promise<unknown>> = [
     SecureStore.setItemAsync(NOTIFICATION_KEYWORDS_KEY, unique.join(', ')),
     SecureStore.setItemAsync(
       KEYWORD_FILTER_ENABLED_KEY,
       settings.keywordFilterEnabled ? 'true' : 'false',
     ),
-  ]);
+  ];
+
+  let ignoredUnique: string[];
+  if (settings.ignoredKeywords !== undefined) {
+    ignoredUnique = parseKeywordList(settings.ignoredKeywords.join(','));
+    writes.push(
+      SecureStore.setItemAsync(NOTIFICATION_IGNORED_KEYWORDS_KEY, ignoredUnique.join(', ')),
+    );
+  } else {
+    const rawIgnored = await SecureStore.getItemAsync(NOTIFICATION_IGNORED_KEYWORDS_KEY);
+    ignoredUnique =
+      rawIgnored === null ? [...DEFAULT_CUSTOM_IGNORED_KEYWORDS] : parseKeywordList(rawIgnored);
+  }
+
+  await Promise.all(writes);
   return {
     keywords: unique,
     keywordFilterEnabled: settings.keywordFilterEnabled,
+    ignoredKeywords: ignoredUnique,
   };
 }
 
@@ -175,12 +259,21 @@ export interface CaptureCheckInput {
   ignoredPackages?: string[];
   keywords: string[];
   keywordFilterEnabled: boolean;
+  ignoredKeywords?: string[];
 }
 
 export interface CaptureCheckResult {
   capture: boolean;
-  reason?: 'empty' | 'ignored' | 'app_not_selected' | 'keyword_mismatch' | 'non_transaction';
+  reason?:
+    | 'empty'
+    | 'ignored'
+    | 'app_not_selected'
+    | 'safety_ignored'
+    | 'ignored_keyword'
+    | 'keyword_mismatch'
+    | 'non_transaction';
   matchedKeyword?: string;
+  matchedIgnoredKeyword?: string;
 }
 
 const COMPLETED_TX_VERB_RE =
@@ -248,11 +341,43 @@ export function findMatchingKeyword(
   return null;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches ignore keywords/phrases on alphanumeric word boundaries so short tokens
+ * like "otp" or "cvv" catch "OTP: 123456" / "OTP-99" without matching "hotspot".
+ */
+export function findMatchingIgnoredKeyword(
+  haystackRaw: string,
+  keywords: readonly string[],
+): string | null {
+  const haystack = normalizeFilterText(haystackRaw).toLowerCase();
+  if (!haystack) return null;
+  for (const kw of keywords) {
+    const clean = normalizeFilterText(kw).toLowerCase();
+    if (!clean) continue;
+    const escaped = escapeRegExp(clean).replace(/\s+/g, '\\s+');
+    const prefix = /^[a-z0-9]/.test(clean) ? '(?<![a-z0-9])' : '';
+    const suffix = /[a-z0-9]$/.test(clean) ? '(?![a-z0-9])' : '';
+    const re = new RegExp(`${prefix}${escaped}${suffix}`, 'i');
+    if (re.test(haystack)) {
+      return clean;
+    }
+  }
+  return null;
+}
+
 /**
  * Pure filter rule:
  * 1. Never capture fynd.money's own notifications or explicitly ignored apps.
  * 2. Only selected (whitelisted) apps are ever captured.
- * 3. When keyword filtering is enabled and keywords are set, at least one keyword must match.
+ * 3. ALWAYS drop built-in safety keywords (OTP, CVV, PINs, passcodes, 2FA, etc.)
+ *    before queuing, logging, or calling AI — never bypassed by include rules.
+ * 4. Drop any user-configured ignored keywords before queuing/logging/AI.
+ * 5. Drop non-transaction junk (reminders, promos, failed alerts, mandate updates).
+ * 6. When include keyword filtering is enabled and keywords are set, at least one must match.
  */
 export function shouldCaptureNotification(input: CaptureCheckInput): CaptureCheckResult {
   const title = normalizeFilterText(input.title ?? '');
@@ -276,6 +401,19 @@ export function shouldCaptureNotification(input: CaptureCheckInput): CaptureChec
   }
 
   const combinedText = `${title} ${text} ${subText}`;
+
+  const matchedSafety = findMatchingIgnoredKeyword(combinedText, DEFAULT_SAFETY_IGNORED_KEYWORDS);
+  if (matchedSafety) {
+    return { capture: false, reason: 'safety_ignored', matchedIgnoredKeyword: matchedSafety };
+  }
+
+  const customIgnored = input.ignoredKeywords ?? [];
+  if (customIgnored.length > 0) {
+    const matchedCustom = findMatchingIgnoredKeyword(combinedText, customIgnored);
+    if (matchedCustom) {
+      return { capture: false, reason: 'ignored_keyword', matchedIgnoredKeyword: matchedCustom };
+    }
+  }
 
   if (isNonTransactionNotification(combinedText)) {
     return { capture: false, reason: 'non_transaction' };

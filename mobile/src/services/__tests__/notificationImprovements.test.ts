@@ -1,4 +1,5 @@
 import {
+  DEFAULT_CUSTOM_IGNORED_KEYWORDS,
   DEFAULT_NOTIFICATION_KEYWORDS,
   isNonTransactionNotification,
   shouldCaptureNotification,
@@ -200,5 +201,60 @@ describe('AI notification parser improvements', () => {
 
     const plain = formatRunResultPreview('**Drafted:** Rs 450 Swiggy\nSkipped: 2 promos');
     expect(plain).toBe('Drafted: Rs 450 Swiggy · Skipped: 2 promos');
+  });
+
+  test('always blocks safety keywords (OTP/CVV/PIN/2FA) even when payment words appear or include filter is off', () => {
+    const sensitiveAlerts = [
+      ['HDFC Bank', '829104 is your OTP for purchase of Rs 2,500 at Swiggy. Do not share.'],
+      ['Axis Bank', 'Your MPIN for mobile banking has been reset.'],
+      ['ICICI Bank', 'Never share your CVV or card PIN with anyone. Paid Rs 100 test.'],
+      ['Google', 'Your 2FA sign-in code is 492011. Don’t share this code.'],
+      ['Bank Alert', 'Use passcode 991822 to approve UPI payment of ₹1,200.'],
+    ];
+
+    for (const [title, text] of sensitiveAlerts) {
+      const check = shouldCaptureNotification({
+        packageName: 'com.google.android.apps.messaging',
+        title,
+        text,
+        whitelistedPackages: ['com.google.android.apps.messaging'],
+        keywords: [...DEFAULT_NOTIFICATION_KEYWORDS],
+        keywordFilterEnabled: false,
+        ignoredKeywords: [],
+      });
+      expect(check.capture).toBe(false);
+      expect(check.reason).toBe('safety_ignored');
+      expect(check.matchedIgnoredKeyword).toBeTruthy();
+    }
+  });
+
+  test('uses word boundaries for safety keywords so normal words like hotspot pass', () => {
+    const check = shouldCaptureNotification({
+      packageName: 'com.google.android.apps.messaging',
+      title: 'Airtel',
+      text: 'Paid ₹299 for hotspot pack via UPI',
+      whitelistedPackages: ['com.google.android.apps.messaging'],
+      keywords: [...DEFAULT_NOTIFICATION_KEYWORDS],
+      keywordFilterEnabled: true,
+      ignoredKeywords: [...DEFAULT_CUSTOM_IGNORED_KEYWORDS],
+    });
+    expect(check.capture).toBe(true);
+  });
+
+  test('blocks user-configured ignored keywords even when an include keyword matches', () => {
+    const check = shouldCaptureNotification({
+      packageName: 'com.google.android.apps.messaging',
+      title: 'HDFC Bank',
+      text: 'Paid promo cashback offer alert: Rs 500 bonus via UPI',
+      whitelistedPackages: ['com.google.android.apps.messaging'],
+      keywords: [...DEFAULT_NOTIFICATION_KEYWORDS],
+      keywordFilterEnabled: true,
+      ignoredKeywords: ['cashback offer', 'promo'],
+    });
+    expect(check).toEqual({
+      capture: false,
+      reason: 'ignored_keyword',
+      matchedIgnoredKeyword: 'cashback offer',
+    });
   });
 });

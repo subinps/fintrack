@@ -223,4 +223,61 @@ describe('background notification parser & keyword filter', () => {
     expect(await NotificationStore.getPending()).toHaveLength(0);
     expect(runMobileAgentTurn).not.toHaveBeenCalled();
   });
+
+  it('never queues, logs, or sends OTP / 3DS payment OTP messages to AI even if manual IDs are passed', async () => {
+    await headlessNotificationHandler({
+      notification: JSON.stringify({
+        app: 'com.google.android.apps.messaging',
+        appName: 'Messages',
+        title: 'HDFC Bank',
+        text: '829104 is your OTP for purchase of Rs 2,500 at Swiggy. Do not share.',
+      }),
+    });
+
+    expect(await NotificationStore.getPending()).toHaveLength(0);
+    expect(await AutomationHistoryService.getLogs()).toHaveLength(0);
+    expect(runMobileAgentTurn).not.toHaveBeenCalled();
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+
+    // Even if a sensitive alert was somehow already persisted in queue, manual run drops it without logging.
+    await NotificationStore.addPending({
+      packageName: 'com.google.android.apps.messaging',
+      appName: 'Messages',
+      title: 'Bank',
+      text: 'Your CVV reset verification code is 112233.',
+      fullData: {
+        app: 'com.google.android.apps.messaging',
+        title: 'Bank',
+        text: 'Your CVV reset verification code is 112233.',
+      },
+    });
+    const pending = await NotificationStore.getPending();
+    const out = await runAgenticQueueProcessing({ notificationIds: [pending[0].id] });
+    expect(out.processedCount).toBe(0);
+    expect(await NotificationStore.getPending()).toHaveLength(0);
+    expect(await AutomationHistoryService.getLogs()).toHaveLength(0);
+    expect(runMobileAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('drops custom user-ignored keywords without queueing or logging them', async () => {
+    await saveNotificationFilterSettings({
+      keywords: ['debited', 'upi', 'spent'],
+      keywordFilterEnabled: true,
+      ignoredKeywords: ['mutual fund', 'digest'],
+    });
+
+    await headlessNotificationHandler({
+      notification: JSON.stringify({
+        app: 'com.google.android.apps.messaging',
+        appName: 'Messages',
+        title: 'Broker',
+        text: 'Weekly mutual fund digest: Rs 500 spent last week via UPI',
+      }),
+    });
+
+    expect(await NotificationStore.getPending()).toHaveLength(0);
+    expect(await AutomationHistoryService.getLogs()).toHaveLength(0);
+    expect(runMobileAgentTurn).not.toHaveBeenCalled();
+    expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  });
 });
