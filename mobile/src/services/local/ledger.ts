@@ -18,6 +18,30 @@ import { normalizeTransactionSource, transactionSourceLabel } from '../../lib/tr
 
 export { ApiError };
 
+export type LedgerEventName =
+    | 'transaction.created'
+    | 'transaction.completed'
+    | 'transaction.updated'
+    | 'transaction.voided'
+    | 'transaction.restored'
+    | 'account.changed';
+
+type LedgerEventListener = (eventName: LedgerEventName, transactionId?: number) => Promise<void> | void;
+let ledgerEventListener: LedgerEventListener | null = null;
+
+export function registerLedgerEventListener(listener: LedgerEventListener | null): void {
+    ledgerEventListener = listener;
+}
+
+async function emitLedgerEvent(eventName: LedgerEventName, transactionId?: number): Promise<void> {
+    if (!ledgerEventListener) return;
+    try {
+        await ledgerEventListener(eventName, transactionId);
+    } catch {
+        // Event listeners must never fail primary ledger writes.
+    }
+}
+
 /** ₹10 lakh in paise: entries at or above this need explicit confirmation (H1). */
 export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000;
 
@@ -949,7 +973,8 @@ function parseLines(splits: SplitInput[]) {
 }
 
 export async function createTransaction(body: Record<string, unknown>) {
-    return mutate((data) => {
+    let createdNew = false;
+    const serialized = await mutate((data) => {
         // M44: a retry carrying the same idempotency key returns the original
         // transaction instead of posting a duplicate.
         const idempotencyKey =
@@ -973,12 +998,21 @@ export async function createTransaction(body: Record<string, unknown>) {
             parseLines((body.splits ?? []) as SplitInput[]),
             { confirmLargeAmount: body.confirmLargeAmount === true },
         );
+        createdNew = true;
         return serializeTransaction(data, transaction);
     });
+    if (createdNew) {
+        await emitLedgerEvent('transaction.created', serialized.id);
+        if (serialized.status === 'COMPLETED') {
+            await emitLedgerEvent('transaction.completed', serialized.id);
+        }
+    }
+    return serialized;
 }
 
 export async function updateTransaction(id: number, body: Record<string, unknown>) {
-    return mutate((data) => {
+    let becameCompleted = false;
+    const serialized = await mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found', 'TRANSACTION_NOT_FOUND');
         if (transaction.status === 'VOIDED') {
@@ -1002,6 +1036,7 @@ export async function updateTransaction(id: number, body: Record<string, unknown
             if (total !== 0) throw new ApiError(400, 'Transaction splits must sum to zero', 'UNBALANCED_TRANSACTION');
             assertLargeAmountConfirmed(lines, body.confirmLargeAmount === true);
         }
+        const prevStatus = transaction.status;
         const prevSnap = captureLocalSnapshot(data, transaction);
         if (body.description !== undefined) transaction.description = String(body.description).trim() || 'Transaction';
         if (body.date !== undefined) {
@@ -1016,6 +1051,7 @@ export async function updateTransaction(id: number, body: Record<string, unknown
             }
         }
         transaction.updatedAt = new Date().toISOString();
+        becameCompleted = prevStatus !== 'COMPLETED' && transaction.status === 'COMPLETED';
         const nextSnap = captureLocalSnapshot(data, transaction);
         const diff = diffLocalSnapshots(prevSnap, nextSnap);
         if (diff.hasChanges) {
@@ -1032,10 +1068,15 @@ export async function updateTransaction(id: number, body: Record<string, unknown
         }
         return serializeTransaction(data, transaction);
     });
+    await emitLedgerEvent('transaction.updated', serialized.id);
+    if (becameCompleted) {
+        await emitLedgerEvent('transaction.completed', serialized.id);
+    }
+    return serialized;
 }
 
 export async function voidTransaction(id: number) {
-    return mutate((data) => {
+    const result = await mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         const prevSnap = captureLocalSnapshot(data, transaction);
@@ -1057,10 +1098,12 @@ export async function voidTransaction(id: number) {
         data.reconciled = data.reconciled.filter((row) => !data.splits.some((split) => split.transactionId === id && split.id === row.splitId));
         return { success: true, id, status: 'VOIDED' };
     });
+    await emitLedgerEvent('transaction.voided', id);
+    return result;
 }
 
 export async function restoreTransaction(id: number) {
-    return mutate((data) => {
+    const serialized = await mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         const prevSnap = captureLocalSnapshot(data, transaction);
@@ -1081,10 +1124,12 @@ export async function restoreTransaction(id: number) {
         });
         return serializeTransaction(data, transaction);
     });
+    await emitLedgerEvent('transaction.restored', serialized.id);
+    return serialized;
 }
 
 export async function approveTransaction(id: number) {
-    return mutate((data) => {
+    const serialized = await mutate((data) => {
         const transaction = data.transactions.find((row) => row.id === id);
         if (!transaction) throw new ApiError(404, 'Transaction not found');
         if (transaction.status !== 'DRAFT') throw new ApiError(409, 'Only a draft can be approved');
@@ -1105,6 +1150,8 @@ export async function approveTransaction(id: number) {
         });
         return serializeTransaction(data, transaction);
     });
+    await emitLedgerEvent('transaction.completed', serialized.id);
+    return serialized;
 }
 
 export async function bulkTransactionAction(body: Record<string, unknown>) {

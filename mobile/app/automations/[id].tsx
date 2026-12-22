@@ -8,7 +8,6 @@ import {
   EmptyState,
   ErrorState,
   ListItem,
-  NeedsServer,
   Screen,
   SectionHeader,
   SkeletonList,
@@ -38,30 +37,13 @@ export default function AutomationDetailScreen() {
   const { isLocalMode } = useAuth();
   const snackbar = useSnackbar();
   const { showAlert } = useAlert();
-  const online = !isLocalMode;
-
-  const detail = useAutomationDetail(automationId, online);
+  const detail = useAutomationDetail(automationId, true);
   const updateAutomation = useUpdateAutomation();
   const runAutomation = useRunAutomation();
   const archiveAutomation = useArchiveAutomation();
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [lastDryRun, setLastDryRun] = useState<AutomationRun | null>(null);
-
-  if (isLocalMode) {
-    return (
-      <Screen title="Automation" eyebrow="FinScript">
-        <NeedsServer
-          feature="FinScript automations"
-          title="Automation rules live on the server"
-          body="Sign in to a server account to inspect, trigger, or restore FinScript automations."
-          actionLabel="Back"
-          actionIcon="arrow-back"
-          onAction={() => router.back()}
-        />
-      </Screen>
-    );
-  }
 
   const item = detail.data?.automation;
   const runs = detail.data?.runs ?? [];
@@ -245,7 +227,10 @@ export default function AutomationDetailScreen() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Recent runs" hint="Logs & status from server executions" />
+            <SectionHeader
+              title="Recent runs"
+              hint={isLocalMode ? 'Logs & status from on-device executions' : 'Logs & status from server executions'}
+            />
             {runs.length === 0 ? (
               <Card>
                 <Text variant="caption" tone="muted">

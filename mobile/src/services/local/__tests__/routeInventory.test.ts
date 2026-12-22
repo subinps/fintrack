@@ -41,21 +41,11 @@ const SERVER_ONLY_ROUTES: [string, string, string][] = [
   ['post', '/connect-ai', 'The AI assistant'],
   ['get', '/automation/settings', 'Automations'],
   ['put', '/automation/settings', 'Automations'],
-  ['get', '/automations', 'FinScript automations'],
-  ['post', '/automations', 'FinScript automations'],
-  ['get', '/automations/templates', 'FinScript automations'],
-  ['patch', '/automations/settings', 'FinScript automations'],
-  ['post', '/automations/finscript/eval', 'FinScript automations'],
-  ['get', '/automations/1', 'FinScript automations'],
-  ['patch', '/automations/1', 'FinScript automations'],
-  ['delete', '/automations/1', 'FinScript automations'],
-  ['post', '/automations/1/run', 'FinScript automations'],
+  ['post', '/automations/1/webhook-secret/rotate', 'Inbound webhooks'],
 ];
 
 /** Screen files (relative to mobile/) that must render the NeedsServer card. */
 const NEEDS_SERVER_SCREENS = [
-  'app/automations/index.tsx',
-  'app/automations/[id].tsx',
   'app/connect-ai.tsx',
   'app/settings/mcp-audit.tsx',
 ];
@@ -84,17 +74,16 @@ describe('local router route inventory', () => {
     expect((await call('get', '/health')).status).toBe(200);
     expect((await call('get', '/accounts')).status).toBe(200);
     expect((await call('get', '/auth/me')).status).toBe(200);
+    expect((await call('get', '/automations')).status).toBe(200);
+    expect((await call('get', '/automations/templates')).status).toBe(200);
   });
 
-  it('gives every 501 feature family a NeedsServer screen', () => {
+  it('gives every remaining 501 feature family a NeedsServer screen', () => {
     const mobileRoot = path.resolve(__dirname, '../../../..');
     for (const screen of NEEDS_SERVER_SCREENS) {
       const source = fs.readFileSync(path.join(mobileRoot, screen), 'utf8');
       expect(source).toContain('NeedsServer');
     }
-    // The 501 families above: passwords/sessions (settings screens explain
-    // inline), MCP, Connect AI, automations. The card screens cover the
-    // three feature families a user navigates to directly.
     const families = new Set(SERVER_ONLY_ROUTES.map(([, , feature]) => feature));
     expect(families.size).toBeGreaterThanOrEqual(6);
   });

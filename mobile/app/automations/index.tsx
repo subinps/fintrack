@@ -8,7 +8,6 @@ import {
   EmptyState,
   ErrorState,
   ListItem,
-  NeedsServer,
   ProgressBar,
   Screen,
   SectionHeader,
@@ -29,6 +28,7 @@ import {
 } from '../../src/hooks/useAutomations';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
+import api from '../../src/lib/api';
 import { relativeDay } from '../../src/lib/format';
 import { AutomationEditorSheet } from '../../src/features/automations/AutomationEditorSheet';
 
@@ -40,16 +40,16 @@ export default function AutomationsScreen() {
   const { isLocalMode } = useAuth();
   const snackbar = useSnackbar();
   const { showAlert } = useAlert();
-  const online = !isLocalMode;
 
-  const list = useAutomations(online);
-  const templates = useAutomationTemplates(online);
+  const list = useAutomations(true);
+  const templates = useAutomationTemplates(true);
   const killSwitch = useKillSwitch();
 
   const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<AutomationTemplate | null>(null);
+  const [sweeping, setSweeping] = useState(false);
 
   const automations = list.data?.automations ?? [];
   const paused = list.data?.paused ?? false;
@@ -92,11 +92,36 @@ export default function AutomationsScreen() {
     killSwitch.mutate(nextPaused, {
       onSuccess: () =>
         snackbar.show({
-          message: nextPaused ? 'All server automations paused' : 'Server automations resumed',
+          message: nextPaused
+            ? isLocalMode
+              ? 'All local automations paused'
+              : 'All server automations paused'
+            : isLocalMode
+              ? 'Local automations resumed'
+              : 'Server automations resumed',
           tone: nextPaused ? 'expense' : 'income',
         }),
       onError: () => snackbar.show({ message: 'Could not update global automation switch', tone: 'expense' }),
     });
+  };
+
+  const runDueSchedules = async () => {
+    setSweeping(true);
+    try {
+      const res = (await api.post('/automations/sweep')).data.data as { checked: number; ran: number; failed: number };
+      await list.refetch();
+      snackbar.show({
+        message:
+          res.ran > 0
+            ? `Ran ${res.ran} due schedule${res.ran === 1 ? '' : 's'}${res.failed ? ` (${res.failed} failed)` : ''}`
+            : `Checked ${res.checked} schedule${res.checked === 1 ? '' : 's'} — none due`,
+        tone: res.failed ? 'expense' : 'income',
+      });
+    } catch {
+      snackbar.show({ message: 'Could not run due schedules', tone: 'expense' });
+    } finally {
+      setSweeping(false);
+    }
   };
 
   const openBlank = () => {
@@ -109,30 +134,10 @@ export default function AutomationsScreen() {
     setEditorOpen(true);
   };
 
-  if (isLocalMode) {
-    return (
-      <Screen title="FinScript Automations" eyebrow="Server scripts">
-        <NeedsServer
-          feature="FinScript automations"
-          title="Scripts & triggers run on the server"
-          body="FinScript schedules, webhooks and ledger-event rules (like rounding up shared expenses) run against the PostgreSQL ledger on a fynd.money server."
-          offlineNotes={[
-            'On-device Notification Automation still captures bank notifications offline.',
-            'Recording expenses, budgets, goals and splits all work offline.',
-            'Sign in to a server account to run scheduled or event-driven FinScript rules.',
-          ]}
-          actionLabel="Open Notification Automation"
-          actionIcon="flash-outline"
-          onAction={() => router.push('/automation/settings')}
-        />
-      </Screen>
-    );
-  }
-
   return (
     <Screen
       title="FinScript Automations"
-      eyebrow="Server scripts"
+      eyebrow={isLocalMode ? 'On-device scripts' : 'Server scripts'}
       refreshing={list.isRefetching}
       onRefresh={() => void list.refetch()}
       right={<Button label="New" variant="tonal" size="sm" icon="add" onPress={openBlank} />}
@@ -140,11 +145,15 @@ export default function AutomationsScreen() {
       <Card padding={space.md} style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
           <View style={{ flex: 1 }}>
-            <Text variant="label">{paused ? 'Global kill switch is ON' : 'Server engine active'}</Text>
+            <Text variant="label">
+              {paused ? 'Global kill switch is ON' : isLocalMode ? 'On-device engine active' : 'Server engine active'}
+            </Text>
             <Text variant="caption" tone="muted">
               {paused
-                ? 'All schedules, events and webhooks are paused until switched back on.'
-                : 'Runs on schedules, webhooks and transaction events (including shared group splits).'}
+                ? 'All schedules and ledger-event rules are paused until switched back on.'
+                : isLocalMode
+                  ? 'Event and manual rules run locally inside the sandbox. Schedules catch up when checked or opened; inbound webhooks need a server.'
+                  : 'Runs on schedules, webhooks and transaction events (including shared group splits).'}
             </Text>
           </View>
           <Switch
@@ -155,6 +164,19 @@ export default function AutomationsScreen() {
             thumbColor={colors.onPrimary}
           />
         </View>
+        {isLocalMode ? (
+          <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
+            <Button
+              label="Check due schedules"
+              variant="outline"
+              size="sm"
+              icon="time-outline"
+              loading={sweeping}
+              disabled={paused}
+              onPress={() => void runDueSchedules()}
+            />
+          </View>
+        ) : null}
       </Card>
 
       {guide.doneCount < 3 ? (
