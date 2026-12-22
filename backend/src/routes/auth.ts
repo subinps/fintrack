@@ -119,12 +119,17 @@ function webOrigin(req: express.Request): string {
 }
 
 // Register
+export const SIGNUP_SOURCES = ['FRIEND', 'INSTAGRAM', 'X', 'REDDIT', 'GOOGLE', 'OTHER'] as const;
+
 const registerSchema = z.object({
     name: z.string().trim().min(1, 'Name is required').max(120),
     email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
     // bcrypt silently ignores bytes past 72, so cap well below that.
     password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
     timezone: z.string().trim().max(64).optional(),
+    // Optional "How did you find fynd.money?" answer, validated against the
+    // allowed set so the stored values stay countable.
+    signupSource: z.enum(SIGNUP_SOURCES).optional(),
 });
 
 router.post('/register', authLimiter, async (req, res) => {
@@ -134,7 +139,7 @@ router.post('/register', authLimiter, async (req, res) => {
             return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid details', code: 'VALIDATION_ERROR' });
         }
         await assertSignupAllowed();
-        const { name, email, password, timezone } = parsed.data;
+        const { name, email, password, timezone, signupSource } = parsed.data;
 
         // Hash first (cost 12) so existing and new addresses cost the same work.
         const hashedPassword = await bcrypt.hash(password, 12);
@@ -204,6 +209,7 @@ router.post('/register', authLimiter, async (req, res) => {
                 password: hashedPassword,
                 hasPassword: true,
                 timezone: normalizeTimeZone(timezone),
+                signupSource: signupSource ?? null,
                 verificationToken: hashToken(verificationToken),
                 verificationTokenExpiry,
                 isVerified: false
@@ -981,6 +987,67 @@ router.put('/me', authenticateToken, async (req: AuthRequest, res) => {
             },
         });
         res.json(user);
+    } catch (error) {
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+// One-time feedback prompt after the first successful transaction. The
+// prompt is eligible only while feedbackPromptState is null and the user has
+// at least one completed, non-deleted transaction. Dismissing or submitting
+// settles it permanently, so it never nags.
+router.get('/feedback-prompt', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const user = await prisma.user.findUnique({
+            where: { id: req.user?.id },
+            select: { feedbackPromptState: true },
+        });
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+        if (user.feedbackPromptState !== null) {
+            return res.json({ eligible: false });
+        }
+        const firstTransaction = await prisma.transaction.findFirst({
+            where: { userId: req.user!.id, status: 'COMPLETED', deletedAt: null },
+            select: { id: true },
+        });
+        res.json({ eligible: Boolean(firstTransaction) });
+    } catch (error) {
+        res.status(500).json({ error: 'Server error' });
+    }
+});
+
+const feedbackPromptSchema = z.object({
+    action: z.enum(['dismiss', 'submit']),
+    rating: z.number().int().min(1).max(5).optional(),
+    text: z.string().trim().max(1000).optional(),
+});
+
+router.post('/feedback-prompt', authenticateToken, async (req: AuthRequest, res) => {
+    try {
+        const parsed = feedbackPromptSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid feedback', code: 'VALIDATION_ERROR' });
+        }
+        const { action, rating, text } = parsed.data;
+        if (action === 'submit' && rating === undefined && !text) {
+            return res.status(400).json({ error: 'Add a rating or a short note', code: 'VALIDATION_ERROR' });
+        }
+        // Only the first answer counts: the state guard in the where clause
+        // makes repeat calls a no-op instead of overwriting stored feedback.
+        const updated = await prisma.user.updateMany({
+            where: { id: req.user!.id, feedbackPromptState: null },
+            data: action === 'dismiss'
+                ? { feedbackPromptState: 'DISMISSED' }
+                : {
+                    feedbackPromptState: 'SUBMITTED',
+                    feedbackRating: rating ?? null,
+                    feedbackText: text || null,
+                    feedbackAt: new Date(),
+                },
+        });
+        res.json({ recorded: updated.count > 0 });
     } catch (error) {
         res.status(500).json({ error: 'Server error' });
     }
