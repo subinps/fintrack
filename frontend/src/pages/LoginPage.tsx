@@ -28,6 +28,15 @@ import {
 import { Wordmark } from '@/components/system/Wordmark';
 import { detectDeviceTimeZone } from '@/lib/timezone';
 
+const signupSources = [
+  { value: 'FRIEND', label: 'Friend or word of mouth' },
+  { value: 'INSTAGRAM', label: 'Instagram' },
+  { value: 'X', label: 'X' },
+  { value: 'REDDIT', label: 'Reddit' },
+  { value: 'GOOGLE', label: 'Google search' },
+  { value: 'OTHER', label: 'Other' },
+] as const;
+
 const guarantees = [
   { icon: Server, label: 'Runs on your hardware', detail: 'Docker image or a Node process with Postgres or SQLite.' },
   { icon: ShieldCheck, label: 'No third-party analytics', detail: 'The app talks to your API and the price provider you configure.' },
@@ -58,6 +67,7 @@ export function LoginPage() {
     });
     const [password, setPassword] = useState('');
     const [name, setName] = useState('');
+    const [signupSource, setSignupSource] = useState<string>('');
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showResendVerification, setShowResendVerification] = useState(false);
@@ -193,7 +203,13 @@ export function LoginPage() {
             const endpoint = isLogin ? '/auth/login' : '/auth/register';
             const payload = isLogin
                 ? { email, password }
-                : { name, email, password, timezone: detectDeviceTimeZone() };
+                : {
+                      name,
+                      email,
+                      password,
+                      timezone: detectDeviceTimeZone(),
+                      ...(signupSource ? { signupSource } : {}),
+                  };
 
             // A session cookie may be about to exist here, so a page opened before the
             // reply arrives still asks the server for it instead of showing signed out.
@@ -484,6 +500,37 @@ export function LoginPage() {
                                         </button>
                                     </div>
                                 </motion.div>
+
+                                {!isLogin && (
+                                    <motion.div
+                                        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{ duration: 0.25, delay: 0.16 }}
+                                        className="space-y-1.5"
+                                    >
+                                        <Label className="text-xs font-medium text-foreground">
+                                            How did you find fynd.money? <span className="font-normal text-muted-foreground">(optional)</span>
+                                        </Label>
+                                        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How did you find fynd.money?">
+                                            {signupSources.map((source) => (
+                                                <button
+                                                    key={source.value}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={signupSource === source.value}
+                                                    onClick={() => setSignupSource(signupSource === source.value ? '' : source.value)}
+                                                    className={`rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                                        signupSource === source.value
+                                                            ? 'border-primary bg-primary/10 text-primary-strong'
+                                                            : 'border-border text-muted-foreground hover:border-primary/50 hover:text-foreground'
+                                                    }`}
+                                                >
+                                                    {source.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </motion.div>
+                                )}
 
                                 {passwordSetupEmail && (
                                     <div className="space-y-2.5 rounded-control border border-primary/35 bg-primary/10 p-3.5">
