@@ -531,7 +531,13 @@ export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
   }
 }
 
+let aiSessionEpoch = 0;
+let activeAiAbortController: AbortController | null = null;
+
 export function clearStoredAiState(): void {
+  aiSessionEpoch += 1;
+  activeAiAbortController?.abort();
+  activeAiAbortController = null;
   inMemoryAiThread = null;
   inMemoryAiMemories = [];
   aiChatState = {
@@ -668,15 +674,17 @@ export interface RunAiAgentInput {
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
   onStatus?: (text: string) => void;
+  signal?: AbortSignal;
 }
 
-async function executeAiAgentStream({ onStatus, ...payload }: RunAiAgentInput): Promise<AiAgentTurnResponse> {
+async function executeAiAgentStream({ onStatus, signal, ...payload }: RunAiAgentInput): Promise<AiAgentTurnResponse> {
   const base = (api.defaults.baseURL || '/api').replace(/\/+$/, '');
   const token = getAccessToken();
 
   const response = await fetch(`${base}/ai/agent/stream`, {
     method: 'POST',
     credentials: 'include',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -685,8 +693,9 @@ async function executeAiAgentStream({ onStatus, ...payload }: RunAiAgentInput): 
   });
 
   if (response.status === 401 || !response.body) {
-    // Fall back to axios so automatic refresh-token retry handles expired access tokens
-    const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload);
+    // Fall back to axios so automatic refresh-token retry handles expired access tokens.
+    // Disable the default 30s axios deadline since multi-turn agent calls can exceed it.
+    const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload, { signal, timeout: 0 });
     return res.data.data;
   }
 
@@ -787,12 +796,23 @@ export async function runAiAgentTurnInBackground(params: {
       };
     });
 
+  const turnEpoch = aiSessionEpoch;
+  const controller = new AbortController();
+  activeAiAbortController = controller;
+
   try {
     const result = await executeAiAgentStream({
       ...params.payload,
       messages: apiMessages,
-      onStatus: (statusText) => setAiChatState({ liveStatus: statusText }),
+      signal: controller.signal,
+      onStatus: (statusText) => {
+        if (turnEpoch === aiSessionEpoch) setAiChatState({ liveStatus: statusText });
+      },
     });
+
+    if (turnEpoch !== aiSessionEpoch) {
+      return { ok: false, error: 'Session ended' };
+    }
 
     if (result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError)) {
       invalidateAiLedgerCaches(params.queryClient);
@@ -818,6 +838,9 @@ export async function runAiAgentTurnInBackground(params: {
     setAiChatState({ messages: finalMessages, inFlight: false, lastError: null });
     return { ok: true };
   } catch (error) {
+    if (turnEpoch !== aiSessionEpoch) {
+      return { ok: false, error: 'Session ended' };
+    }
     const msg =
       (error as { response?: { data?: { error?: string } }; message?: string })?.response?.data?.error ??
       (error instanceof Error ? error.message : 'AI request failed');
@@ -830,6 +853,10 @@ export async function runAiAgentTurnInBackground(params: {
     saveAiThread(finalMessages);
     setAiChatState({ messages: finalMessages, inFlight: false, lastError: msg });
     return { ok: false, error: msg };
+  } finally {
+    if (activeAiAbortController === controller) {
+      activeAiAbortController = null;
+    }
   }
 }
 

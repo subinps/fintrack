@@ -141,7 +141,7 @@ export function registerAutomationTools({ userId, read, write }: ToolContext) {
             if (!syntax.ok) {
                 throw new Error(syntax.error);
             }
-            return rehearseFinScript(userId, input.script, input.variables ?? {});
+            return rehearseFinScript(userId, input.script, { variables: input.variables ?? {} });
         }
     );
 

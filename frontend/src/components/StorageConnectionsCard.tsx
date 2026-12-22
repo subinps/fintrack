@@ -72,7 +72,14 @@ export function StorageConnectionsCard() {
         toast.success('Google Drive connected');
         setSelectedChoice('google_drive');
       } else {
-        setOauthError(params.get('detail') || params.get('error') || 'Google Drive connection failed.');
+        const errorCode = params.get('error') || '';
+        const errorMessages = new Map<string, string>([
+          ['expired', 'The Google Drive sign-in link expired. Please try again.'],
+          ['csrf', 'Security check failed while linking Google Drive. Please try again.'],
+          ['not_configured', 'Google Drive storage is not configured on this server.'],
+          ['failed', 'Google Drive connection failed. Please try again.'],
+        ]);
+        setOauthError(errorMessages.get(errorCode) ?? 'Google Drive connection failed.');
         setSelectedChoice('google_drive');
       }
       params.delete('storage');

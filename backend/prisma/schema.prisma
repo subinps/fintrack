@@ -577,6 +577,7 @@ model TransactionSplit {
   /// Balances are a SUM over every split, so the value rides in the index and the heap is never read.
   @@index([transactionId])
   @@index([accountId, amount])
+  @@index([accountId, reconciledAt])
 }
 
 model TransactionHistory {
@@ -885,6 +886,7 @@ model SplitMember {
 
   @@index([groupId])
   @@index([userId])
+  @@index([email])
 }
 
 model SplitExpense {
@@ -957,6 +959,7 @@ model SplitShare {
 
   @@unique([expenseId, memberId])
   @@index([memberId])
+  @@index([transactionId])
 }
 
 model SplitSettlement {

@@ -260,15 +260,26 @@ router.post('/preview', authenticateToken, upload.single('file'), async (req: Au
 
         const reading = await readFile({ buffer: req.file.buffer, originalname: req.file.originalname });
         let mapping = suggestMapping(reading.headers);
-        if (req.body.mapping) {
+        if (typeof req.body.mapping === 'string' && req.body.mapping.length <= 4096) {
             try {
-                const supplied = JSON.parse(req.body.mapping) as Partial<ColumnMapping>;
-                mapping = { ...mapping, ...supplied };
+                const supplied = JSON.parse(req.body.mapping);
+                if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
+                    const allowedKeys = new Set(['date', 'description', 'amount', 'debit', 'credit', 'balance', 'externalId', 'category', 'notes', 'dateFormat']);
+                    const safeOverride: Record<string, string | null> = {};
+                    for (const [k, v] of Object.entries(supplied as Record<string, unknown>)) {
+                        if (!allowedKeys.has(k)) continue;
+                        if (v === null || (typeof v === 'string' && v.length <= 120)) {
+                            safeOverride[k] = v;
+                        }
+                    }
+                    mapping = { ...mapping, ...(safeOverride as Partial<ColumnMapping>) };
+                }
             } catch {
                 /* keep the suggestion */
             }
         }
-        const parsedRows = normaliseRows(reading, mapping).slice(0, 1000);
+        const boundedReading = reading.rows.length > 1000 ? { ...reading, rows: reading.rows.slice(0, 1000) } : reading;
+        const parsedRows = normaliseRows(boundedReading, mapping);
         const signFlipped = decideSignFlip(account.type, parsedRows, typeof req.body.flipSigns === 'string' ? req.body.flipSigns : undefined);
         const rows = signFlipped ? flipRowSigns(parsedRows) : parsedRows;
         const annotated = await annotateRows(req.user!.id, accountId, rows, mode);
@@ -430,16 +441,32 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
             .map((row, index) => ({ row, index }))
             .filter(({ index }) => !matchedRowIndexes.has(index));
 
-        // BE-A11: load matching rules and existing idempotency keys once for the whole file
-        // instead of querying per row.
+        // BE-A11: load matching rules and existing idempotency keys once for the whole file,
+        // scoped strictly to candidate keys in this batch so memory does not grow with account age.
         const ruleMatcher = await loadRuleMatcher(userId);
         const knownKeys = new Set<string>();
+        const candidateKeys: string[] = [];
+        const preOccByBase = new Map<string, number>();
         if (skipDuplicates) {
-            const existing = await prisma.transaction.findMany({
-                where: { userId, idempotencyKey: { startsWith: `import:${accountId}:` } },
-                select: { idempotencyKey: true },
-            });
-            for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
+            for (const { row } of toPost) {
+                try {
+                    const paise = rupeesToPaise(row.amount) * (flipSigns ? -1n : 1n);
+                    if (paise === 0n) continue;
+                    const baseKey = importKey(accountId, { ...row, amount: formatPaise(paise) });
+                    const occ = preOccByBase.get(baseKey) ?? 0;
+                    preOccByBase.set(baseKey, occ + 1);
+                    candidateKeys.push(importKey(accountId, { ...row, amount: formatPaise(paise) }, occ));
+                } catch {
+                    // Invalid rows are surfaced in the preparation loop below.
+                }
+            }
+            if (candidateKeys.length > 0) {
+                const existing = await prisma.transaction.findMany({
+                    where: { userId, idempotencyKey: { in: candidateKeys } },
+                    select: { idempotencyKey: true },
+                });
+                for (const row of existing) if (row.idempotencyKey) knownKeys.add(row.idempotencyKey);
+            }
         }
 
         const distinctCats = [
@@ -681,7 +708,7 @@ router.delete('/rules/:id', authenticateToken, async (req: AuthRequest, res) => 
 });
 
 router.post('/rules/test', authenticateToken, async (req: AuthRequest, res) => {
-    const description = String(req.body?.description ?? '');
+    const description = String(req.body?.description ?? '').slice(0, 500);
     if (!description.trim()) return res.status(400).json({ error: 'Type a description to test.' });
     const rule = await matchRules(req.user!.id, description);
     res.json({ description, match: rule });

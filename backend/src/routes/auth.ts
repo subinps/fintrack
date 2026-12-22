@@ -74,12 +74,23 @@ const authLimiter = rateLimit({
 });
 
 // Strict rate limiter for OTP email triggers: counts EVERY call (including 200s) to block email bombing.
-const otpSendLimiter = rateLimit({
+export const otpSendLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
     keyGenerator: (req) => `user:${(req as AuthRequest).user?.id || 'anonymous'}`,
     validate: { keyGeneratorIpFallback: false },
     message: 'Too many verification code requests. Please try again after 15 minutes.',
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
+// Strict limiter for unauthenticated email-sending endpoints (register, forgot-password, resend verification):
+// unlike authLimiter, this counts 2xx responses so callers cannot email-bomb victims via uniform 200 replies.
+const emailSendLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    skipSuccessfulRequests: false,
+    message: 'Too many email requests from this IP. Please try again after 15 minutes.',
     standardHeaders: true,
     legacyHeaders: false,
 });
@@ -132,7 +143,7 @@ const registerSchema = z.object({
     signupSource: z.enum(SIGNUP_SOURCES).optional(),
 });
 
-router.post('/register', authLimiter, async (req, res) => {
+router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
     try {
         const parsed = registerSchema.safeParse(req.body ?? {});
         if (!parsed.success) {
@@ -322,9 +333,10 @@ router.post('/login', authLimiter, async (req, res) => {
         const clientIp = extractClientIp(req);
 
         // DB-backed (email, IP) backoff (M3); the in-memory map remains only
-        // as a fallback if the attempt store is unreachable.
+        // as a fallback keyed by (email, IP) so one IP cannot lock out a victim.
+        const fallbackKey = `${accountKey}|${clientIp}`;
         const gate = await checkLoginGate(accountKey, clientIp);
-        if (!gate.allowed || loginLocked(accountKey)) {
+        if (!gate.allowed || loginLocked(fallbackKey)) {
             const retryAfterSeconds = Math.max(1, Math.ceil(gate.retryAfterMs / 1000));
             res.setHeader('Retry-After', String(retryAfterSeconds));
             return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED', retryAfterSeconds });
@@ -343,13 +355,13 @@ router.post('/login', authLimiter, async (req, res) => {
                 : await bcrypt.compare(password, TIMING_GUARD_HASH).then(() => false);
 
         if (!user || !validPassword) {
-            recordLoginFailure(accountKey);
+            recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
             return res.status(401).json({ error: 'Invalid email or password' });
         }
 
         if (!user.isVerified) {
-            recordLoginFailure(accountKey);
+            recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
             // Correct password, unverified mailbox: resend the verification
             // link by email instead of distinguishing the response (M4).
@@ -387,6 +399,7 @@ router.post('/login', authLimiter, async (req, res) => {
                 code: 'ACCOUNT_SUSPENDED',
             });
         }
+        failedLogins.delete(fallbackKey);
         failedLogins.delete(accountKey);
         await clearLoginFailures(accountKey, clientIp);
 
@@ -736,7 +749,7 @@ router.post('/google', authLimiter, async (req, res) => {
 });
 
 // Resend Verification Email
-router.post('/resend-verification', authLimiter, async (req, res) => {
+router.post('/resend-verification', emailSendLimiter, authLimiter, async (req, res) => {
     const genericMessage =
         'If an unverified account exists for that email address, a verification link has been sent.';
     try {
@@ -845,7 +858,7 @@ router.get('/verify', async (req, res) => {
     }
 });
 
-router.post('/verify/resend', express.urlencoded({ extended: false }), authLimiter, async (req, res) => {
+router.post('/verify/resend', express.urlencoded({ extended: false }), emailSendLimiter, authLimiter, async (req, res) => {
     const loginUrl = `${webOrigin(req)}/login`;
     try {
         const token = typeof req.body?.token === 'string' ? req.body.token : '';
@@ -1430,7 +1443,7 @@ const handleResetData: express.RequestHandler = async (req: AuthRequest, res) =>
 router.post('/reset-data', authenticateToken, authLimiter, handleResetData);
 
 // Request Password Setup (for Google-only accounts wanting to also sign in with email)
-router.post('/request-password-setup', authLimiter, async (req, res) => {
+router.post('/request-password-setup', emailSendLimiter, authLimiter, async (req, res) => {
     try {
         const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
         if (!rawEmail.trim()) {
@@ -1474,7 +1487,7 @@ router.post('/request-password-setup', authLimiter, async (req, res) => {
 });
 
 // Forgot Password
-router.post('/forgot-password', authLimiter, async (req, res) => {
+router.post('/forgot-password', emailSendLimiter, authLimiter, async (req, res) => {
     try {
         const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
         const user = rawEmail.trim() ? await findUserByEmail(rawEmail) : null;
@@ -1568,8 +1581,13 @@ router.post('/reset-password', authLimiter, async (req, res) => {
         // A reset is a recovery action: every credential that predates it may
         // belong to whoever had the account, so sessions, PATs and OAuth
         // refresh tokens are all revoked and access tokens version-killed (H4).
-        await prisma.user.update({
-            where: { id: user.id },
+        const tokenHash = hashToken(token);
+        const claimed = await prisma.user.updateMany({
+            where: {
+                id: user.id,
+                resetToken: tokenHash,
+                resetTokenExpiry: { gt: new Date() },
+            },
             data: {
                 password: hashedPassword,
                 hasPassword: true,
@@ -1577,9 +1595,12 @@ router.post('/reset-password', authLimiter, async (req, res) => {
                 verificationToken: null,
                 verificationTokenExpiry: null,
                 resetToken: null,
-                resetTokenExpiry: null
-            }
+                resetTokenExpiry: null,
+            },
         });
+        if (claimed.count !== 1) {
+            return res.status(400).json({ error: 'Invalid or expired reset token' });
+        }
         await revokeAllCredentials(user.id);
         await clearLoginFailures(normalizeEmail(user.email), extractClientIp(req));
 
@@ -1828,6 +1849,7 @@ export const USER_STEP_UP_ACTIONS = new Set([
     'mcp.token_escalate',
     'mcp.token_delete',
     'mcp.oauth_client_create',
+    'data.replace',
 ]);
 
 const USER_STEP_UP_OTP_PURPOSE = 'user_stepup';
@@ -1915,21 +1937,22 @@ router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest,
                 select: { id: true, codeHash: true, attempts: true },
             });
             if (record && record.attempts < USER_STEP_UP_OTP_MAX_ATTEMPTS) {
-                const expected = Buffer.from(record.codeHash);
-                const actual = Buffer.from(hashUserStepUpOtp(user.id, clean));
-                const matches = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
-                if (matches) {
-                    const claimed = await prisma.otpChallenge.updateMany({
-                        where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
-                        data: { consumedAt: new Date() },
-                    });
-                    verified = claimed.count === 1;
-                } else {
-                    // Atomic attempt accounting: parallel guesses cannot race past the cap.
-                    await prisma.otpChallenge.updateMany({
-                        where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
-                        data: { attempts: { increment: 1 } },
-                    });
+                // Atomic attempt claim before hash comparison: parallel guesses cannot race past the cap.
+                const attemptClaim = await prisma.otpChallenge.updateMany({
+                    where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
+                    data: { attempts: { increment: 1 } },
+                });
+                if (attemptClaim.count === 1) {
+                    const expected = Buffer.from(record.codeHash);
+                    const actual = Buffer.from(hashUserStepUpOtp(user.id, clean));
+                    const matches = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+                    if (matches) {
+                        const claimed = await prisma.otpChallenge.updateMany({
+                            where: { id: record.id, consumedAt: null, attempts: { lte: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
+                            data: { consumedAt: new Date() },
+                        });
+                        verified = claimed.count === 1;
+                    }
                 }
             }
         }

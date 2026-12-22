@@ -78,6 +78,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const mode = await SecureStore.getItemAsync('app_mode');
         if (mode === 'local') {
           const { name } = await readLocalProfile();
+          const { sweepDueLocalAutomations } = require('../services/local/automations');
+          void sweepDueLocalAutomations().catch(() => undefined);
 
           setUser({ id: 'local', name, email: 'local@device' });
           setToken('local-token');
@@ -194,7 +196,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (nextState !== 'active') return;
       void (async () => {
         const mode = await SecureStore.getItemAsync('app_mode').catch(() => null);
-        if (mode === 'local') return;
+        if (mode === 'local') {
+          const { sweepDueLocalAutomations } = require('../services/local/automations');
+          await sweepDueLocalAutomations().catch(() => undefined);
+          return;
+        }
         // M50: on foreground, decode exp and refresh when <60s remain.
         // Offline failures are swallowed — no sign-out, no toast storm.
         const refreshed = await refreshIfExpiringSoon().catch(() => null);

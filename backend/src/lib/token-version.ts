@@ -17,33 +17,37 @@ import { logger } from './logger';
 // NOTE: `tokenVersion` was added by migration 20261219000000_auth_hardening.
 // The casts below keep this compiling against a Prisma client generated before
 // that migration; they become unnecessary after `prisma generate`.
-type UserWithVersion = { id: string; tokenVersion: number };
+type CachedVersion = { version: number; fetchedAt: number };
 
-const versions = new Map<string, number>();
+const ENTRY_TTL_MS = 15_000;
+const MAX_CACHED_USERS = 10_000;
+const versions = new Map<string, CachedVersion>();
 let timer: NodeJS.Timeout | null = null;
-let inflight: Promise<void> | null = null;
+
+function setCachedVersion(userId: string, version: number, now = Date.now()): void {
+    versions.delete(userId);
+    if (versions.size >= MAX_CACHED_USERS) {
+        for (const [key, entry] of versions) {
+            if (now - entry.fetchedAt > ENTRY_TTL_MS) versions.delete(key);
+        }
+        while (versions.size >= MAX_CACHED_USERS) {
+            const oldest = versions.keys().next().value;
+            if (oldest === undefined) break;
+            versions.delete(oldest);
+        }
+    }
+    versions.set(userId, { version, fetchedAt: now });
+}
 
 export async function refreshTokenVersionCache(): Promise<void> {
-    if (inflight) return inflight;
-    inflight = (async () => {
-        try {
-            const rows = (await prisma.user.findMany({
-                select: { id: true, tokenVersion: true } as never,
-            })) as unknown as UserWithVersion[];
-            versions.clear();
-            for (const row of rows) versions.set(row.id, row.tokenVersion ?? 0);
-        } catch (error) {
-            logger.warn({ err: error }, 'token version cache refresh failed');
-        } finally {
-            inflight = null;
-        }
-    })();
-    return inflight;
+    const now = Date.now();
+    for (const [key, entry] of versions) {
+        if (now - entry.fetchedAt > ENTRY_TTL_MS) versions.delete(key);
+    }
 }
 
 export function startTokenVersionSync(intervalMs = 15_000): void {
     if (timer) return;
-    void refreshTokenVersionCache();
     timer = setInterval(() => {
         void refreshTokenVersionCache();
     }, intervalMs);
@@ -55,13 +59,19 @@ export function stopTokenVersionSync(): void {
     timer = null;
 }
 
-/** Cached version, or undefined when this process has never seen the user. */
+/** Cached version, or undefined when missing or expired. */
 export function cachedTokenVersion(userId: string): number | undefined {
-    return versions.get(userId);
+    const entry = versions.get(userId);
+    if (!entry) return undefined;
+    if (Date.now() - entry.fetchedAt > ENTRY_TTL_MS) {
+        versions.delete(userId);
+        return undefined;
+    }
+    return entry.version;
 }
 
 export function noteTokenVersion(userId: string, version: number): void {
-    versions.set(userId, version);
+    setCachedVersion(userId, version);
 }
 
 export async function currentTokenVersion(userId: string): Promise<number> {
@@ -70,24 +80,34 @@ export async function currentTokenVersion(userId: string): Promise<number> {
         select: { tokenVersion: true } as never,
     })) as unknown as { tokenVersion: number } | null;
     const version = user?.tokenVersion ?? 0;
-    versions.set(userId, version);
+    setCachedVersion(userId, version);
     return version;
+}
+
+export class TokenVersionUnavailableError extends Error {
+    constructor(cause?: unknown) {
+        super('Unable to verify session token right now.');
+        this.name = 'TokenVersionUnavailableError';
+        if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+    }
 }
 
 /**
  * True when a presented access token's `tv` claim is stale. Tokens minted
  * before versioning shipped carry no claim; they are treated as version 0 so
  * they keep working until their 15-minute expiry, and die on the first bump.
+ * Throws TokenVersionUnavailableError on DB outage so callers return 503
+ * instead of falsely logging users out with 401 TOKEN_REVOKED.
  */
 export async function isTokenVersionStale(userId: string, claim: unknown): Promise<boolean> {
     const presented = typeof claim === 'number' && Number.isInteger(claim) && claim >= 0 ? claim : 0;
-    const cached = versions.get(userId);
+    const cached = cachedTokenVersion(userId);
     if (cached !== undefined) return presented !== cached;
-    // Cache miss (fresh process, cache not yet warm): one DB read, then cached.
+    // Cache miss or TTL expired: one point DB lookup, then cached.
     try {
         return presented !== (await currentTokenVersion(userId));
-    } catch {
-        return false;
+    } catch (error) {
+        throw new TokenVersionUnavailableError(error);
     }
 }
 
@@ -98,7 +118,7 @@ export async function bumpTokenVersion(userId: string): Promise<number> {
         data: { tokenVersion: { increment: 1 } } as never,
         select: { tokenVersion: true } as never,
     })) as unknown as { tokenVersion: number };
-    versions.set(userId, updated.tokenVersion);
+    setCachedVersion(userId, updated.tokenVersion);
     return updated.tokenVersion;
 }
 
@@ -143,7 +163,7 @@ export async function revokeAllCredentials(userId: string, options: RevokeOption
             data: { tokenVersion: { increment: 1 } } as never,
         });
     });
-    const cached = versions.get(userId);
-    if (cached !== undefined) versions.set(userId, cached + 1);
+    const cached = cachedTokenVersion(userId);
+    if (cached !== undefined) setCachedVersion(userId, cached + 1);
     else void currentTokenVersion(userId).catch(() => undefined);
 }

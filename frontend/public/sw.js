@@ -83,7 +83,15 @@ self.addEventListener('fetch', (event) => {
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)
           .then((response) => {
-            if (response.ok) {
+            const cacheControl = (response.headers.get('cache-control') || '').toLowerCase();
+            const contentType = (response.headers.get('content-type') || '').toLowerCase();
+            const isHtmlFallback = !url.pathname.endsWith('.html') && contentType.includes('text/html');
+            const isCacheable =
+              response.ok &&
+              !isHtmlFallback &&
+              !cacheControl.includes('no-store') &&
+              !cacheControl.includes('private');
+            if (isCacheable) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
             }

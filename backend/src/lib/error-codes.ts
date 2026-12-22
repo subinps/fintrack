@@ -153,6 +153,7 @@ export const ERROR_CODES: ErrorCodeEntry[] = [
     { code: 'SELF_ACTION', status: 400, meaning: 'You cannot suspend your own account.' },
     { code: 'SELF_INVITE', status: 400, meaning: 'You already own this group.' },
     { code: 'SERVER_ERROR', status: 500, meaning: 'Server error.' },
+    { code: 'SERVICE_UNAVAILABLE', status: 503, meaning: 'Service temporarily unavailable; retry shortly.' },
     { code: 'SETTLEMENT_NOT_FOUND', status: 404, meaning: 'That settlement was not found.' },
     { code: 'SETTLEMENT_NOT_PARTY', status: 403, meaning: 'Only a party to the settlement or the group owner can record it.' },
     { code: 'SHARES_DO_NOT_ADD_UP', status: 400, meaning: 'Shares do not add up to the expense amount.' },

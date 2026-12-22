@@ -39,10 +39,13 @@ async function healthDetailAllowedFor(req: { headers: Record<string, unknown> })
         const decoded = jwt.verify(auth.slice(7), process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as {
             id?: string;
             type?: string;
+            tv?: number;
         };
         if (decoded.type !== 'access' || !decoded.id) return false;
-        const user = await prisma.user.findUnique({ where: { id: decoded.id }, select: { role: true, status: true } });
-        return user?.role === 'ADMIN' && user.status === 'ACTIVE';
+        const user = await prisma.user.findUnique({ where: { id: decoded.id }, select: { role: true, status: true, tokenVersion: true } });
+        if (!user || user.role !== 'ADMIN' || user.status !== 'ACTIVE') return false;
+        if (typeof decoded.tv === 'number' && decoded.tv !== user.tokenVersion) return false;
+        return true;
     } catch {
         return false;
     }

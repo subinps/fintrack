@@ -10,6 +10,8 @@ export const logger = pino({
             'req.headers["x-refresh-token"]',
             'req.headers["x-api-key"]',
             'req.headers["x-admin-secret"]',
+            'req.headers["x-step-up"]',
+            'req.headers["x-admin-step-up"]',
             'res.headers["set-cookie"]',
             'req.body.password',
             'req.body.apiKey',

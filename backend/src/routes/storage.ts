@@ -58,7 +58,8 @@ function resolveStorageGoogleCallbackUri(req: express.Request): string {
 }
 
 // In-memory state store for storage OAuth; short-lived and bounded.
-const pendingStates = new Map<string, { userId: string; redirectUri: string; expiresAt: number; returnTo?: string }>();
+const STORAGE_CSRF_COOKIE = 'fynd_storage_csrf';
+const pendingStates = new Map<string, { userId: string; redirectUri: string; csrfNonce: string; expiresAt: number; returnTo?: string }>();
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 2000;
 
@@ -67,6 +68,33 @@ function pruneStates() {
     for (const [state, entry] of pendingStates) {
         if (entry.expiresAt < now) pendingStates.delete(state);
     }
+}
+
+function setStorageCsrfCookie(res: express.Response, nonce: string): void {
+    res.cookie(STORAGE_CSRF_COOKIE, nonce, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: STATE_TTL_MS,
+        path: '/',
+    });
+}
+
+function clearStorageCsrfCookie(res: express.Response): void {
+    res.clearCookie(STORAGE_CSRF_COOKIE, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+    });
+}
+
+function verifyStorageCsrfCookie(req: express.Request, expectedNonce: string): boolean {
+    const cookieVal = req.cookies?.[STORAGE_CSRF_COOKIE];
+    if (typeof cookieVal !== 'string' || !cookieVal || !expectedNonce) return false;
+    const a = Buffer.from(cookieVal, 'utf8');
+    const b = Buffer.from(expectedNonce, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 const telegramSchema = z.object({
@@ -136,9 +164,11 @@ router.get('/google/start', authenticateToken, strictLimiter, (req: AuthRequest,
         return res.status(429).json({ error: 'Too many pending storage authorization attempts. Try again shortly.' });
     }
     const state = `${STORAGE_STATE_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
+    const csrfNonce = crypto.randomBytes(24).toString('base64url');
     const returnTo = sanitizeStorageReturnTo(req.query.redirect);
     const redirectUri = resolveStorageGoogleCallbackUri(req);
-    pendingStates.set(state, { userId: req.user!.id, redirectUri, expiresAt: Date.now() + STATE_TTL_MS, ...(returnTo ? { returnTo } : {}) });
+    pendingStates.set(state, { userId: req.user!.id, redirectUri, csrfNonce, expiresAt: Date.now() + STATE_TTL_MS, ...(returnTo ? { returnTo } : {}) });
+    setStorageCsrfCookie(res, csrfNonce);
     const params = new URLSearchParams({
         client_id: cfg.clientId,
         redirect_uri: redirectUri,
@@ -161,9 +191,21 @@ export async function handleGoogleDriveCallback(req: express.Request, res: expre
     const sep = returnBase.includes('?') ? '&' : '?';
     if (!entry || entry.expiresAt < Date.now()) {
         pendingStates.delete(state);
+        clearStorageCsrfCookie(res);
         return res.redirect(`${returnBase}${sep}storage=google&error=expired`);
     }
+    // Mobile apps invoke /storage/google/start via RN fetch/axios and open the Google URL
+    // in the system browser (ASWebAuthenticationSession / Custom Tabs), which does not share
+    // the RN cookie jar. Keep CSRF cookie binding mandatory for web browser flows; mobile
+    // deep-link returns rely on the one-time server-side 256-bit state token.
+    const isMobileReturn = Boolean(entry.returnTo && !/^https?:/i.test(entry.returnTo));
+    if (!isMobileReturn && !verifyStorageCsrfCookie(req, entry.csrfNonce)) {
+        pendingStates.delete(state);
+        clearStorageCsrfCookie(res);
+        return res.redirect(`${returnBase}${sep}storage=google&error=csrf`);
+    }
     pendingStates.delete(state);
+    clearStorageCsrfCookie(res);
     if (oauthError) {
         return res.redirect(`${returnBase}${sep}storage=google&error=failed&detail=${encodeURIComponent(oauthError.slice(0, 120))}`);
     }
@@ -316,7 +358,12 @@ router.post('/:provider/check', authenticateToken, strictLimiter, async (req: Au
         where: { userId_provider: { userId: req.user!.id, provider } },
     });
     if (!connection) return res.status(404).json({ error: 'No connection for that provider.' });
-    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
+    let creds: ReturnType<typeof decryptCredentials>;
+    try {
+        creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
+    } catch {
+        return res.status(500).json({ ok: false, error: 'Stored storage credentials could not be decrypted. Reconnect this provider.' });
+    }
     const check = provider === 'telegram' ? await validateTelegramCreds(creds) : await validateGoogleDriveCreds(creds);
     const status = check.ok ? 'ACTIVE' : 'ERROR';
     await prisma.storageConnection.update({
@@ -335,7 +382,12 @@ router.post('/:provider/test', authenticateToken, strictLimiter, async (req: Aut
         where: { userId_provider: { userId: req.user!.id, provider } },
     });
     if (!connection) return res.status(404).json({ error: 'No connection for that provider.' });
-    const creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
+    let creds: ReturnType<typeof decryptCredentials>;
+    try {
+        creds = decryptCredentials(connection.credentialsEncrypted, connection.credentialsIv, `storage:${connection.userId}:${connection.provider}`);
+    } catch {
+        return res.status(500).json({ ok: false, error: 'Stored storage credentials could not be decrypted. Reconnect this provider.' });
+    }
     try {
         const backend = backendFor(provider, creds);
         const marker = Buffer.from(`fynd.money storage test ${new Date().toISOString()}`);

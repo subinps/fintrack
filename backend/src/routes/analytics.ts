@@ -28,45 +28,51 @@ router.get('/net-worth-history', authenticateToken, async (req: AuthRequest, res
     try {
         const userId = req.user!.id;
 
-        // Read historical snapshots, daily ledger splits, and live today totals concurrently with zero write-on-GET.
-        const [history, userRow, liveTotals, netWorthAccounts, splitRows] = await Promise.all([
+        const userRow = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+        const zone = safeTimeZone(userRow?.timezone);
+        const todayParts = zonedDateParts(new Date(), zone);
+        const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(todayParts.day).padStart(2, '0')}`;
+
+        // Aggregate daily deltas inside PostgreSQL so Node never loads every historical split row.
+        const [history, liveTotals, netWorthAccounts, dailyDeltas] = await Promise.all([
             prisma.netWorthSnapshot.findMany({
                 where: { userId },
                 orderBy: { date: 'asc' },
             }),
-            prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
             computeNetWorth(userId),
             prisma.account.findMany({
                 where: { userId, type: { in: ['ASSET', 'LIABILITY'] } },
                 select: { id: true, type: true },
             }),
-            prisma.transactionSplit.findMany({
-                where: {
-                    account: { userId, type: { in: ['ASSET', 'LIABILITY'] } },
-                    transaction: { userId, status: 'COMPLETED', deletedAt: null },
-                },
-                select: { accountId: true, amount: true, transaction: { select: { date: true } } },
-                orderBy: { transaction: { date: 'asc' } },
-            }),
+            prisma.$queryRaw<Array<{ day: string; accountId: number; delta: bigint }>>`
+                SELECT
+                    TO_CHAR((t."date" AT TIME ZONE 'UTC') AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS day,
+                    ts."accountId" AS "accountId",
+                    SUM(ts."amount")::bigint AS delta
+                FROM "TransactionSplit" ts
+                INNER JOIN "Transaction" t ON t."id" = ts."transactionId"
+                INNER JOIN "Account" a ON a."id" = ts."accountId"
+                WHERE t."userId" = ${userId}
+                  AND a."userId" = ${userId}
+                  AND a."type" IN ('ASSET', 'LIABILITY')
+                  AND t."status" = 'COMPLETED'
+                  AND t."deletedAt" IS NULL
+                GROUP BY 1, 2
+                ORDER BY 1 ASC
+            `,
         ]);
 
-        const zone = safeTimeZone(userRow?.timezone);
-        const todayParts = zonedDateParts(new Date(), zone);
-        const todayKey = `${todayParts.year}-${String(todayParts.month).padStart(2, '0')}-${String(todayParts.day).padStart(2, '0')}`;
-
-        // Rebuild daily net worth from completed splits so short ranges / new users have day-by-day history
+        // Rebuild daily net worth from aggregated deltas so short ranges / new users have day-by-day history
         // even before nightly snapshots accumulate.
         const splitsByDay = new Map<string, Map<number, number>>();
-        for (const split of splitRows) {
-            const { year, month, day } = zonedDateParts(split.transaction.date, zone);
-            const key = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            if (key > todayKey) continue;
-            let bucket = splitsByDay.get(key);
+        for (const row of dailyDeltas) {
+            if (!row.day || row.day > todayKey) continue;
+            let bucket = splitsByDay.get(row.day);
             if (!bucket) {
                 bucket = new Map();
-                splitsByDay.set(key, bucket);
+                splitsByDay.set(row.day, bucket);
             }
-            bucket.set(split.accountId, (bucket.get(split.accountId) ?? 0) + Number(split.amount));
+            bucket.set(row.accountId, (bucket.get(row.accountId) ?? 0) + Number(row.delta));
         }
 
         const byDay = new Map<string, { date: string; netWorth: number; assets: number; liabilities: number; at: number }>();

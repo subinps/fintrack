@@ -22,6 +22,7 @@ export function AdminSettings() {
     const settings = useQuery({ queryKey: ['admin', 'settings'], queryFn: adminApi.settings });
     const [saving, setSaving] = useState<string | null>(null);
     const [versions, setVersions] = useState<Record<'web' | 'android' | 'ios', { min: string; latest: string; notes: string }> | null>(null);
+    const [retentionDraft, setRetentionDraft] = useState<{ metricsDays?: string; auditDays?: string }>({});
 
     useEffect(() => {
         if (settings.data && !versions) setVersions(settings.data.appVersions);
@@ -38,11 +39,13 @@ export function AdminSettings() {
     }
 
     const data = settings.data;
+    const effectiveMetricsDraft = retentionDraft.metricsDays ?? String(data.retention.metricsDays);
+    const effectiveAuditDraft = retentionDraft.auditDays ?? String(data.retention.auditDays);
 
-    const save = async (label: string, body: unknown, sensitive: boolean) => {
+    const save = async (label: string, body: unknown, sensitive: boolean, stepUpAction = 'settings.update') => {
         setSaving(label);
         try {
-            if (sensitive) await runWithStepUp({ action: 'settings.update' }, (token) => adminApi.updateSettings(body, token));
+            if (sensitive) await runWithStepUp({ action: stepUpAction }, (token) => adminApi.updateSettings(body, token));
             else await adminApi.updateSettings(body);
             await settings.refetch();
             void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
@@ -52,6 +55,44 @@ export function AdminSettings() {
         } finally {
             setSaving(null);
         }
+    };
+
+    const saveRetention = async () => {
+        const patch: { metricsDays?: number; auditDays?: number } = {};
+        let isDecrease = false;
+        if (retentionDraft.metricsDays !== undefined) {
+            const metricsDays = Number(retentionDraft.metricsDays);
+            if (!Number.isFinite(metricsDays)) {
+                toast.error('Enter valid day counts for retention.');
+                return;
+            }
+            if (metricsDays !== data.retention.metricsDays) {
+                patch.metricsDays = metricsDays;
+                if (metricsDays < data.retention.metricsDays) isDecrease = true;
+            }
+        }
+        if (retentionDraft.auditDays !== undefined) {
+            const auditDays = Number(retentionDraft.auditDays);
+            if (!Number.isFinite(auditDays)) {
+                toast.error('Enter valid day counts for retention.');
+                return;
+            }
+            if (auditDays !== data.retention.auditDays) {
+                patch.auditDays = auditDays;
+                if (auditDays < data.retention.auditDays) isDecrease = true;
+            }
+        }
+        if (Object.keys(patch).length === 0) {
+            toast.message('No retention changes to save.');
+            return;
+        }
+        await save(
+            'Retention',
+            { retention: patch },
+            isDecrease,
+            isDecrease ? 'settings.retention_decrease' : 'settings.update',
+        );
+        setRetentionDraft({});
     };
 
     const runRetention = async () => {
@@ -178,8 +219,8 @@ export function AdminSettings() {
                             type="number"
                             min={data.retentionLimits.metricsDays.min}
                             max={data.retentionLimits.metricsDays.max}
-                            value={data.retention.metricsDays}
-                            onChange={(event) => save('Retention', { retention: { metricsDays: Number(event.target.value) } }, Number(event.target.value) < data.retention.metricsDays)}
+                            value={effectiveMetricsDraft}
+                            onChange={(event) => setRetentionDraft((prev) => ({ ...prev, metricsDays: event.target.value }))}
                             className="h-11 font-mono"
                         />
                     </div>
@@ -190,15 +231,20 @@ export function AdminSettings() {
                             type="number"
                             min={data.retentionLimits.auditDays.min}
                             max={data.retentionLimits.auditDays.max}
-                            value={data.retention.auditDays}
-                            onChange={(event) => save('Retention', { retention: { auditDays: Number(event.target.value) } }, Number(event.target.value) < data.retention.auditDays)}
+                            value={effectiveAuditDraft}
+                            onChange={(event) => setRetentionDraft((prev) => ({ ...prev, auditDays: event.target.value }))}
                             className="h-11 font-mono"
                         />
                     </div>
                 </div>
-                <Button variant="outline" className="mt-3 h-11" disabled={saving !== null} onClick={runRetention}>
-                    {saving === 'Retention' ? 'Running…' : 'Run retention now'}
-                </Button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                    <Button variant="outline" className="h-11" disabled={saving !== null} onClick={saveRetention}>
+                        {saving === 'Retention' ? 'Saving…' : 'Save retention'}
+                    </Button>
+                    <Button variant="outline" className="h-11" disabled={saving !== null} onClick={runRetention}>
+                        {saving === 'Retention' ? 'Running…' : 'Run retention now'}
+                    </Button>
+                </div>
             </section>
 
             <section className="panel p-5" aria-labelledby="network-heading">

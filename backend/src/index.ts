@@ -99,6 +99,21 @@ app.use(cors({
 // Compress JSON and text assets. Dashboard JSON is the largest payload this API
 // sends and it is highly repetitive, so gzip/brotli pays for itself.
 app.use(compression());
+// Rate Limiting (placed before large body parsers and auth so abusive callers are throttled cheaply)
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 1000, // limit each IP to 1000 requests per windowMs
+    message: 'Too many requests from this IP, please try again later.'
+});
+const mcpLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { jsonrpc: '2.0', error: { code: -32000, message: 'Too many MCP requests from this IP.' }, id: null },
+});
+app.use('/api/', limiter);
+
 // AI agent endpoints accept up to 3 base64 receipt images; keep general JSON bodies tightly bounded.
 // Authenticate first: every /api/ai route requires a token, and serialising 16 MB for an
 // unauthenticated caller is free memory and CPU for an attacker (RSEC-01).
@@ -110,13 +125,9 @@ app.use(pinoHttp({
     autoLogging: { ignore: (req) => req.url === '/health' || req.url === '/api/health' },
 }));
 
-// Rate Limiting
-const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 1000, // limit each IP to 1000 requests per windowMs
-    message: 'Too many requests from this IP, please try again later.'
-});
-app.use('/api/', limiter);
+// Admin panel telemetry and the maintenance gate sit ahead of MCP and API routes.
+app.use(metricsMiddleware);
+app.use(maintenanceGuard);
 
 // OAuth 2.1 metadata, Dynamic Client Registration, authorize/consent, token & revocation for MCP clients (ChatGPT, etc.).
 app.use(buildMcpOAuthRouter());
@@ -128,7 +139,7 @@ const mcpCors = cors({
 });
 app.options('/mcp', mcpCors);
 
-app.post('/mcp', mcpCors, async (req, res) => {
+app.post('/mcp', mcpLimiter, mcpCors, async (req, res) => {
     const header = req.headers.authorization ?? '';
     const bearer = Array.isArray(header) ? header[0] : header;
     const raw = bearer.startsWith('Bearer ') ? bearer.slice(7) : String(req.headers['x-api-key'] ?? '');
@@ -164,7 +175,7 @@ app.post('/mcp', mcpCors, async (req, res) => {
     }
 });
 
-app.get('/mcp', mcpCors, async (req, res) => {
+app.get('/mcp', mcpLimiter, mcpCors, async (req, res) => {
     const header = req.headers.authorization ?? '';
     const bearer = Array.isArray(header) ? header[0] : header;
     const raw = bearer.startsWith('Bearer ') ? bearer.slice(7) : String(req.headers['x-api-key'] ?? '');
@@ -194,15 +205,12 @@ if (process.env.NODE_ENV === 'production') {
         maxAge: '1y',
         immutable: true,
         setHeaders: (res, filePath) => {
-            if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+            if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('manifest.webmanifest')) {
+                res.setHeader('Cache-Control', 'no-cache');
+            }
         },
     }));
 }
-
-// Admin panel telemetry and the maintenance gate. Both sit in front of the API
-// routes: metrics only touch memory, and the gate is a cached boolean.
-app.use(metricsMiddleware);
-app.use(maintenanceGuard);
 
 // Routes
 app.use('/api/app', appRoutes);

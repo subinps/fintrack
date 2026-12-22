@@ -38,13 +38,15 @@ export async function isSignupAllowed(): Promise<boolean> {
 }
 
 export async function assertSignupAllowed(): Promise<void> {
-    if (!(await isSignupAllowed())) {
-        throw new SignupDisabledError(
-            getSignupMode() === 'first-user'
-                ? 'Registration is limited to the first owner account on this deployment.'
-                : 'New registrations are disabled on this deployment.',
-        );
-    }
+    const override = await getSignupModeSetting();
+    const mode = override ?? getSignupMode();
+    if (mode === 'open') return;
+    if (mode === 'first-user' && (await prisma.user.count()) === 0) return;
+    throw new SignupDisabledError(
+        mode === 'first-user'
+            ? 'Registration is limited to the first owner account on this deployment.'
+            : 'New registrations are disabled on this deployment.',
+    );
 }
 
 export function normalizeEmail(raw: string): string {

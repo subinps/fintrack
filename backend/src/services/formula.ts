@@ -190,7 +190,7 @@ export function compileFormula(expression: string): CompiledFormula {
         }
         if (token.type === 'ident') {
             if (peek()?.type === 'lparen') {
-                const fn = FUNCTIONS[token.value];
+                const fn = Object.prototype.hasOwnProperty.call(FUNCTIONS, token.value) ? FUNCTIONS[token.value] : undefined;
                 if (!fn) throw new FormulaError(`Unknown function "${token.value}"`);
                 take();
                 const args: Node[] = [];

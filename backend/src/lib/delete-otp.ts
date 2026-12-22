@@ -23,6 +23,8 @@ export interface OtpChallengeStore {
     invalidatePrior?: (userId: string, purpose: string) => Promise<void>;
     findUnique: (id: string) => Promise<OtpChallengeRecord | null>;
     incrementAttempts: (id: string) => Promise<void>;
+    /** Atomically increments attempts before verifying so concurrent guesses cannot bypass MAX_OTP_ATTEMPTS. */
+    claimAttempt?: (id: string, maxAttempts: number) => Promise<boolean>;
     consume: (id: string, maxAttempts: number) => Promise<boolean>;
 }
 
@@ -54,12 +56,23 @@ export const prismaOtpChallengeStore: OtpChallengeStore = {
             data: { attempts: { increment: 1 } },
         });
     },
-    async consume(id, maxAttempts) {
+    async claimAttempt(id, maxAttempts) {
         const updated = await prisma.otpChallenge.updateMany({
             where: {
                 id,
                 consumedAt: null,
                 attempts: { lt: maxAttempts },
+            },
+            data: { attempts: { increment: 1 } },
+        });
+        return updated.count === 1;
+    },
+    async consume(id, maxAttempts) {
+        const updated = await prisma.otpChallenge.updateMany({
+            where: {
+                id,
+                consumedAt: null,
+                attempts: { lte: maxAttempts },
             },
             data: { consumedAt: new Date() },
         });
@@ -182,6 +195,13 @@ export async function verifyDeleteAccountOtpChallenge(
         throw new DeleteOtpError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new verification code.');
     }
 
+    if (store.claimAttempt) {
+        const claimedAttempt = await store.claimAttempt(row.id, MAX_OTP_ATTEMPTS);
+        if (!claimedAttempt) {
+            throw new DeleteOtpError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new verification code.');
+        }
+    }
+
     const expectedBuf = Buffer.from(row.codeHash, 'hex');
     const tokenBuf = Buffer.from(decoded.codeHash, 'hex');
     const actualBuf = Buffer.from(hashDeleteOtp(userId, cleanOtp, secret, purpose), 'hex');
@@ -193,7 +213,9 @@ export async function verifyDeleteAccountOtpChallenge(
         crypto.timingSafeEqual(tokenBuf, actualBuf);
 
     if (!matches) {
-        await store.incrementAttempts(row.id);
+        if (!store.claimAttempt) {
+            await store.incrementAttempts(row.id);
+        }
         throw new DeleteOtpError(400, 'OTP_MISMATCH', 'Incorrect verification code. Please check your email and try again.');
     }
 

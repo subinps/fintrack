@@ -65,7 +65,11 @@ export async function setApiBaseUrl(url: string | null): Promise<void> {
     }
     const base = `${protocol}://${hostWithPort}${(match[3] || '').replace(/\/+$/, '')}`;
     const resolved = normalizeApiBaseUrl(base);
-    await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, resolved);
+    canonicalBaseOverride = null;
+    await Promise.all([
+        SecureStore.setItemAsync(CUSTOM_API_URL_KEY, resolved),
+        SecureStore.deleteItemAsync(RESOLVED_CANONICAL_URL_KEY),
+    ]);
     api.defaults.baseURL = resolved;
 }
 
@@ -91,6 +95,13 @@ export function resolveRedirectedApiBaseUrl(
         if (baseParsed.protocol === 'https:' && respParsed.protocol !== 'https:') return null;
         if (respParsed.origin === baseParsed.origin) return null;
 
+        // Security: only allow canonical apex <-> www redirects on the exact same host & port.
+        // Never follow/promote redirects to arbitrary third-party origins with bearer/refresh tokens.
+        const baseHost = baseParsed.hostname.toLowerCase();
+        const respHost = respParsed.hostname.toLowerCase();
+        const sameApexWww = respHost === `www.${baseHost}` || baseHost === `www.${respHost}`;
+        if (!sameApexWww || respParsed.port !== baseParsed.port) return null;
+
         const cleanReqPath = `/${String(reqUrl ?? '').split('?')[0].replace(/^\/+/, '').replace(/^api\/?/i, '')}`;
         const expectedSuffix = cleanReqPath === '/' ? '' : cleanReqPath;
         if (expectedSuffix && !respParsed.pathname.endsWith(expectedSuffix)) return null;
@@ -109,10 +120,6 @@ async function promoteRedirectedBase(canonicalBase: string): Promise<void> {
     api.defaults.baseURL = canonicalBase;
     try {
         await SecureStore.setItemAsync(RESOLVED_CANONICAL_URL_KEY, canonicalBase);
-        const existingCustom = await SecureStore.getItemAsync(CUSTOM_API_URL_KEY);
-        if (existingCustom) {
-            await SecureStore.setItemAsync(CUSTOM_API_URL_KEY, canonicalBase);
-        }
     } catch {
         // Ignore SecureStore update errors; in-memory defaults remain updated.
     }
@@ -243,15 +250,30 @@ api.interceptors.request.use(
     async (config) => {
         // Handle dynamic baseURL (resolve persisted canonical apex->www redirect on cold wakes too)
         const customApiUrl = await SecureStore.getItemAsync(CUSTOM_API_URL_KEY);
-        if (customApiUrl) {
-            config.baseURL = normalizeApiBaseUrl(customApiUrl);
-        } else {
-            if (!canonicalBaseOverride) {
-                canonicalBaseOverride = await SecureStore.getItemAsync(RESOLVED_CANONICAL_URL_KEY);
+        if (!canonicalBaseOverride) {
+            canonicalBaseOverride = await SecureStore.getItemAsync(RESOLVED_CANONICAL_URL_KEY);
+        }
+        const configuredBase = customApiUrl ? normalizeApiBaseUrl(customApiUrl) : null;
+        if (canonicalBaseOverride && configuredBase) {
+            try {
+                const cfgParsed = new URL(configuredBase);
+                const ovrParsed = new URL(canonicalBaseOverride);
+                const cfgHost = cfgParsed.hostname.toLowerCase();
+                const ovrHost = ovrParsed.hostname.toLowerCase();
+                const sameApexWww = ovrHost === `www.${cfgHost}` || cfgHost === `www.${ovrHost}`;
+                const protocolAllowed =
+                    cfgParsed.protocol === ovrParsed.protocol ||
+                    (cfgParsed.protocol === 'http:' && ovrParsed.protocol === 'https:');
+                config.baseURL = sameApexWww && cfgParsed.port === ovrParsed.port && protocolAllowed
+                    ? canonicalBaseOverride
+                    : configuredBase;
+            } catch {
+                config.baseURL = configuredBase;
             }
-            if (canonicalBaseOverride && (!config.baseURL || config.baseURL === API_URL)) {
-                config.baseURL = canonicalBaseOverride;
-            }
+        } else if (configuredBase) {
+            config.baseURL = configuredBase;
+        } else if (canonicalBaseOverride && (!config.baseURL || config.baseURL === API_URL)) {
+            config.baseURL = canonicalBaseOverride;
         }
 
         const token = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);

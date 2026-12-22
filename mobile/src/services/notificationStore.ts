@@ -4,6 +4,13 @@ const PENDING_FILE = FileSystem.documentDirectory + 'pending_notifications.json'
 const WHITELIST_FILE = FileSystem.documentDirectory + 'whitelisted_apps.json';
 const MAX_PENDING = 200;
 
+let pendingWriteChain: Promise<unknown> = Promise.resolve();
+function withPendingWriteLock<T>(task: () => Promise<T>): Promise<T> {
+    const next = pendingWriteChain.then(task, task);
+    pendingWriteChain = next.catch(() => undefined);
+    return next;
+}
+
 
 export interface PendingNotification {
     id: string;
@@ -67,25 +74,31 @@ export const NotificationStore = {
     },
 
     async addPending(notification: Omit<PendingNotification, 'id' | 'timestamp'>) {
-        const list = await this.getPending();
-        const newNotif: PendingNotification = {
-            id: Date.now().toString() + Math.random().toString(36).substr(2, 5),
-            timestamp: new Date().toISOString(),
-            ...notification
-        };
-        // Prepend and keep a bounded queue: an offline device can capture
-        // thousands of bank alerts, and every write re-serialises the file.
-        await this.writeJSON(PENDING_FILE, [newNotif, ...list].slice(0, MAX_PENDING));
+        return withPendingWriteLock(async () => {
+            const list = await this.getPending();
+            const newNotif: PendingNotification = {
+                id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+                timestamp: new Date().toISOString(),
+                ...notification
+            };
+            // Prepend and keep a bounded queue: an offline device can capture
+            // thousands of bank alerts, and every write re-serialises the file.
+            await this.writeJSON(PENDING_FILE, [newNotif, ...list].slice(0, MAX_PENDING));
+        });
     },
 
     async removePending(ids: string[]) {
-        const list = await this.getPending();
-        const filtered = list.filter(n => !ids.includes(n.id));
-        await this.writeJSON(PENDING_FILE, filtered);
+        return withPendingWriteLock(async () => {
+            const list = await this.getPending();
+            const filtered = list.filter(n => !ids.includes(n.id));
+            await this.writeJSON(PENDING_FILE, filtered);
+        });
     },
 
     async clearPending() {
-        await this.writeJSON(PENDING_FILE, []);
+        return withPendingWriteLock(async () => {
+            await this.writeJSON(PENDING_FILE, []);
+        });
     },
 
     // --- Whitelisted Apps ---

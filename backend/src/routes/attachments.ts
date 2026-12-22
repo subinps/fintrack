@@ -179,11 +179,12 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
                     };
                 }
             }
+            const safeFilename = req.file!.originalname.replace(/[\r\n\0/\\]+/g, '_').slice(0, 160);
             const attachment = await tx.attachment.create({
                 data: {
                     userId: req.user!.id,
                     transactionId: transactionId ?? null,
-                    filename: req.file!.originalname.slice(0, 160),
+                    filename: safeFilename,
                     mimeType: req.file!.mimetype,
                     sizeBytes: req.file!.size,
                     ...(userBackend ? { storageBackend: userBackend.provider } : {}),
@@ -202,7 +203,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         // no attachment points at nothing.
         if (userBackend) {
             try {
-                const { remoteKey } = await userBackend.upload(req.file!.originalname.slice(0, 160), req.file.buffer, req.file.mimetype);
+                const { remoteKey } = await userBackend.upload(attachment.filename, req.file.buffer, req.file.mimetype);
                 await prisma.attachment.update({ where: { id: attachment.id }, data: { storageKey: remoteKey, storageBackend: userBackend.provider } });
             } catch (uploadError) {
                 await prisma.attachment.deleteMany({ where: { id: attachment.id, userId: req.user!.id } });

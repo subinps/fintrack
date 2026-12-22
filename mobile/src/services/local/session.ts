@@ -62,6 +62,8 @@ export async function startLocalSession(name: string, options: StartLocalSession
     });
     const { runDueRules } = require('./recurring');
     await mutate((state) => runDueRules(state));
+    const { sweepDueLocalAutomations } = require('./automations');
+    await sweepDueLocalAutomations().catch(() => undefined);
     return displayName;
 }
 

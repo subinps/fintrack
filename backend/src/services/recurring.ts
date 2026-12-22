@@ -323,25 +323,50 @@ function clampedMonthlyDates(rule: Pick<RecurringRule, 'rrule' | 'startDate' | '
     return dates;
 }
 
-/** rrule instances are built from the stored rule string anchored at startDate (floating UTC days). */
-export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, from: Date, until: Date, limit = 400): Date[] {
-    const clampDay = monthEndClampDay(rule.rrule);
-    if (clampDay !== null) return clampedMonthlyDates(rule, clampDay, startOfUtcDay(from), until, limit);
-    const stored = rule.rrule.trim().replace(/^RRULE:/i, '');
+const ALLOWED_RRULE_FREQS = new Set<number>([RRule.YEARLY, RRule.MONTHLY, RRule.WEEKLY, RRule.DAILY]);
+
+export function parseSafeRRuleOptions(raw: string): Partial<import('rrule').Options> | null {
+    const cleaned = raw.trim().replace(/^RRULE:/i, '');
+    if (!cleaned || cleaned.length > 300) return null;
     let options: Partial<import('rrule').Options>;
     try {
-        options = RRule.parseString(stored);
+        options = RRule.parseString(cleaned);
     } catch {
-        return [];
+        return null;
     }
+    if (options.freq === undefined || !ALLOWED_RRULE_FREQS.has(options.freq)) {
+        return null;
+    }
+    if (options.interval != null && (!Number.isInteger(options.interval) || options.interval < 1 || options.interval > 1000)) {
+        return null;
+    }
+    if (options.count != null && (!Number.isInteger(options.count) || options.count < 1 || options.count > 10_000)) {
+        return null;
+    }
+    return options;
+}
+
+/** rrule instances are built from the stored rule string anchored at startDate (floating UTC days). */
+export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, from: Date, until: Date, limit = 400): Date[] {
+    const safeLimit = Math.max(0, Math.min(limit, 1000));
+    if (safeLimit === 0) return [];
+    const clampDay = monthEndClampDay(rule.rrule);
+    if (clampDay !== null) return clampedMonthlyDates(rule, clampDay, startOfUtcDay(from), until, safeLimit);
+    const options = parseSafeRRuleOptions(rule.rrule);
+    if (!options) return [];
     options.dtstart = startOfUtcDay(rule.startDate);
     const rrule = new RRule(options);
-    const dates = rrule.between(startOfUtcDay(from), until, true).map(startOfUtcDay);
     const lowerBound = startOfUtcDay(from).getTime();
-    return dates
-        .filter((date) => date.getTime() >= lowerBound)
-        .filter((date) => !rule.endDate || date.getTime() <= startOfUtcDay(rule.endDate).getTime())
-        .slice(0, limit);
+    const endDayLimit = rule.endDate ? startOfUtcDay(rule.endDate).getTime() : Number.POSITIVE_INFINITY;
+    const rawEndBound = rule.endDate
+        ? Math.min(until.getTime(), endDayLimit + 86_400_000 - 1)
+        : until.getTime();
+    const effectiveUntil = new Date(rawEndBound);
+    if (effectiveUntil.getTime() < lowerBound) return [];
+    return rrule
+        .between(startOfUtcDay(from), effectiveUntil, true, (_date, i) => i < safeLimit)
+        .map(startOfUtcDay)
+        .filter((date) => date.getTime() >= lowerBound && date.getTime() <= endDayLimit);
 }
 
 /** First occurrence on/after `date` (inclusive — a rule starting today runs today, P2-12). */
@@ -482,7 +507,7 @@ export type ProcessResult = {
     nextRunAt: Date | null;
     locked?: boolean;
     /** P2-12: distinct run outcome so callers never toast success on a no-op. */
-    status: 'processed' | 'no-occurrences-due' | 'inactive' | 'locked' | 'not-found';
+    status: 'processed' | 'no-occurrences-due' | 'inactive' | 'invalid-rule' | 'locked' | 'not-found';
     message: string;
 };
 
@@ -519,6 +544,13 @@ export async function processRecurringRule(
         if (!rule.isActive) { outcome.status = 'inactive'; outcome.message = 'Rule is paused; nothing was posted'; outcome.nextRunAt = rule.nextRunAt; return; }
 
         const today = todayInZone(rule.timezone, now);
+        // Guard against legacy/incompatible stored RRULEs so they are skipped loudly instead of silently deactivated.
+        if (monthEndClampDay(rule.rrule) === null && !parseSafeRRuleOptions(rule.rrule)) {
+            outcome.status = 'invalid-rule';
+            outcome.message = 'Repeat rule uses unsupported options and was not auto-posted';
+            outcome.nextRunAt = rule.nextRunAt;
+            return;
+        }
         const dueDates = dueDatesForRule(rule, rule.nextRunAt, today);
         if (dueDates.length === 0) {
             outcome.status = 'no-occurrences-due';

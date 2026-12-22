@@ -33,6 +33,17 @@ function readQuantifier(pattern: string, start: number): { end: number; multiply
     return null;
 }
 
+function findCharClassEnd(pattern: string, start: number): number {
+    for (let i = start; i < pattern.length; i += 1) {
+        if (pattern[i] === '\\') {
+            i += 1;
+            continue;
+        }
+        if (pattern[i] === ']') return i;
+    }
+    return -1;
+}
+
 /**
  * Validates user-supplied rule regular expressions against catastrophic
  * backtracking (nested quantifiers, quantified alternations, lookarounds,
@@ -48,6 +59,7 @@ export function compileSafeRegex(pattern: string): { ok: true; regex: RegExp } |
 
     const frames: GroupFrame[] = [{ hasInnerQuantifier: false, hasAlternation: false }];
     let inCharClass = false;
+    let isBroadCharClass = false;
     let wildcardQuantifiers = 0;
 
     for (let i = 0; i < pattern.length; i += 1) {
@@ -76,15 +88,29 @@ export function compileSafeRegex(pattern: string): { ok: true; regex: RegExp } |
                 const q = readQuantifier(pattern, i + 1);
                 if (q) {
                     if (q.exceedsBound) return { ok: false, error: 'Repetition count is too large.' };
+                    if (q.multiplying && isBroadCharClass) {
+                        wildcardQuantifiers += 1;
+                        if (wildcardQuantifiers > MAX_WILDCARD_QUANTIFIERS) {
+                            return { ok: false, error: 'Too many unbounded wildcards in pattern.' };
+                        }
+                    }
                     frames[frames.length - 1].hasInnerQuantifier = true;
                     i = q.end - 1;
                 }
+                isBroadCharClass = false;
             }
             continue;
         }
 
         if (ch === '[') {
             inCharClass = true;
+            const classClose = findCharClassEnd(pattern, i + 1);
+            const body = classClose > i ? pattern.slice(i + 1, classClose) : '';
+            isBroadCharClass =
+                body.startsWith('^') ||
+                body.includes('\\s') && body.includes('\\S') ||
+                body.includes('\\d') && body.includes('\\D') ||
+                body.includes('\\w') && body.includes('\\W');
             continue;
         }
 
@@ -112,8 +138,13 @@ export function compileSafeRegex(pattern: string): { ok: true; regex: RegExp } |
                 }
                 frames[frames.length - 1].hasInnerQuantifier = true;
                 i = q.end - 1;
-            } else if (closed.hasInnerQuantifier) {
-                frames[frames.length - 1].hasInnerQuantifier = true;
+            } else {
+                if (closed.hasInnerQuantifier) {
+                    frames[frames.length - 1].hasInnerQuantifier = true;
+                }
+                if (closed.hasAlternation) {
+                    frames[frames.length - 1].hasAlternation = true;
+                }
             }
             continue;
         }

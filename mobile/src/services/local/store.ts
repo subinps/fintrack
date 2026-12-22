@@ -319,6 +319,37 @@ export interface PlanWarningDoc {
     createdAt: string;
 }
 
+export interface AutomationDoc {
+    id: string;
+    name: string;
+    description: string | null;
+    triggerType: 'MANUAL' | 'SCHEDULE' | 'EVENT' | 'WEBHOOK';
+    triggerConfig: { cron?: string; events?: string[] };
+    script: string;
+    variables: Record<string, string | number>;
+    secretKeys: string[];
+    isActive: boolean;
+    failCount: number;
+    lastRunAt: string | null;
+    lastRunStatus: 'OK' | 'FAILED' | 'DRY_RUN' | 'SKIPPED' | null;
+    archivedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AutomationRunDoc {
+    id: string;
+    automationId: string;
+    trigger: string;
+    status: 'OK' | 'FAILED' | 'DRY_RUN' | 'SKIPPED';
+    logs: string[];
+    error: string | null;
+    transactionIds: number[];
+    durationMs: number;
+    isDryRun: boolean;
+    createdAt: string;
+}
+
 export interface Db {
     version: number;
     accounts: AccountDoc[];
@@ -347,6 +378,8 @@ export interface Db {
     importViews?: ImportViewDoc[];
     reconciled: ReconciledDoc[];
     attachments?: AttachmentDoc[];
+    automations?: AutomationDoc[];
+    automationRuns?: AutomationRunDoc[];
     sequences: Record<string, number>;
     meta: Record<string, string>;
 }

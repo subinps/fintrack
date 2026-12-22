@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { isSuspendedCached } from '../lib/admin-access';
-import { isTokenVersionStale } from '../lib/token-version';
+import { isTokenVersionStale, TokenVersionUnavailableError } from '../lib/token-version';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -56,8 +56,15 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
         // Token version (M2): password change/reset, suspension and credential
         // revocation bump the version, killing outstanding access tokens now
         // instead of at their 15-minute expiry.
-        if (await isTokenVersionStale(verified.id, verified.tv)) {
-            return res.status(401).json({ error: 'Session revoked. Please sign in again.', code: 'TOKEN_REVOKED' });
+        try {
+            if (await isTokenVersionStale(verified.id, verified.tv)) {
+                return res.status(401).json({ error: 'Session revoked. Please sign in again.', code: 'TOKEN_REVOKED' });
+            }
+        } catch (err) {
+            if (err instanceof TokenVersionUnavailableError) {
+                return res.status(503).json({ error: 'Service temporarily unavailable. Please retry.', code: 'SERVICE_UNAVAILABLE' });
+            }
+            throw err;
         }
 
         req.user = { id: verified.id, email: verified.email };

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { RRule } from 'rrule';
 import { prisma } from '../../lib/prisma';
-import { dayKey, cashFlowForecast, nextDueAfter, processRecurringRule, suggestRecurring, todayInZone } from '../../services/recurring';
-import { isDraftToken, isoDay, parseDate, type ToolContext } from '../lib';
+import { dayKey, cashFlowForecast, nextDueAfter, parseSafeRRuleOptions, processRecurringRule, suggestRecurring, todayInZone } from '../../services/recurring';
+import { assertMoneyOutAllowed, isDraftToken, isoDay, parseDate, type ToolContext } from '../lib';
 
 const ruleRef = z.union([z.string().trim().min(1), z.number().int().positive()]).describe('Recurring rule id or name');
 
@@ -52,12 +52,8 @@ export function registerRecurringTools({ userId, token, read, write }: ToolConte
         async (input: any) => {
             const existing = await resolveRule(userId, input.rule);
             const rrule = (input.rrule ?? existing.rrule).replace(/^RRULE:/i, '');
-            if (input.rrule) {
-                try {
-                    RRule.parseString(rrule);
-                } catch {
-                    throw new Error(`Could not understand the schedule "${input.rrule}". Use an RFC 5545 rule such as FREQ=MONTHLY;BYMONTHDAY=5`);
-                }
+            if (input.rrule && !parseSafeRRuleOptions(rrule)) {
+                throw new Error(`Could not understand the schedule "${input.rrule}". Use DAILY, WEEKLY, MONTHLY, or YEARLY frequency.`);
             }
             const endDate = input.end_date === undefined ? existing.endDate : input.end_date ? parseDate(input.end_date) : null;
             const scheduleChanged =
@@ -192,8 +188,10 @@ export function registerRecurringTools({ userId, token, read, write }: ToolConte
                 include: { splits: true },
             });
             if (!tx) throw new Error(`Transaction ${input.transaction_id} not found`);
+            assertMoneyOutAllowed(token, tx.splits.map((s) => ({ accountId: s.accountId, amount: s.amount })));
             const cleaned = input.rrule.replace(/^RRULE:/i, '');
-            const ruleObj = RRule.parseString(cleaned);
+            const ruleObj = parseSafeRRuleOptions(cleaned);
+            if (!ruleObj) throw new Error('Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency.');
             const rrule = new RRule(ruleObj);
             const start = new Date();
             const created = await prisma.recurringRule.create({

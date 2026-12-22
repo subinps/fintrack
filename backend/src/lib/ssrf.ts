@@ -180,7 +180,7 @@ export function validateSafeExternalUrl(rawUrl: string, options?: SafeUrlOptions
         throw new Error('URLs must not include embedded credentials.');
     }
 
-    const host = stripBracketsAndZone(parsed.hostname);
+    const host = stripBracketsAndZone(parsed.hostname).replace(/\.+$/, '');
     if (!host) {
         throw new Error(options?.errorMessage ?? 'URL must include a hostname.');
     }
@@ -299,7 +299,8 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
         return res;
     }
 
-    const pinned = await resolveAndPinExternalHost(parsed.hostname, { allowLoopback, lookupFn });
+    const cleanHostname = stripBracketsAndZone(parsed.hostname);
+    const pinned = await resolveAndPinExternalHost(cleanHostname, { allowLoopback, lookupFn });
     const transport = parsed.protocol === 'https:' ? https : http;
 
     const headerMap: Record<string, string> = {};
@@ -329,12 +330,12 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
         const req = transport.request(
             {
                 protocol: parsed.protocol,
-                hostname: parsed.hostname,
+                hostname: cleanHostname,
                 port: parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80,
                 path: `${parsed.pathname}${parsed.search}`,
                 method: init.method ?? 'GET',
                 headers: headerMap,
-                servername: parsed.protocol === 'https:' ? parsed.hostname : undefined,
+                servername: parsed.protocol === 'https:' && net.isIP(cleanHostname) === 0 ? cleanHostname : undefined,
                 lookup: (_hostname, opts, cb) => {
                     if (opts && (opts as { all?: boolean }).all) {
                         (cb as unknown as (e: null, addrs: Array<{ address: string; family: number }>) => void)(null, [
@@ -389,12 +390,19 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
             },
         );
 
+        const wallClockTimer = setTimeout(() => {
+            req.destroy(new Error(`External request timed out after ${timeoutMs}ms.`));
+        }, timeoutMs);
+        wallClockTimer.unref?.();
+        req.once('close', () => clearTimeout(wallClockTimer));
+
         req.setTimeout(timeoutMs, () => {
             req.destroy(new Error(`External request timed out after ${timeoutMs}ms.`));
         });
 
         if (init.signal) {
             if (init.signal.aborted) {
+                clearTimeout(wallClockTimer);
                 req.destroy(new Error('External request aborted.'));
                 return;
             }

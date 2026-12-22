@@ -48,7 +48,9 @@ function requireAuthInClosedProdCatalog(
 
 router.get('/routes', readLimiter, requireAuthInClosedProdCatalog, (req, res) => {
     const routes = collectRoutes(req.app);
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    const publicCatalog = process.env.PUBLIC_API_CATALOG?.trim().toLowerCase() === 'true';
+    const isAuthGated = process.env.NODE_ENV === 'production' && !publicCatalog;
+    res.setHeader('Cache-Control', isAuthGated ? 'private, no-store' : 'public, max-age=300');
     res.json({ data: { routes, counts: { total: routes.length } } });
 });
 

@@ -2,22 +2,31 @@ import * as FileSystem from 'expo-file-system';
 import type { QueryClient } from '@tanstack/react-query';
 import { Platform } from 'react-native';
 import * as SecureStore from './secureStore';
-import { clearTokens } from './api';
+import { clearTokens, setApiBaseUrl } from './api';
 import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
 import { clearChatThreads } from '../services/chatHistory';
+import { resetActiveAiChatState } from '../services/activeAiChat';
+import { clearNativeShare } from '../services/shareIntent';
 import { wipeLocalStore } from '../services/local/store';
 import { clearHomeWidgets } from '../services/widgets';
 import { clearOutbox } from '../services/outbox';
 import { clearPersistedQueryCache } from '../services/queryCachePersistence';
 
-const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token'] as const;
+const SESSION_KEYS = ['user', 'app_mode', 'expo_push_token', 'fynd_google_pkce_verifier'] as const;
 const ACCOUNT_CACHE_KEYS = [
   'biometric_enabled',
+  'biometric_only',
+  'biometric_grace_seconds',
+  'notification_keyword_filter_enabled',
   'modules_onboarded',
   'fynd.ledger_onboarded',
   'start_tab',
   'notification_keywords',
   'notification_ignored_keywords',
+  'custom_api_url',
+  'resolved_canonical_api_url',
+  'pending_local_migration',
+  'local_migration_done',
   ...ALL_AI_SECURE_KEYS,
 ] as const;
 
@@ -43,10 +52,11 @@ export async function clearClientSessionAndCache(
   const { wipePreferences = false, clearAiSecrets = true } = options;
 
   queryClient.clear();
+  resetActiveAiChatState();
   await clearTokens().catch(() => undefined);
   // Offline plumbing is account-scoped: queued writes must never replay into
   // a different account, and persisted reads must not outlive the session.
-  await Promise.allSettled([clearOutbox(), clearPersistedQueryCache()]);
+  await Promise.allSettled([clearOutbox(), clearPersistedQueryCache(), clearNativeShare(null)]);
 
   const keysToDelete: string[] = [...SESSION_KEYS];
   if (clearAiSecrets && !wipePreferences) {
@@ -106,6 +116,7 @@ export async function clearClientSessionAndCache(
 
   await Promise.allSettled([
     wipeLocalStore(),
+    setApiBaseUrl(null),
     ...ACCOUNT_CACHE_KEYS.map((key) => SecureStore.deleteItemAsync(key)),
   ]);
 

@@ -9,6 +9,7 @@ import { canonicalLabel, canonicalSubType, isSystemCategory } from '../lib/categ
 import { strictLimiter } from '../lib/validation';
 import { assertBalanced, diffTransactionSnapshots, resolvePostDate, resolveUserTimeZone } from '../services/ledger';
 import { resetUserFinancialData } from '../lib/reset-user-data';
+import { USER_STEP_UP_HEADER, verifyBoundStepUpToken } from '../lib/stepup';
 import multer from 'multer';
 
 const router = createAsyncRouter();
@@ -482,6 +483,22 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
             return res.status(400).json({ error: 'No file uploaded' });
         }
         const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
+        if (mode === 'replace') {
+            const header = req.headers[USER_STEP_UP_HEADER];
+            const stepUpToken = Array.isArray(header) ? header[0] : header;
+            const stepUpResult = await verifyBoundStepUpToken('user-stepup', stepUpToken, userId, {
+                action: 'data.replace',
+                targetId: '',
+                singleUse: true,
+            }).catch(() => ({ ok: false as const }));
+            if (!stepUpResult.ok) {
+                return res.status(403).json({
+                    error: 'Confirm your identity again before replacing all account data.',
+                    code: 'STEP_UP_REQUIRED',
+                    stepUp: { action: 'data.replace', targetId: '' },
+                });
+            }
+        }
 
         const fileContent = req.file.buffer.toString('utf-8');
         let raw: unknown;
@@ -547,6 +564,36 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
             transactionsPosted: 0, transactionsDeduped: 0,
             goals: 0, budgets: 0, budgetPlans: 0, recurringRules: 0, splitGroups: 0, automations: 0,
         };
+
+        const assertAcyclic = (nodes: ReadonlyArray<{ id?: string | null; parentId?: string | null }>, label: string): string | null => {
+            const parentById = new Map<string, string>();
+            for (const node of nodes) {
+                if (node.id && node.parentId) parentById.set(node.id, node.parentId);
+            }
+            const state = new Map<string, 1 | 2>();
+            for (const id of parentById.keys()) {
+                let curr: string | undefined = id;
+                const path: string[] = [];
+                while (curr && state.get(curr) !== 2) {
+                    if (state.get(curr) === 1) {
+                        return `Backup contains a cyclic parentId reference in ${label}.`;
+                    }
+                    state.set(curr, 1);
+                    path.push(curr);
+                    curr = parentById.get(curr);
+                }
+                for (const visited of path) state.set(visited, 2);
+            }
+            return null;
+        };
+        for (const budget of data.budgets ?? []) {
+            const cycleError = assertAcyclic(budget.items ?? [], 'budget items');
+            if (cycleError) return res.status(400).json({ error: cycleError });
+        }
+        for (const plan of data.budgetPlans ?? []) {
+            const cycleError = assertAcyclic(plan.lines ?? [], 'budget plan lines');
+            if (cycleError) return res.status(400).json({ error: cycleError });
+        }
 
         if (mode === 'replace') {
             await resetUserFinancialData(userId);
@@ -672,28 +719,39 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                     },
                 });
                 const itemIdMap = new Map<string, string>();
+                const visitingItems = new Set<string>();
                 const items = budget.items ?? [];
                 const createItem = async (item: (typeof items)[number]): Promise<string> => {
                     if (item.id && itemIdMap.has(item.id)) return itemIdMap.get(item.id)!;
-                    let parentId: string | null = null;
-                    if (item.parentId) {
-                        const parent = items.find((i) => i.id === item.parentId);
-                        if (parent) parentId = await createItem(parent);
+                    if (item.id) {
+                        if (visitingItems.has(item.id)) {
+                            throw new Error('Cyclic parentId detected in budget items.');
+                        }
+                        visitingItems.add(item.id);
                     }
-                    const row = await tx.budgetItem.create({
-                        data: {
-                            budgetId: created.id,
-                            name: item.name ?? null,
-                            accountId: mapAccount(item.accountId),
-                            tag: item.tag ?? null,
-                            amountPaise: item.amountPaise ?? 0n,
-                            percent: item.percent ?? null,
-                            parentId,
-                            alertAt: item.alertAt ?? [50, 80, 100],
-                        },
-                    });
-                    if (item.id) itemIdMap.set(item.id, row.id);
-                    return row.id;
+                    try {
+                        let parentId: string | null = null;
+                        if (item.parentId) {
+                            const parent = items.find((i) => i.id === item.parentId);
+                            if (parent) parentId = await createItem(parent);
+                        }
+                        const row = await tx.budgetItem.create({
+                            data: {
+                                budgetId: created.id,
+                                name: item.name ?? null,
+                                accountId: mapAccount(item.accountId),
+                                tag: item.tag ?? null,
+                                amountPaise: item.amountPaise ?? 0n,
+                                percent: item.percent ?? null,
+                                parentId,
+                                alertAt: item.alertAt ?? [50, 80, 100],
+                            },
+                        });
+                        if (item.id) itemIdMap.set(item.id, row.id);
+                        return row.id;
+                    } finally {
+                        if (item.id) visitingItems.delete(item.id);
+                    }
                 };
                 for (const item of items) await createItem(item);
                 budgetKeys.add(key);
@@ -721,30 +779,41 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
                     },
                 });
                 const lineIdMap = new Map<string, string>();
+                const visitingLines = new Set<string>();
                 const lines = plan.lines ?? [];
                 const createLine = async (line: (typeof lines)[number]): Promise<string> => {
                     if (line.id && lineIdMap.has(line.id)) return lineIdMap.get(line.id)!;
-                    let parentId: string | null = null;
-                    if (line.parentId) {
-                        const parent = lines.find((l) => l.id === line.parentId);
-                        if (parent) parentId = await createLine(parent);
+                    if (line.id) {
+                        if (visitingLines.has(line.id)) {
+                            throw new Error('Cyclic parentId detected in budget plan lines.');
+                        }
+                        visitingLines.add(line.id);
                     }
-                    const row = await tx.budgetLine.create({
-                        data: {
-                            planId: created.id,
-                            parentId,
-                            accountIds: (line.accountIds ?? []).map((id) => mapAccount(id)).filter((id): id is number => id != null),
-                            label: line.label ?? null,
-                            percent: line.percent ?? null,
-                            targetPaise: line.targetPaise ?? 0n,
-                            rollover: line.rollover ?? false,
-                            rolloverCapPaise: line.rolloverCapPaise ?? null,
-                            order: line.order ?? 0,
-                            notes: line.notes ?? null,
-                        },
-                    });
-                    if (line.id) lineIdMap.set(line.id, row.id);
-                    return row.id;
+                    try {
+                        let parentId: string | null = null;
+                        if (line.parentId) {
+                            const parent = lines.find((l) => l.id === line.parentId);
+                            if (parent) parentId = await createLine(parent);
+                        }
+                        const row = await tx.budgetLine.create({
+                            data: {
+                                planId: created.id,
+                                parentId,
+                                accountIds: (line.accountIds ?? []).map((id) => mapAccount(id)).filter((id): id is number => id != null),
+                                label: line.label ?? null,
+                                percent: line.percent ?? null,
+                                targetPaise: line.targetPaise ?? 0n,
+                                rollover: line.rollover ?? false,
+                                rolloverCapPaise: line.rolloverCapPaise ?? null,
+                                order: line.order ?? 0,
+                                notes: line.notes ?? null,
+                            },
+                        });
+                        if (line.id) lineIdMap.set(line.id, row.id);
+                        return row.id;
+                    } finally {
+                        if (line.id) visitingLines.delete(line.id);
+                    }
                 };
                 for (const line of lines) await createLine(line);
                 for (const week of plan.weeks ?? []) {

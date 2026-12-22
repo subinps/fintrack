@@ -1751,7 +1751,7 @@ export function AiAgentWorkspace({
                   <Label htmlFor="ai-provider-select" className="text-[12px] font-medium text-foreground">
                     AI Provider
                   </Label>
-                  {activePreset?.keyUrl ? (
+                  {activePreset?.keyUrl && /^https:\/\//i.test(activePreset.keyUrl) ? (
                     <a
                       href={activePreset.keyUrl}
                       target="_blank"

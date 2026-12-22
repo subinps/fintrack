@@ -2,6 +2,7 @@ import { Db, ImportRuleDoc, ImportViewDoc, money, mutate, nextId, nextKey, paise
 import { ApiError, LARGE_AMOUNT_THRESHOLD_PAISE, createAccount, postLines } from './ledger';
 import { canonicalSubType } from '../../lib/categories';
 import { compileSafeRegex, MAX_RULE_PATTERN_LENGTH, testSafeRegex } from '../../lib/safeRegex';
+import { decodeBase64ToBytes, xlsxBytesToCsv } from './xlsx';
 
 export interface ParsedRow {
     index: number;
@@ -87,8 +88,39 @@ function pick(headers: string[], keys: string[]) {
     return headers.find((header) => keys.includes(header.trim().toLowerCase())) ?? null;
 }
 
+function splitCsvRecords(text: string): string[] {
+    const records: string[] = [];
+    let current = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quoted) {
+            current += ch;
+            if (ch === '"' && text[i + 1] === '"') {
+                current += text[i + 1];
+                i += 1;
+            } else if (ch === '"') {
+                quoted = false;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            quoted = true;
+            current += ch;
+        } else if (ch === '\r' || ch === '\n') {
+            if (ch === '\r' && text[i + 1] === '\n') i += 1;
+            if (current.trim() !== '') records.push(current);
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    if (current.trim() !== '') records.push(current);
+    return records;
+}
+
 export function parseCsv(text: string, source: 'CSV' | 'XLSX' = 'CSV'): { headers: string[]; rows: ParsedRow[] } {
-    const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+    const lines = splitCsvRecords(text);
     if (lines.length === 0) throw new ApiError(400, 'The file is empty');
     const delimiter = detectDelimiter(lines[0]);
     const headers = splitCsvLine(lines[0], delimiter).map((cell) => cell.replace(/^\ufeff/, ''));
@@ -155,16 +187,54 @@ export function parseOfx(text: string): { headers: string[]; rows: ParsedRow[] }
     return { headers: ['date', 'description', 'amount'], rows };
 }
 
-export async function readUpload(upload: unknown): Promise<{ name: string; text: string }> {
+export async function readUpload(upload: unknown): Promise<{ name: string; text: string; isXlsx?: boolean }> {
     if (!upload) throw new ApiError(400, 'Choose a file to import');
-    if (typeof upload === 'string') return { name: 'statement.csv', text: upload };
-    const record = upload as { content?: string; filename?: string; name?: string; text?: () => Promise<string>; uri?: string };
-    if (typeof record.content === 'string') return { name: record.filename ?? record.name ?? 'statement.csv', text: record.content };
-    if (typeof record.text === 'function') return { name: record.name ?? 'statement.csv', text: await record.text() };
+    if (typeof upload === 'string') return { name: 'statement.csv', text: upload, isXlsx: false };
+    const record = upload as {
+        content?: string;
+        base64?: string;
+        bytes?: Uint8Array | ArrayBuffer;
+        filename?: string;
+        name?: string;
+        text?: () => Promise<string>;
+        arrayBuffer?: () => Promise<ArrayBuffer>;
+        uri?: string;
+    };
+    const name = record.filename ?? record.name ?? 'statement.csv';
+    const lower = name.toLowerCase();
+    const isXlsx = lower.endsWith('.xlsx');
+    if (lower.endsWith('.xls')) {
+        throw new ApiError(400, 'Legacy .xls files are not supported offline. Save as .xlsx or .csv and try again.');
+    }
+    if (isXlsx) {
+        try {
+            let bytes: Uint8Array;
+            if (record.bytes instanceof Uint8Array) bytes = record.bytes;
+            else if (record.bytes instanceof ArrayBuffer) bytes = new Uint8Array(record.bytes);
+            else if (typeof record.base64 === 'string') bytes = decodeBase64ToBytes(record.base64);
+            else if (typeof record.arrayBuffer === 'function') bytes = new Uint8Array(await record.arrayBuffer());
+            else if (record.uri) {
+                const fileSystem = require('expo-file-system');
+                const encoding = fileSystem.EncodingType?.Base64 ?? 'base64';
+                const b64 = await fileSystem.readAsStringAsync(record.uri, { encoding });
+                bytes = decodeBase64ToBytes(b64);
+            } else if (typeof record.content === 'string') {
+                bytes = decodeBase64ToBytes(record.content);
+            } else {
+                throw new ApiError(400, 'That .xlsx file could not be read');
+            }
+            return { name, text: xlsxBytesToCsv(bytes), isXlsx: true };
+        } catch (error) {
+            if (error instanceof ApiError) throw error;
+            throw new ApiError(400, error instanceof Error ? error.message : 'Could not parse .xlsx spreadsheet');
+        }
+    }
+    if (typeof record.content === 'string') return { name, text: record.content, isXlsx: false };
+    if (typeof record.text === 'function') return { name, text: await record.text(), isXlsx: false };
     if (record.uri) {
         const fileSystem = require('expo-file-system');
         const text = await fileSystem.readAsStringAsync(record.uri);
-        return { name: record.name ?? 'statement.csv', text };
+        return { name, text, isXlsx: false };
     }
     throw new ApiError(400, 'That file could not be read');
 }
@@ -201,7 +271,8 @@ export async function previewImport(accountId: number, upload: unknown) {
     if (!data.accounts.some((account) => account.id === accountId)) throw new ApiError(404, 'Account not found');
     const file = await readUpload(upload);
     const lower = file.name.toLowerCase();
-    const parsed = lower.endsWith('.ofx') || lower.endsWith('.qfx') || /<ofx/i.test(file.text.slice(0, 400)) ? parseOfx(file.text) : parseCsv(file.text);
+    const isOfx = !file.isXlsx && (lower.endsWith('.ofx') || lower.endsWith('.qfx') || /<ofx/i.test(file.text.slice(0, 400)));
+    const parsed = isOfx ? parseOfx(file.text) : parseCsv(file.text, file.isXlsx ? 'XLSX' : 'CSV');
     const duplicates = existingRows(data, accountId);
 
     const rows = parsed.rows.slice(0, 500).map((row) => {
@@ -228,7 +299,7 @@ export async function previewImport(accountId: number, upload: unknown) {
 
     const valid = rows.filter((row) => !row.error);
     return {
-        source: /<ofx/i.test(file.text.slice(0, 400)) ? 'OFX' : 'CSV',
+        source: isOfx ? 'OFX' : file.isXlsx ? 'XLSX' : 'CSV',
         headers: parsed.headers,
         mapping: { date: 'date', description: 'description', amount: 'amount' },
         rows,
@@ -457,16 +528,10 @@ const normHeader = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' '
 
 export async function importAccounts(upload: unknown) {
     const file = await readUpload(upload);
-    if (/\.xlsx?$/i.test(file.name)) {
-        throw new ApiError(
-            400,
-            'Offline local mode imports CSV spreadsheets - export as CSV or use a fynd.money server for .xlsx.',
-        );
+    if (/\.xls$/i.test(file.name)) {
+        throw new ApiError(400, 'Legacy .xls files are not supported offline. Save as .xlsx or .csv and try again.');
     }
-    const lines = file.text
-        .replace(/^\uFEFF/, '')
-        .split(/\r\n|\n|\r/)
-        .filter((line) => line.trim().length > 0);
+    const lines = splitCsvRecords(file.text.replace(/^\uFEFF/, ''));
     if (lines.length < 2) {
         throw new ApiError(400, 'Add a header row and at least one account row to the CSV file.');
     }

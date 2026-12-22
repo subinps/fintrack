@@ -1,4 +1,5 @@
 import { logger } from '../lib/logger';
+import { maskEmailAddress } from '../lib/delete-otp';
 import { sendMail } from '../lib/mailer';
 import { enqueue, isQueueStarted, QUEUES } from '../lib/queue';
 
@@ -12,7 +13,7 @@ export async function queueEmail(to: string, subject: string, html: string): Pro
     if (isQueueStarted()) {
         const jobId = await enqueue(QUEUES.email, { to, subject, html });
         if (jobId) return;
-        logger.warn({ to, subject }, 'email queue unavailable; sending inline');
+        logger.warn({ to: maskEmailAddress(to) }, 'email queue unavailable; sending inline');
     }
     await sendMail(to, subject, html);
 }

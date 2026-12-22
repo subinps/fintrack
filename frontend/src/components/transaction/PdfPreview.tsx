@@ -13,9 +13,38 @@ interface PdfPageCanvasProps {
 }
 
 function PdfPageCanvas({ doc, pageNumber, scale }: PdfPageCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [shouldRender, setShouldRender] = useState(pageNumber <= 2);
 
   useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldRender(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setShouldRender(entry.isIntersecting || pageNumber <= 2);
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [pageNumber]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!shouldRender) {
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      return;
+    }
+
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
 
@@ -23,19 +52,19 @@ function PdfPageCanvas({ doc, pageNumber, scale }: PdfPageCanvasProps) {
       .getPage(pageNumber)
       .then((page) => {
         if (cancelled) return;
-        const canvas = canvasRef.current;
-        if (!canvas) return;
+        const targetCanvas = canvasRef.current;
+        if (!targetCanvas) return;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale });
-        canvas.width = Math.floor(viewport.width * dpr);
-        canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        targetCanvas.width = Math.floor(viewport.width * dpr);
+        targetCanvas.height = Math.floor(viewport.height * dpr);
+        targetCanvas.style.width = `${Math.floor(viewport.width)}px`;
+        targetCanvas.style.height = `${Math.floor(viewport.height)}px`;
 
-        const ctx = canvas.getContext('2d');
+        const ctx = targetCanvas.getContext('2d');
         if (!ctx) return;
         renderTask = page.render({
-          canvas,
+          canvas: targetCanvas,
           canvasContext: ctx,
           viewport,
           transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
@@ -50,10 +79,10 @@ function PdfPageCanvas({ doc, pageNumber, scale }: PdfPageCanvasProps) {
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [doc, pageNumber, scale]);
+  }, [doc, pageNumber, scale, shouldRender]);
 
   return (
-    <div className="flex flex-col items-center gap-1">
+    <div ref={containerRef} className="flex min-h-[240px] flex-col items-center gap-1">
       <canvas ref={canvasRef} className="max-w-full rounded border border-border bg-white shadow-sm" />
       <span className="font-mono text-[10px] text-muted-foreground">Page {pageNumber}</span>
     </div>

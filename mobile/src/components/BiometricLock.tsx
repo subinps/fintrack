@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, AppState, AppStateStatus } from 'react-native';
+import { StyleSheet, View, AppState, AppStateStatus } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
@@ -13,9 +13,11 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
     const router = useRouter();
     const [checkingLock, setCheckingLock] = useState(true);
     const [isLocked, setIsLocked] = useState(false);
+    const [privacyCover, setPrivacyCover] = useState(false);
     const [authError, setAuthError] = useState<string | null>(null);
     const appState = useRef(AppState.currentState);
     const userRef = useRef(user);
+    const biometricEnabledRef = useRef(false);
     const coldCheckDone = useRef(false);
     const authInProgress = useRef(false);
     /** When the app last left the foreground; the grace period is measured from here. */
@@ -70,6 +72,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
             try {
                 const enabled = await SecureStore.getItemAsync('biometric_enabled');
                 if (cancelled) return;
+                biometricEnabledRef.current = enabled === 'true';
                 if (enabled === 'true' && userRef.current) {
                     setIsLocked(true);
                     setCheckingLock(false);
@@ -93,6 +96,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
     useEffect(() => {
         if (!user) {
             setIsLocked(false);
+            setPrivacyCover(false);
             setAuthError(null);
         }
     }, [user]);
@@ -101,6 +105,9 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
         const handleAppStateChange = async (nextAppState: AppStateStatus) => {
             if (nextAppState.match(/inactive|background/)) {
                 backgroundedAtRef.current = Date.now();
+                if (biometricEnabledRef.current && userRef.current) {
+                    setPrivacyCover(true);
+                }
             }
             if (
                 appState.current.match(/inactive|background/) &&
@@ -109,6 +116,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                 userRef.current
             ) {
                 const enabled = await SecureStore.getItemAsync('biometric_enabled').catch(() => null);
+                biometricEnabledRef.current = enabled === 'true';
                 if (enabled === 'true' && userRef.current) {
                     // M50 grace period: quick app-switches (copying a UPI
                     // reference) don't demand a fresh unlock. Default 30s;
@@ -124,6 +132,9 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                         void authenticate();
                     }
                 }
+                setPrivacyCover(false);
+            } else if (nextAppState === 'active') {
+                setPrivacyCover(false);
             }
             appState.current = nextAppState;
         };
@@ -137,6 +148,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
     const handleSignOut = async () => {
         await signOut();
         setIsLocked(false);
+        setPrivacyCover(false);
         router.replace('/auth/login');
     };
 
@@ -178,5 +190,15 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
         );
     }
 
-    return <>{children}</>;
+    return (
+        <View style={{ flex: 1 }}>
+            {children}
+            {privacyCover && user ? (
+                <View
+                    pointerEvents="auto"
+                    style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 9999 }]}
+                />
+            ) : null}
+        </View>
+    );
 }

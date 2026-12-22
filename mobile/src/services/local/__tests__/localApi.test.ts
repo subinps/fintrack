@@ -670,23 +670,50 @@ describe('local API: server-only surfaces', () => {
         }
     });
 
-    it('refuses FinScript automations in local mode with a server-only message', async () => {
+    it('serves FinScript automations locally with sandbox eval and kill switch', async () => {
         await bootstrap();
-        for (const [method, url] of [
-            ['get', '/automations'],
-            ['get', '/automations/templates'],
-            ['get', '/automations/1'],
-            ['post', '/automations'],
-            ['patch', '/automations/1'],
-            ['delete', '/automations/1'],
-            ['post', '/automations/1/run'],
-            ['post', '/automations/finscript/eval'],
-            ['patch', '/automations/settings'],
-        ]) {
-            const response = await call(method, url, { script: '#finScript\nlog("ok")' });
-            expect(response.status).toBe(501);
-            expect((response.data as { error: string }).error).toMatch(/needs a fynd.money server/i);
-        }
+        const templates = await call('get', '/automations/templates');
+        expect(templates.status).toBe(200);
+        expect((templates.data as { data: unknown[] }).data.length).toBeGreaterThan(0);
+
+        const evalRes = await call('post', '/automations/finscript/eval', {
+            script: '#finScript\nlog("hello local")',
+        });
+        expect(evalRes.status).toBe(200);
+        expect((evalRes.data as { data: { logs: string[]; error: string | null } }).data).toMatchObject({
+            logs: ['hello local'],
+            error: null,
+        });
+
+        const created = await call('post', '/automations', {
+            name: 'Smoke rule',
+            triggerType: 'MANUAL',
+            triggerConfig: {},
+            script: '#finScript\nlog("ran")',
+            variables: {},
+            isActive: true,
+        });
+        expect(created.status).toBe(200);
+        const id = (created.data as { data: { id: string } }).data.id;
+
+        const runRes = await call('post', `/automations/${id}/run`, { dryRun: false });
+        expect(runRes.status).toBe(200);
+        expect((runRes.data as { data: { status: string; logs: string[] } }).data).toMatchObject({
+            status: 'OK',
+            logs: ['ran'],
+        });
+
+        const pauseRes = await call('patch', '/automations/settings', { paused: true });
+        expect(pauseRes.status).toBe(200);
+        const listRes = await call('get', '/automations');
+        expect((listRes.data as { data: { paused: boolean } }).data.paused).toBe(true);
+        await call('patch', '/automations/settings', { paused: false });
+
+        const webhookRotate = await call('post', `/automations/${id}/webhook-secret/rotate`, {});
+        expect(webhookRotate.status).toBe(501);
+
+        const delRes = await call('delete', `/automations/${id}`);
+        expect(delRes.status).toBe(200);
     });
 
     it('does not pretend to change a password or sign other devices out', async () => {

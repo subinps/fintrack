@@ -32,6 +32,7 @@ const listeners = new Set<() => void>();
 const settledListeners = new Set<(info: { chatId: string; hadWrites: boolean; hadMemoryOps: boolean }) => void>();
 const liveMessagesByChat = new Map<string, PersistedChatBubble[]>();
 const activePromises = new Map<string, Promise<MobileTurnResult>>();
+let chatSessionEpoch = 0;
 
 let state: ActiveChatSnapshot = {
   lastActiveChatId: null,
@@ -40,6 +41,20 @@ let state: ActiveChatSnapshot = {
   draft: '',
   pendingImages: [],
 };
+
+export function resetActiveAiChatState(): void {
+  chatSessionEpoch += 1;
+  liveMessagesByChat.clear();
+  activePromises.clear();
+  state = {
+    lastActiveChatId: null,
+    inFlightChatId: null,
+    liveStatus: 'Thinking…',
+    draft: '',
+    pendingImages: [],
+  };
+  notify();
+}
 
 function notify(): void {
   listeners.forEach((fn) => {
@@ -161,6 +176,7 @@ export function runMobileChatTurnInBackground(params: {
     );
   }
 
+  const turnEpoch = chatSessionEpoch;
   liveMessagesByChat.set(targetChatId, history);
   patchState({
     lastActiveChatId: targetChatId,
@@ -193,7 +209,7 @@ export function runMobileChatTurnInBackground(params: {
       const result = await runMobileAgentTurn(
         apiMessages,
         (status) => {
-          patchState({ liveStatus: status });
+          if (turnEpoch === chatSessionEpoch) patchState({ liveStatus: status });
         },
         params.writeModeOverride || params.writePolicyOverride
           ? {
@@ -202,6 +218,10 @@ export function runMobileChatTurnInBackground(params: {
             }
           : undefined,
       );
+
+      if (turnEpoch !== chatSessionEpoch) {
+        return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Session ended.' };
+      }
 
       const drafted = extractDraftTxs(result.executedTools);
       const hadWrites =
@@ -276,6 +296,9 @@ export function runMobileChatTurnInBackground(params: {
         hadMemoryOps,
       };
     } catch (error) {
+      if (turnEpoch !== chatSessionEpoch) {
+        return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Session ended.' };
+      }
       const msg = error instanceof Error && error.message.trim() ? error.message.trim() : 'Could not reach AI engine';
       const errBubble: PersistedChatBubble = {
         id: `err_${Date.now()}`,
@@ -304,9 +327,11 @@ export function runMobileChatTurnInBackground(params: {
         errorMessage: msg,
       };
     } finally {
-      activePromises.delete(targetChatId);
-      if (state.inFlightChatId === targetChatId) {
-        patchState({ inFlightChatId: null });
+      if (turnEpoch === chatSessionEpoch) {
+        activePromises.delete(targetChatId);
+        if (state.inFlightChatId === targetChatId) {
+          patchState({ inFlightChatId: null });
+        }
       }
     }
   })();

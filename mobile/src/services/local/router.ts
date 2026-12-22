@@ -7,8 +7,11 @@ import * as splits from './splits';
 import * as finance from './finance';
 import * as imports from './imports';
 import * as attachments from './attachments';
+import * as automations from './automations';
 import * as extra from './extra';
 import { Db, load, mutate } from './store';
+
+ledger.registerLedgerEventListener(automations.emitLocalAutomationEvent);
 
 export interface LocalRequest {
     method: string;
@@ -452,15 +455,49 @@ get('/connect-ai', () => extra.serverOnly('The AI assistant'));
 post('/connect-ai', () => extra.serverOnly('The AI assistant'));
 get('/automation/settings', () => extra.serverOnly('Automations'));
 put('/automation/settings', () => extra.serverOnly('Automations'));
-get('/automations', () => extra.serverOnly('FinScript automations'));
-post('/automations', () => extra.serverOnly('FinScript automations'));
-get('/automations/templates', () => extra.serverOnly('FinScript automations'));
-patch('/automations/settings', () => extra.serverOnly('FinScript automations'));
-post('/automations/finscript/eval', () => extra.serverOnly('FinScript automations'));
-get('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
-patch('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
-del('/automations/[^/]+', () => extra.serverOnly('FinScript automations'));
-post('/automations/[^/]+/run', () => extra.serverOnly('FinScript automations'));
+// --- FinScript automations (on-device sandbox) -----------------------------
+get('/automations/templates', () => ({ data: automations.listAutomationTemplates() }));
+get('/automations/settings', async () => ({ data: await automations.getAutomationSettings() }));
+patch('/automations/settings', async ({ body: input }) => ({ data: await automations.updateAutomationSettings(input) }));
+post('/automations/sweep', async () => ({ data: await automations.sweepDueLocalAutomations() }));
+post('/automations/finscript/eval', async ({ body: input }) => {
+    const script = typeof input.script === 'string' ? input.script : '';
+    const rawEvent =
+        input.event && typeof input.event === 'object' ? (input.event as Record<string, unknown>) : undefined;
+    const result = await automations.rehearseLocalFinScript(script, {
+        variables:
+            input.variables && typeof input.variables === 'object'
+                ? (input.variables as Record<string, string | number>)
+                : undefined,
+        event: rawEvent
+            ? {
+                  type: typeof rawEvent.type === 'string' ? rawEvent.type : 'MANUAL',
+                  transactionId: typeof rawEvent.transactionId === 'number' ? rawEvent.transactionId : undefined,
+              }
+            : undefined,
+    });
+    return { data: result };
+});
+get('/automations', async () => ({ data: await automations.listLocalAutomations() }));
+post('/automations', async ({ body: input }) => ({ data: await automations.createLocalAutomation(input) }));
+get('/automations/([^/]+)/runs', async ({ params, query }) => ({
+    data: await automations.getLocalAutomationRuns(params[1], Number(query.get('limit') ?? 25)),
+}));
+post('/automations/([^/]+)/run', async ({ params, body: input }) => ({
+    data: await automations.runLocalAutomation({
+        automationId: params[1],
+        trigger: input.dryRun ? 'DRY_RUN' : 'MANUAL',
+        dryRun: Boolean(input.dryRun),
+    }),
+}));
+post('/automations/[^/]+/webhook-secret/rotate', () => {
+    throw new ApiError(501, 'Inbound webhooks need a fynd.money server. Connect one in Settings to use webhook triggers.');
+});
+get('/automations/([^/]+)', async ({ params }) => ({ data: await automations.getLocalAutomation(params[1]) }));
+patch('/automations/([^/]+)', async ({ params, body: input }) => ({
+    data: await automations.updateLocalAutomation(params[1], input),
+}));
+del('/automations/([^/]+)', async ({ params }) => ({ data: await automations.archiveLocalAutomation(params[1]) }));
 
 export async function handleRequest(
     method: string,

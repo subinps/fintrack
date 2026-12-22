@@ -19,6 +19,7 @@ import {
     naturalBalancePaise,
     nextDueAfter,
     parseDay,
+    parseSafeRRuleOptions,
     firstDueOnOrAfter,
     monthEndClampDay,
     processRecurringRule,
@@ -165,11 +166,8 @@ const validateTemplate = (template: z.infer<typeof templateSchema>) => {
 const validateRule = (value: z.infer<typeof ruleBody>) => {
     const templateError = validateTemplate(value.template);
     if (templateError) return templateError;
-    try {
-        const parsed = RRule.parseString(value.rrule.replace(/^RRULE:/i, ''));
-        if (!parsed.freq) return 'rrule must include FREQ';
-    } catch {
-        return 'That repeat rule is not valid';
+    if (!parseSafeRRuleOptions(value.rrule)) {
+        return 'Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency';
     }
     if (Number.isNaN(parseDay(value.startDate).getTime())) return 'startDate is not a valid date';
     if (value.endDate && parseDay(value.endDate) < parseDay(value.startDate)) return 'endDate must be after startDate';
@@ -440,7 +438,11 @@ router.post('/from-transaction/:transactionId', writeLimiter, async (req: AuthRe
     const startDate = parsed.data.startDate ? parseDay(parsed.data.startDate) : parseDay(transaction.date);
     const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { timezone: true } });
     const timezone = user?.timezone ?? 'Asia/Kolkata';
-    const base = { rrule: parsed.data.rrule.replace(/^RRULE:/i, ''), startDate, endDate: null };
+    const cleanedRrule = parsed.data.rrule.replace(/^RRULE:/i, '');
+    if (!parseSafeRRuleOptions(cleanedRrule)) {
+        return res.status(400).json({ error: 'Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency' });
+    }
+    const base = { rrule: cleanedRrule, startDate, endDate: null };
     const today = todayInZone(timezone);
     const next = dueDatesForRule(base, addDays(today, -1), addDays(today, 366 * 3), 1)[0] ?? startDate;
 
@@ -521,10 +523,8 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         ]);
     }
     if (parsed.data.rrule) {
-        try {
-            RRule.parseString(parsed.data.rrule.replace(/^RRULE:/i, ''));
-        } catch {
-            return badRequest(res, 'That repeat rule is not valid');
+        if (!parseSafeRRuleOptions(parsed.data.rrule)) {
+            return badRequest(res, 'Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency');
         }
     }
 

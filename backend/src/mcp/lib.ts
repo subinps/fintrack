@@ -259,6 +259,7 @@ export const DRAFT_DENIED_TOOLS = new Set([
     'resume_recurring',
     'delete_recurring',
     'skip_next_recurring',
+    'update_recurring_occurrence',
     'retry_recurring_occurrence',
     'record_split_settlement',
     'delete_shared_group',

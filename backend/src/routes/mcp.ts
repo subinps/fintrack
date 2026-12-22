@@ -10,6 +10,7 @@ import { requireUserStepUp } from '../middleware/stepup';
 import { createNotification } from '../services/notifications';
 import { resolveApiOrigin, resolveRequestOrigin } from '../lib/request-origin';
 import { mcpToolCatalog } from '../mcp/server';
+import { isSafeDcrRedirectUri } from './mcp-oauth';
 
 const router = createAsyncRouter();
 
@@ -322,7 +323,11 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
 const createOAuthClientSchema = z.object({
     name: z.string().trim().min(1).max(80).default('ChatGPT Connector'),
     redirectUris: z
-        .array(z.string().url())
+        .array(
+            z.string().url().refine((uri) => isSafeDcrRedirectUri(uri), {
+                message: 'Redirect URI must be HTTPS, loopback HTTP, or an allowed native app scheme.',
+            }),
+        )
         .min(1)
         .max(10)
         .default(['https://chatgpt.com/connector_platform_oauth_redirect']),
