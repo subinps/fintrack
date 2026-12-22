@@ -292,7 +292,7 @@ describe('Mobile AI agent & BYOK providers', () => {
       }),
     ).toEqual({ capture: false, reason: 'app_not_selected' });
 
-    // Rejects OTP alerts even before keyword matching
+    // Rejects OTP alerts for safety even before keyword matching
     expect(
       shouldCaptureNotification({
         packageName: 'com.google.android.apps.nbu.paisa.user',
@@ -302,7 +302,7 @@ describe('Mobile AI agent & BYOK providers', () => {
         keywords: ['debited', 'spent', 'paid'],
         keywordFilterEnabled: true,
       }),
-    ).toEqual({ capture: false, reason: 'non_transaction' });
+    ).toEqual({ capture: false, reason: 'safety_ignored', matchedIgnoredKeyword: 'otp' });
 
     // Rejects selected app when keyword filter is enabled and no keyword matches
     expect(
@@ -353,12 +353,12 @@ describe('Mobile AI agent & BYOK providers', () => {
 
     // Persisting empty keyword list keeps it empty rather than reviving hidden defaults
     await saveNotificationFilterSettings({ keywords: ['Debited', 'upi', 'debited'], keywordFilterEnabled: true });
-    expect(await loadNotificationFilterSettings()).toEqual({
+    expect(await loadNotificationFilterSettings()).toMatchObject({
       keywords: ['debited', 'upi'],
       keywordFilterEnabled: true,
     });
     await saveNotificationFilterSettings({ keywords: [], keywordFilterEnabled: false });
-    expect(await loadNotificationFilterSettings()).toEqual({
+    expect(await loadNotificationFilterSettings()).toMatchObject({
       keywords: [],
       keywordFilterEnabled: false,
     });

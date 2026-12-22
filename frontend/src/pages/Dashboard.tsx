@@ -58,6 +58,7 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import type { ProfileSectionTab } from '../components/ProfileTab';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { FeedbackPrompt } from '../components/FeedbackPrompt';
 import { NotificationBell } from '../components/NotificationBell';
 import { InstallAppBanner, IosInstallGuideDialog, usePwaInstall } from '../components/system/InstallAppPrompt';
 import { useSplitInvites } from '../hooks/useSplits';
@@ -1182,6 +1183,7 @@ export function Dashboard() {
         </SheetContent>
       </Sheet>
 
+      <FeedbackPrompt />
       <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
       <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
         <AlertDialogContent>

@@ -13,7 +13,22 @@ const STARTER_LOCAL_ACCOUNTS: ReadonlyArray<{
     { name: 'Salary', type: 'INCOME', subType: 'Salary' },
 ];
 
-export async function startLocalSession(name: string) {
+export interface StartLocalSessionOptions {
+    /**
+     * When true (default for standalone helpers/tests), seeds everyday starter
+     * accounts immediately. The interactive app passes false so fresh offline
+     * users enter the Guided Ledger Setup wizard with an empty ledger.
+     */
+    seedStarterAccounts?: boolean;
+}
+
+export async function hasLocalAccounts(): Promise<boolean> {
+    const data = await load();
+    return data.accounts.length > 0;
+}
+
+export async function startLocalSession(name: string, options: StartLocalSessionOptions = {}) {
+    const { seedStarterAccounts = true } = options;
     const displayName = String(name ?? '').trim() || 'Local User';
     await mutate((state) => {
         state.meta.userName = displayName;
@@ -30,7 +45,7 @@ export async function startLocalSession(name: string) {
                 });
             }
         }
-        if (state.accounts.length === 0) {
+        if (seedStarterAccounts && state.accounts.length === 0) {
             const now = new Date().toISOString();
             for (const starter of STARTER_LOCAL_ACCOUNTS) {
                 state.accounts.push({

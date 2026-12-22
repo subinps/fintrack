@@ -182,6 +182,7 @@ export default function AutomationHubScreen() {
             ignoredPackages: ignoredApps,
             keywords: filterSettings.keywords,
             keywordFilterEnabled: filterSettings.keywordFilterEnabled,
+            ignoredKeywords: filterSettings.ignoredKeywords,
           });
           if (check.capture) {
             matchedPending.push({

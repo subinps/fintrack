@@ -6,7 +6,9 @@ import {
 } from './aiProviders';
 import { runMobileAgentTurn, type MobileExecutedTool } from './aiAgent';
 import {
+  DEFAULT_SAFETY_IGNORED_KEYWORDS,
   extractNotificationContent,
+  findMatchingIgnoredKeyword,
   loadNotificationFilterSettings,
   shouldCaptureNotification,
 } from './notificationFilter';
@@ -410,38 +412,65 @@ export async function runAgenticQueueProcessing(options?: {
       ? allPending.filter((entry) => idFilter.has(entry.id))
       : allPending;
 
-    if (options?.respectFilter && !idFilter && toProcess.length > 0) {
-      const [whitelistedApps, ignoredApps, filterSettings] = await Promise.all([
-        NotificationStore.getWhitelistedApps(),
-        NotificationStore.getIgnoredApps(),
-        loadNotificationFilterSettings(),
-      ]);
-      const staleIds: string[] = [];
-      const kept: typeof toProcess = [];
-      for (const entry of toProcess) {
-        const extracted = entry.fullData
-          ? extractNotificationContent(entry.fullData)
-          : { packageName: entry.packageName, title: entry.title, text: entry.text, subText: '' };
-        const check = shouldCaptureNotification({
-          packageName: extracted.packageName || entry.packageName,
-          title: extracted.title || entry.title,
-          text: extracted.text || entry.text,
-          subText: extracted.subText,
-          whitelistedPackages: whitelistedApps.map((a) => a.packageName),
-          ignoredPackages: ignoredApps,
-          keywords: filterSettings.keywords,
-          keywordFilterEnabled: filterSettings.keywordFilterEnabled,
-        });
-        if (check.capture) {
-          kept.push(entry);
-        } else {
-          staleIds.push(entry.id);
+    if (toProcess.length > 0) {
+      const filterSettings = await loadNotificationFilterSettings();
+      if (options?.respectFilter && !idFilter) {
+        const [whitelistedApps, ignoredApps] = await Promise.all([
+          NotificationStore.getWhitelistedApps(),
+          NotificationStore.getIgnoredApps(),
+        ]);
+        const staleIds: string[] = [];
+        const kept: typeof toProcess = [];
+        for (const entry of toProcess) {
+          const extracted = entry.fullData
+            ? extractNotificationContent(entry.fullData)
+            : { packageName: entry.packageName, title: entry.title, text: entry.text, subText: '' };
+          const check = shouldCaptureNotification({
+            packageName: extracted.packageName || entry.packageName,
+            title: extracted.title || entry.title,
+            text: extracted.text || entry.text,
+            subText: extracted.subText,
+            whitelistedPackages: whitelistedApps.map((a) => a.packageName),
+            ignoredPackages: ignoredApps,
+            keywords: filterSettings.keywords,
+            keywordFilterEnabled: filterSettings.keywordFilterEnabled,
+            ignoredKeywords: filterSettings.ignoredKeywords,
+          });
+          if (check.capture) {
+            kept.push(entry);
+          } else {
+            staleIds.push(entry.id);
+          }
         }
+        if (staleIds.length > 0) {
+          await NotificationStore.removePending(staleIds);
+        }
+        toProcess = kept;
+      } else {
+        // Safety gate: never log or send OTPs/secrets/ignored alerts to AI even on manual runs.
+        const blockedIds: string[] = [];
+        const kept: typeof toProcess = [];
+        for (const entry of toProcess) {
+          const extracted = entry.fullData
+            ? extractNotificationContent(entry.fullData)
+            : { packageName: entry.packageName, title: entry.title, text: entry.text, subText: '' };
+          const combined = `${extracted.title || entry.title} ${extracted.text || entry.text} ${extracted.subText}`;
+          const blockedBySafety = findMatchingIgnoredKeyword(combined, DEFAULT_SAFETY_IGNORED_KEYWORDS);
+          const blockedByUser =
+            filterSettings.ignoredKeywords.length > 0
+              ? findMatchingIgnoredKeyword(combined, filterSettings.ignoredKeywords)
+              : null;
+          if (blockedBySafety || blockedByUser) {
+            blockedIds.push(entry.id);
+          } else {
+            kept.push(entry);
+          }
+        }
+        if (blockedIds.length > 0) {
+          await NotificationStore.removePending(blockedIds);
+        }
+        toProcess = kept;
       }
-      if (staleIds.length > 0) {
-        await NotificationStore.removePending(staleIds);
-      }
-      toProcess = kept;
     }
 
     if (toProcess.length === 0) {

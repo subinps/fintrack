@@ -1130,6 +1130,15 @@ describe('local API: ticker search', () => {
         ]);
     });
 
+    it('starts empty for guided ledger setup when seedStarterAccounts is false', async () => {
+        useTestBackend();
+        const { hasLocalAccounts } = require('../session');
+        await startLocalSession('Alex', { seedStarterAccounts: false });
+        expect(await hasLocalAccounts()).toBe(false);
+        const accounts = ok<{ name: string }[]>(await call('get', '/accounts'));
+        expect(accounts).toEqual([]);
+    });
+
     it('rejects negative and duplicate member shares in local split expenses (SEC-15)', async () => {
         useTestBackend();
         await startLocalSession('Alex');

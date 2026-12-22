@@ -40,6 +40,7 @@ export default function AutomationSettingsHubScreen() {
   const [autoProcess, setAutoProcess] = useState(true);
   const [appCount, setAppCount] = useState(0);
   const [keywordCount, setKeywordCount] = useState(0);
+  const [ignoredKeywordCount, setIgnoredKeywordCount] = useState(0);
   const [keywordFilterEnabled, setKeywordFilterEnabled] = useState(true);
   const [memoryCount, setMemoryCount] = useState(0);
   const [shareCount, setShareCount] = useState(0);
@@ -65,6 +66,7 @@ export default function AutomationSettingsHubScreen() {
       setAutoProcess(autoEnabled);
       setAppCount(apps.length);
       setKeywordCount(filterSettings.keywords.length);
+      setIgnoredKeywordCount(filterSettings.ignoredKeywords.length);
       setKeywordFilterEnabled(filterSettings.keywordFilterEnabled);
       setMemoryCount(memories.length);
       setShareCount(shareLogs.length);
@@ -225,8 +227,8 @@ export default function AutomationSettingsHubScreen() {
             title="Keyword filters"
             subtitle={
               keywordFilterEnabled
-                ? `${keywordCount} active ${keywordCount === 1 ? 'keyword' : 'keywords'}`
-                : 'Off · capturing all alerts'
+                ? `${keywordCount} active · ${ignoredKeywordCount} ignored (+ safety block)`
+                : `Include off · ${ignoredKeywordCount} ignored (+ safety block)`
             }
             icon="funnel-outline"
             iconTone={colors.info}

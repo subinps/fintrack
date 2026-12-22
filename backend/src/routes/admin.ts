@@ -557,6 +557,9 @@ router.get('/users', async (req, res) => {
                 createdAt: true,
                 suspendedAt: true,
                 suspendedReason: true,
+                signupSource: true,
+                feedbackPromptState: true,
+                feedbackRating: true,
             },
         }),
     ]);
@@ -599,6 +602,11 @@ router.get('/users/:id', async (req, res) => {
             suspendedAt: true,
             suspendedReason: true,
             timezone: true,
+            signupSource: true,
+            feedbackPromptState: true,
+            feedbackRating: true,
+            feedbackText: true,
+            feedbackAt: true,
         },
     });
     if (!user) return error(res, 404, 'User not found', 'NOT_FOUND');
@@ -637,6 +645,7 @@ router.get('/users/:id', async (req, res) => {
             ...user,
             createdAt: user.createdAt.toISOString(),
             suspendedAt: user.suspendedAt ? user.suspendedAt.toISOString() : null,
+            feedbackAt: user.feedbackAt ? user.feedbackAt.toISOString() : null,
         },
         counts: {
             accounts,

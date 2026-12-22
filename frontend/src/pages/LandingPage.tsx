@@ -7,13 +7,13 @@ import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { CodeBlock } from '@/components/editorial/CodeBlock';
 import { FloatingOrb } from '@/components/auth/LiquidAuthStage';
+import { ProductDemo } from '@/components/editorial/ProductDemo';
 import {
   BudgetSpecimen,
   Frame,
   GoalsSpecimen,
   IntegrityRow,
   InvestmentsSpecimen,
-  JournalSpecimen,
   McpSpecimen,
   NetWorthSpecimen,
   PhoneSpecimen,
@@ -333,12 +333,12 @@ function Hero() {
             className="-left-6 bottom-6 opacity-40"
           />
           <Frame
-            title="Journal · just posted"
-            meta="entry 9182"
-            caption="An illustrative ledger: one dinner, three sides, an entry that balances to zero."
+            title="fynd.money · in twelve seconds"
+            meta="live demo"
+            caption="An illustrative ledger: log an expense, watch both sides post, see the balance move."
             className="ed-rise relative z-10"
           >
-            <JournalSpecimen />
+            <ProductDemo />
           </Frame>
           <p className="mt-3 flex items-start gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
             <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-[hsl(var(--ed-accent))]" aria-hidden="true" />

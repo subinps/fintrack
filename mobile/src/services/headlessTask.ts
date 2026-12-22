@@ -54,6 +54,7 @@ export const headlessNotificationHandler = async (data: any) => {
       ignoredPackages: ignoredApps,
       keywords: filterSettings.keywords,
       keywordFilterEnabled: filterSettings.keywordFilterEnabled,
+      ignoredKeywords: filterSettings.ignoredKeywords,
     });
 
     if (!check.capture) return;

@@ -15,7 +15,8 @@ import api, {
 } from '../lib/api';
 import { buildServerImportPayload, hasLocalLedgerData } from '../services/localMigration';
 import { clearClientSessionAndCache } from '../lib/clearCache';
-import { readLocalProfile, startLocalSession } from '../services/local/session';
+import { hasLocalAccounts, readLocalProfile, startLocalSession } from '../services/local/session';
+import { readLedgerOnboarded, writeLedgerOnboarded } from '../features/onboarding/starterData';
 import { unregisterPushTokenAsync } from '../services/pushNotifications';
 import { ALL_AI_SECURE_KEYS, syncAiSettingsFromServer } from '../services/aiProviders';
 
@@ -146,6 +147,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (onboarded !== '1') {
           router.replace('/setup-modules');
           return;
+        }
+        if (user.id === 'local') {
+          const [ledgerOnboarded, hasAccounts] = await Promise.all([
+            readLedgerOnboarded(),
+            hasLocalAccounts(),
+          ]);
+          if (!ledgerOnboarded && !hasAccounts) {
+            router.replace('/onboarding-ledger');
+            return;
+          }
         }
         const storedStart = await SecureStore.getItemAsync('start_tab');
         const routeMap: Record<string, '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts'> = {
@@ -283,13 +294,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const enterLocalMode = useCallback(async (name: string) => {
-    const displayName = await startLocalSession(name);
+    const displayName = await startLocalSession(name, { seedStarterAccounts: false });
+    if (!(await hasLocalAccounts())) {
+      await writeLedgerOnboarded(false);
+    }
+    queryClient.clear();
     const localUser = { id: 'local', name: displayName, email: 'local@device' };
     await SecureStore.setItemAsync('app_mode', 'local');
     setToken('local-token');
     setIsLocalMode(true);
     setUser(localUser);
-  }, []);
+  }, [queryClient]);
 
   const signOut = useCallback(async (options: SignOutOptions = {}) => {
     const { clearCache = false, skipServerLogout = false } = options;

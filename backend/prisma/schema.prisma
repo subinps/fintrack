@@ -43,6 +43,15 @@ model User {
   /// Bumped on password change/reset, suspension and credential revocation;
   /// access tokens carry it as `tv` and die the moment it moves (M2).
   tokenVersion            Int       @default(0)
+  /// How the user found fynd.money, answered optionally at signup:
+  /// FRIEND | INSTAGRAM | X | REDDIT | GOOGLE | OTHER. Null when skipped.
+  signupSource            String?
+  /// One-time first-success feedback prompt: null = not shown yet,
+  /// DISMISSED | SUBMITTED once answered. Never shown again after either.
+  feedbackPromptState     String?
+  feedbackRating          Int?
+  feedbackText            String?
+  feedbackAt              DateTime?
 
   sessions             Session[]
   adminAuditAsActor    AdminAuditLog[]        @relation("AdminAuditActor")
