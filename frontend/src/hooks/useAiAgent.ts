@@ -693,8 +693,9 @@ async function executeAiAgentStream({ onStatus, signal, ...payload }: RunAiAgent
   });
 
   if (response.status === 401 || !response.body) {
-    // Fall back to axios so automatic refresh-token retry handles expired access tokens
-    const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload, { signal });
+    // Fall back to axios so automatic refresh-token retry handles expired access tokens.
+    // Disable the default 30s axios deadline since multi-turn agent calls can exceed it.
+    const res = await api.post<{ data: AiAgentTurnResponse }>('/ai/agent', payload, { signal, timeout: 0 });
     return res.data.data;
   }
 

@@ -261,7 +261,10 @@ api.interceptors.request.use(
                 const cfgHost = cfgParsed.hostname.toLowerCase();
                 const ovrHost = ovrParsed.hostname.toLowerCase();
                 const sameApexWww = ovrHost === `www.${cfgHost}` || cfgHost === `www.${ovrHost}`;
-                config.baseURL = sameApexWww && cfgParsed.port === ovrParsed.port && cfgParsed.protocol === ovrParsed.protocol
+                const protocolAllowed =
+                    cfgParsed.protocol === ovrParsed.protocol ||
+                    (cfgParsed.protocol === 'http:' && ovrParsed.protocol === 'https:');
+                config.baseURL = sameApexWww && cfgParsed.port === ovrParsed.port && protocolAllowed
                     ? canonicalBaseOverride
                     : configuredBase;
             } catch {

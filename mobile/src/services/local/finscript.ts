@@ -235,15 +235,10 @@ function tokenise(source: string): Token[] {
     let depth = 0; // inside brackets a newline is just whitespace, so calls can span lines
     for (const [index, rawLine] of lines.entries()) {
         const line = index + 1;
-        let rest = rawLine;
-        if (depth <= 0) {
-            const comment = rest.indexOf('//');
-            if (comment >= 0) rest = rest.slice(0, comment);
-            rest = rest.trim();
-            if (!rest) {
-                tokens.push({ kind: 'nl', value: '\n', line });
-                continue;
-            }
+        const rest = rawLine.trim();
+        if (!rest) {
+            if (depth <= 0) tokens.push({ kind: 'nl', value: '\n', line });
+            continue;
         }
         let pos = 0;
         while (pos < rest.length) {
@@ -1477,9 +1472,21 @@ class Interpreter {
                 const expectedCount =
                     step > 0 ? Math.max(0, Math.ceil((to - from) / step)) : Math.max(0, Math.ceil((from - to) / -step));
                 if (expectedCount > 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || !Number.isSafeInteger(step)) {
+                    throw new FinError('range() arguments must be safe integers', line);
+                }
                 const out: Value[] = [];
-                if (step > 0) for (let value = from; value < to; value += step) out.push(value);
-                else for (let value = from; value > to; value += step) out.push(value);
+                if (step > 0) {
+                    for (let value = from; value < to; value += step) {
+                        if (out.length >= 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                        out.push(value);
+                    }
+                } else {
+                    for (let value = from; value > to; value += step) {
+                        if (out.length >= 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                        out.push(value);
+                    }
+                }
                 return out;
             }
             case 'keys': {
@@ -1627,7 +1634,7 @@ class Interpreter {
                 return this.forecastList(typeof first === 'number' ? first : 30, line);
             // --- taking action ----------------------------------------------
             case 'post': {
-                const options = isPlainObject(args[2]) ? args[2] : {};
+                let options = isPlainObject(args[2]) ? args[2] : {};
                 let description: string;
                 let rawLines: unknown[];
                 if (typeof first === 'string') {
@@ -1641,6 +1648,7 @@ class Interpreter {
                     // post({ description, lines, date?, status? })
                     description = String(first.description ?? '');
                     rawLines = Array.isArray(first.lines) ? first.lines : [];
+                    options = first;
                 } else {
                     throw new FinError('post() needs (description, lines) or a record { description, lines }', line);
                 }

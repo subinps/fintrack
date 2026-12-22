@@ -51,6 +51,7 @@ const TRIGGER_TYPES = new Set<AutomationDoc['triggerType']>(['MANUAL', 'SCHEDULE
 export interface PlannedPost {
     description: string;
     date: string;
+    status?: 'DRAFT' | 'COMPLETED';
     lines: { account: string; amountPaise: number }[];
 }
 
@@ -70,7 +71,7 @@ export const AUTOMATION_TEMPLATES = [
 // Move a fixed amount from your largest asset account to the next one.
 let liquid = []
 for a in accounts
-  if a.type == "ASSET" and (a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
+  if a.type == "ASSET" and (a.subType == "savings" or a.subType == "cash" or a.subType == "current" or a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
     liquid = liquid + [a.name]
   end
 end
@@ -109,7 +110,7 @@ log("Moved " + formatINR(amount) + " from " + from + " to " + to)`,
 // Sweep everything above vars.keepPaise out of your biggest asset account.
 let liquid = []
 for a in accounts
-  if a.type == "ASSET" and (a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
+  if a.type == "ASSET" and (a.subType == "savings" or a.subType == "cash" or a.subType == "current" or a.subType == "Bank" or a.subType == "Cash" or a.subType == "Savings")
     liquid = liquid + [a.name]
   end
 end
@@ -424,10 +425,23 @@ function zonedCronParts(date: Date, timeZone: string): { minute: number; hour: n
     };
 }
 
+function isValidCronField(field: string, min: number, max: number): boolean {
+    const parsed = parseCronField(field, min, max);
+    return parsed === null || parsed.size > 0;
+}
+
 export function isCronExpression(expression: string): boolean {
     const parts = expression.trim().split(/\s+/);
     if (parts.length !== 5) return false;
-    return parts.every((part) => /^[\d*,\-/]+$/.test(part));
+    if (!parts.every((part) => /^[\d*,\-/]+$/.test(part))) return false;
+    const [minuteField, hourField, domField, monthField, dowField] = parts;
+    return (
+        isValidCronField(minuteField, 0, 59) &&
+        isValidCronField(hourField, 0, 23) &&
+        isValidCronField(domField, 1, 31) &&
+        isValidCronField(monthField, 1, 12) &&
+        isValidCronField(dowField, 0, 7)
+    );
 }
 
 export function shouldRunCron(expression: string, date: Date, timeZone: string = 'UTC'): boolean {
@@ -456,14 +470,26 @@ export function shouldRunCron(expression: string, date: Date, timeZone: string =
  * back at most 24 hours so reopening an offline phone catches up cleanly
  * without flooding missed historical ticks).
  */
-export function isScheduleDue(cron: string, lastRunAt: string | null, now = new Date(), timeZone = detectDeviceTimeZone()): boolean {
+export function isScheduleDue(
+    cron: string,
+    lastRunAt: string | null,
+    now = new Date(),
+    timeZone = detectDeviceTimeZone(),
+    initialAnchor?: string | null,
+): boolean {
     const nowMinute = Math.floor(now.getTime() / 60_000) * 60_000;
     const lastMs = lastRunAt ? new Date(lastRunAt).getTime() : NaN;
     const lastMinute = Number.isFinite(lastMs) ? Math.floor(lastMs / 60_000) * 60_000 : NaN;
     if (Number.isFinite(lastMinute) && lastMinute >= nowMinute) return false;
+    const anchorMs = initialAnchor ? new Date(initialAnchor).getTime() : NaN;
+    const anchorMinute = Number.isFinite(anchorMs) ? Math.floor(anchorMs / 60_000) * 60_000 : NaN;
     const lookbackStart = Math.max(
         nowMinute - 24 * 60 * 60_000,
-        Number.isFinite(lastMinute) ? lastMinute + 60_000 : nowMinute,
+        Number.isFinite(lastMinute)
+            ? lastMinute + 60_000
+            : Number.isFinite(anchorMinute)
+              ? anchorMinute
+              : nowMinute,
     );
     for (let ts = nowMinute; ts >= lookbackStart; ts -= 60_000) {
         if (shouldRunCron(cron, new Date(ts), timeZone)) return true;
@@ -494,7 +520,7 @@ async function loadSecrets(automationId: string): Promise<Record<string, string>
 async function saveSecrets(automationId: string, secrets: Record<string, string>): Promise<string[]> {
     const entries = Object.entries(secrets).filter(([k, v]) => k.trim().length > 0 && typeof v === 'string');
     if (entries.length === 0) {
-        await SecureStore.deleteItemAsync(`${SECRET_KEY_PREFIX}${automationId}`).catch(() => undefined);
+        await SecureStore.deleteItemAsync(`${SECRET_KEY_PREFIX}${automationId}`);
         return [];
     }
     const obj: Record<string, string> = {};
@@ -669,14 +695,19 @@ async function buildFinScriptEnvSnapshot(
         account: g.linkedAccountName,
     }));
 
+    const rupeeToPaise = (raw: unknown): number => {
+        const n = Number(raw ?? 0);
+        return Number.isFinite(n) ? Math.round(n * 100) : 0;
+    };
+
     const loans: FinScriptLoan[] = safeLoans.map((l) => {
         const row = l as Record<string, unknown>;
         return {
             name: String(row.name ?? ''),
-            principalPaise: Number(row.loanPrincipalPaise ?? row.principalPaise ?? 0),
-            outstandingPaise: Number(row.outstandingPaise ?? row.balance ?? 0),
+            principalPaise: row.loanPrincipalPaise != null ? Number(row.loanPrincipalPaise) : row.principalPaise != null ? Number(row.principalPaise) : rupeeToPaise(row.principal),
+            outstandingPaise: row.outstandingPaise != null ? Number(row.outstandingPaise) : row.outstanding != null ? rupeeToPaise(row.outstanding) : rupeeToPaise(row.balance),
             interestRate: Number(row.interestRate ?? 0),
-            emiPaise: Number(row.emiPaise ?? 0),
+            emiPaise: row.emiPaise != null ? Number(row.emiPaise) : rupeeToPaise(row.emi),
             monthsRemaining: Number(row.monthsRemaining ?? 0),
             nextDue: typeof row.nextDue === 'string' ? row.nextDue : typeof row.dueDate === 'string' ? row.dueDate : null,
             daysToDue: typeof row.daysToDue === 'number' ? row.daysToDue : null,
@@ -688,11 +719,11 @@ async function buildFinScriptEnvSnapshot(
         const row = c as Record<string, unknown>;
         return {
             name: String(row.name ?? ''),
-            outstandingPaise: Number(row.outstandingPaise ?? row.balance ?? 0),
-            creditLimitPaise: Number(row.creditLimitPaise ?? row.creditLimit ?? 0),
-            availablePaise: Number(row.availablePaise ?? 0),
+            outstandingPaise: row.outstandingPaise != null ? Number(row.outstandingPaise) : row.outstanding != null ? rupeeToPaise(row.outstanding) : rupeeToPaise(row.balance),
+            creditLimitPaise: row.creditLimitPaise != null ? Number(row.creditLimitPaise) : rupeeToPaise(row.creditLimit),
+            availablePaise: row.availablePaise != null ? Number(row.availablePaise) : rupeeToPaise(row.available),
             utilisationPercent: Number(row.utilisationPercent ?? 0),
-            minimumDuePaise: Number(row.minimumDuePaise ?? row.minimumDue ?? 0),
+            minimumDuePaise: row.minimumDuePaise != null ? Number(row.minimumDuePaise) : rupeeToPaise(row.minimumDue),
             nextDue: typeof row.nextDue === 'string' ? row.nextDue : typeof row.dueDate === 'string' ? row.dueDate : null,
             daysToDue: typeof row.daysToDue === 'number' ? row.daysToDue : null,
         };
@@ -701,11 +732,14 @@ async function buildFinScriptEnvSnapshot(
     const holdingsRaw = Array.isArray((rawPortfolio as { holdings?: unknown[] }).holdings)
         ? ((rawPortfolio as { holdings: Record<string, unknown>[] }).holdings)
         : [];
-    const totalHoldingValue = holdingsRaw.reduce((sum, h) => sum + Math.max(0, Number(h.valuePaise ?? h.currentValuePaise ?? 0)), 0);
+    const totalHoldingValue = holdingsRaw.reduce((sum, h) => {
+        const vp = h.valuePaise != null ? Number(h.valuePaise) : h.currentValuePaise != null ? Number(h.currentValuePaise) : rupeeToPaise(h.marketValue);
+        return sum + Math.max(0, vp);
+    }, 0);
     const investments: FinScriptHolding[] = holdingsRaw.map((h) => {
-        const investedPaise = Number(h.investedPaise ?? h.costBasisPaise ?? 0);
-        const valuePaise = Number(h.valuePaise ?? h.currentValuePaise ?? 0);
-        const gainPaise = Number(h.gainPaise ?? valuePaise - investedPaise);
+        const investedPaise = h.investedPaise != null ? Number(h.investedPaise) : h.costBasisPaise != null ? Number(h.costBasisPaise) : rupeeToPaise(h.invested);
+        const valuePaise = h.valuePaise != null ? Number(h.valuePaise) : h.currentValuePaise != null ? Number(h.currentValuePaise) : rupeeToPaise(h.marketValue);
+        const gainPaise = h.gainPaise != null ? Number(h.gainPaise) : h.unrealised != null ? rupeeToPaise(h.unrealised) : valuePaise - investedPaise;
         return {
             name: String(h.name ?? ''),
             symbol: String(h.symbol ?? ''),
@@ -718,14 +752,30 @@ async function buildFinScriptEnvSnapshot(
         };
     });
 
+    const rruleFrequency = (raw: string): string => {
+        const match = String(raw ?? '').match(/FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/i);
+        return match ? match[1].toUpperCase() : 'MONTHLY';
+    };
+
     const recurring: FinScriptRecurring[] = (data.recurringRules ?? []).map((r) => {
-        const positiveLines = (r.template?.lines ?? []).filter((l) => Number(l.amountPaise) > 0);
-        const amountPaise = positiveLines.reduce((sum, l) => sum + Number(l.amountPaise), 0);
-        const firstLine = r.template?.lines?.[0];
+        const lines = r.template?.lines ?? [];
+        const assetDelta = lines.reduce((sum, l) => {
+            const acc = idx.accountById.get(l.accountId);
+            return acc?.type === 'ASSET' ? sum + Number(l.amountPaise) : sum;
+        }, 0);
+        const hasAsset = lines.some((l) => idx.accountById.get(l.accountId)?.type === 'ASSET');
+        const hasNonAsset = lines.some((l) => idx.accountById.get(l.accountId)?.type !== 'ASSET');
+        const amountPaise =
+            hasAsset && hasNonAsset
+                ? assetDelta
+                : hasAsset
+                  ? 0
+                  : lines.filter((l) => Number(l.amountPaise) > 0).reduce((sum, l) => sum + Number(l.amountPaise), 0);
+        const firstLine = lines[0];
         return {
             name: r.name,
             amountPaise: Number.isFinite(amountPaise) ? amountPaise : 0,
-            frequency: r.rrule,
+            frequency: rruleFrequency(r.rrule),
             nextDate: typeof r.nextRunAt === 'string' ? r.nextRunAt.slice(0, 10) : '',
             account: firstLine ? (idx.accountById.get(firstLine.accountId)?.name ?? null) : null,
             active: Boolean(r.isActive),
@@ -794,6 +844,7 @@ export async function rehearseLocalFinScript(
             planned.push({
                 description: entry.description,
                 date: entry.date ?? now.toISOString().slice(0, 10),
+                status: entry.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
                 lines: entry.lines.map((line) => ({ account: line.account, amountPaise: Number(line.amountPaise) })),
             });
         },
@@ -841,6 +892,7 @@ export async function runLocalAutomation(options: {
             planned.push({
                 description: entry.description,
                 date: entry.date ?? now.toISOString().slice(0, 10),
+                status: entry.status === 'DRAFT' ? 'DRAFT' : 'COMPLETED',
                 lines: entry.lines.map((line) => ({ account: line.account, amountPaise: Number(line.amountPaise) })),
             });
         },
@@ -853,14 +905,64 @@ export async function runLocalAutomation(options: {
     const exec = runFinScript(automation.script, env, { maxSteps: MAX_STEPS_PER_RUN, maxWallMs: 2_000 });
     const logs = exec.logs.slice(0, MAX_LOGS_PER_RUN);
     let runError = exec.error;
+    let committedRun: AutomationRunDoc | null = null;
     const postedIds: number[] = [];
+
+    const appendRunRecord = (
+        data: Db,
+        status: AutomationRunDoc['status'],
+        errorText: string | null,
+        txIds: number[],
+        createdAt: string,
+        durationMs: number,
+    ): AutomationRunDoc => {
+        ensureCollections(data);
+        const run: AutomationRunDoc = {
+            id: nextKey('autorun'),
+            automationId: automation.id,
+            trigger: dryRun ? 'DRY_RUN' : options.trigger,
+            status,
+            logs,
+            error: errorText,
+            transactionIds: txIds,
+            durationMs,
+            isDryRun: dryRun,
+            createdAt,
+        };
+        data.automationRuns!.unshift(run);
+
+        let perCount = 0;
+        data.automationRuns = data.automationRuns!.filter((row) => {
+            if (row.automationId === automation.id) {
+                perCount += 1;
+                return perCount <= MAX_RUNS_PER_AUTOMATION;
+            }
+            return true;
+        });
+        if (data.automationRuns.length > MAX_TOTAL_RUNS) {
+            data.automationRuns.length = MAX_TOTAL_RUNS;
+        }
+
+        const live = data.automations!.find((row) => row.id === automation.id);
+        if (live && !dryRun) {
+            live.lastRunAt = createdAt;
+            live.lastRunStatus = status;
+            live.failCount = status === 'FAILED' ? live.failCount + 1 : 0;
+            live.updatedAt = createdAt;
+        }
+        return run;
+    };
 
     if (!dryRun && !runError) {
         runningDepth += 1;
         try {
-            await mutate((data) => {
+            committedRun = await mutate((data) => {
                 ensureCollections(data);
-                // Validate all planned posts BEFORE writing anything so failed runs are atomic.
+                // Enforce global pause switch inside the commit boundary itself.
+                if (data.meta?.automationPaused === 'true') {
+                    return appendRunRecord(data, 'SKIPPED', 'Automations are paused', [], now.toISOString(), Math.max(0, Date.now() - startMs));
+                }
+                const txIds: number[] = [];
                 const resolvedPosts = planned.map((post) => {
                     const lines = post.lines.map((line) => {
                         const account = data.accounts.find(
@@ -884,6 +986,7 @@ export async function runLocalAutomation(options: {
                     return {
                         description: post.description.trim() || automation.name,
                         date: post.date || now.toISOString().slice(0, 10),
+                        status: post.status === 'DRAFT' ? ('DRAFT' as const) : ('COMPLETED' as const),
                         lines,
                     };
                 });
@@ -894,13 +997,13 @@ export async function runLocalAutomation(options: {
                         {
                             description: post.description,
                             date: post.date,
-                            status: 'COMPLETED',
+                            status: post.status,
                             source: 'AUTOMATION',
                             sourceId: automation.id,
                         },
                         post.lines,
                     );
-                    postedIds.push(tx.id);
+                    txIds.push(tx.id);
                 }
 
                 for (const note of notifications) {
@@ -911,11 +1014,19 @@ export async function runLocalAutomation(options: {
                         href: `/automations/${automation.id}`,
                     });
                 }
+
+                // Commit posts, notifications, run history, and checkpoint atomically.
+                return appendRunRecord(data, 'OK', null, txIds, now.toISOString(), Math.max(0, Date.now() - startMs));
             });
+            if (committedRun.status === 'OK') {
+                postedIds.push(...committedRun.transactionIds);
+            }
         } catch (error) {
             runError = error instanceof Error ? error.message : String(error);
+            postedIds.length = 0;
         } finally {
             runningDepth = Math.max(0, runningDepth - 1);
+            flushQueuedLedgerEvents();
         }
     }
 
@@ -923,57 +1034,37 @@ export async function runLocalAutomation(options: {
     const status: AutomationRunDoc['status'] = runError ? 'FAILED' : dryRun ? 'DRY_RUN' : 'OK';
     const createdAt = now.toISOString();
 
-    const runRecord = await mutate((data) => {
-        ensureCollections(data);
-        const run: AutomationRunDoc = {
-            id: nextKey('autorun'),
-            automationId: automation.id,
-            trigger: dryRun ? 'DRY_RUN' : options.trigger,
-            status,
-            logs,
-            error: runError,
-            transactionIds: postedIds,
-            durationMs,
-            isDryRun: dryRun,
-            createdAt,
-        };
-        data.automationRuns!.unshift(run);
-
-        // Keep run history bounded per automation and globally.
-        let perCount = 0;
-        data.automationRuns = data.automationRuns!.filter((row) => {
-            if (row.automationId === automation.id) {
-                perCount += 1;
-                return perCount <= MAX_RUNS_PER_AUTOMATION;
-            }
-            return true;
-        });
-        if (data.automationRuns.length > MAX_TOTAL_RUNS) {
-            data.automationRuns.length = MAX_TOTAL_RUNS;
-        }
-
-        const live = data.automations!.find((row) => row.id === automation.id);
-        if (live && !dryRun) {
-            live.lastRunAt = createdAt;
-            live.lastRunStatus = status;
-            live.failCount = status === 'FAILED' ? live.failCount + 1 : 0;
-            live.updatedAt = createdAt;
-        }
-        return run;
-    });
+    const runRecord =
+        committedRun ??
+        (await mutate((data) => appendRunRecord(data, status, runError, postedIds, createdAt, durationMs)));
 
     return dryRun ? { ...runRecord, planned } : runRecord;
 }
 
+const queuedLedgerEvents: Array<{ eventName: AutomationEventName; transactionId?: number }> = [];
+
+function flushQueuedLedgerEvents(): void {
+    if (runningDepth > 0 || queuedLedgerEvents.length === 0) return;
+    const batch = queuedLedgerEvents.splice(0, queuedLedgerEvents.length);
+    for (const item of batch) {
+        void emitLocalAutomationEvent(item.eventName, item.transactionId);
+    }
+}
+
 /**
  * Fires any active local EVENT automations subscribed to `eventName`.
- * Safe to invoke after ledger mutations; never throws and never recurses.
+ * Safe to invoke after ledger mutations; never throws and queues unrelated events while a run commits.
  */
 export async function emitLocalAutomationEvent(
     eventName: AutomationEventName,
     transactionId?: number,
 ): Promise<void> {
-    if (runningDepth > 0) return;
+    if (runningDepth > 0) {
+        if (queuedLedgerEvents.length < 100) {
+            queuedLedgerEvents.push({ eventName, transactionId });
+        }
+        return;
+    }
     try {
         const data = await load();
         if (data.meta?.automationPaused === 'true') return;
@@ -1002,28 +1093,37 @@ export async function emitLocalAutomationEvent(
  * Runs any active schedule whose cron matched at least once since its last run
  * (bounded to a 24-hour lookback window).
  */
+let sweepPromise: Promise<{ checked: number; ran: number; failed: number }> | null = null;
+
 export async function sweepDueLocalAutomations(now = new Date()): Promise<{ checked: number; ran: number; failed: number }> {
-    if (runningDepth > 0) return { checked: 0, ran: 0, failed: 0 };
-    const data = await load();
-    if (data.meta?.automationPaused === 'true') return { checked: 0, ran: 0, failed: 0 };
-    const tz = detectDeviceTimeZone();
-    const scheduled = (data.automations ?? []).filter(
-        (row) => !row.archivedAt && row.isActive && row.triggerType === 'SCHEDULE' && Boolean(row.triggerConfig?.cron),
-    );
-    let ran = 0;
-    let failed = 0;
-    for (const automation of scheduled) {
-        const cron = automation.triggerConfig.cron?.trim() ?? '';
-        if (!cron || !isScheduleDue(cron, automation.lastRunAt, now, tz)) continue;
-        const result = await runLocalAutomation({
-            automationId: automation.id,
-            trigger: 'SCHEDULE',
-            event: { type: 'SCHEDULE' },
-        });
-        ran += 1;
-        if (result.status === 'FAILED') failed += 1;
-    }
-    return { checked: scheduled.length, ran, failed };
+    if (sweepPromise) return sweepPromise;
+    const task = (async () => {
+        if (runningDepth > 0) return { checked: 0, ran: 0, failed: 0 };
+        const data = await load();
+        if (data.meta?.automationPaused === 'true') return { checked: 0, ran: 0, failed: 0 };
+        const tz = detectDeviceTimeZone();
+        const scheduled = (data.automations ?? []).filter(
+            (row) => !row.archivedAt && row.isActive && row.triggerType === 'SCHEDULE' && Boolean(row.triggerConfig?.cron),
+        );
+        let ran = 0;
+        let failed = 0;
+        for (const automation of scheduled) {
+            const cron = automation.triggerConfig.cron?.trim() ?? '';
+            if (!cron || !isScheduleDue(cron, automation.lastRunAt, now, tz, automation.createdAt)) continue;
+            const result = await runLocalAutomation({
+                automationId: automation.id,
+                trigger: 'SCHEDULE',
+                event: { type: 'SCHEDULE' },
+            });
+            ran += 1;
+            if (result.status === 'FAILED') failed += 1;
+        }
+        return { checked: scheduled.length, ran, failed };
+    })();
+    sweepPromise = task.finally(() => {
+        sweepPromise = null;
+    });
+    return sweepPromise;
 }
 
 // ---------------------------------------------------------------------------
@@ -1129,11 +1229,22 @@ export async function createLocalAutomation(body: Record<string, unknown>) {
     });
 
     if (Object.keys(secrets).length > 0) {
-        const secretKeys = await saveSecrets(id, secrets);
-        await mutate((data) => {
-            const row = data.automations?.find((item) => item.id === id);
-            if (row) row.secretKeys = secretKeys;
-        });
+        let secretKeys: string[];
+        try {
+            secretKeys = await saveSecrets(id, secrets);
+            await mutate((data) => {
+                const row = data.automations?.find((item) => item.id === id);
+                if (row) row.secretKeys = secretKeys;
+            });
+        } catch (error) {
+            await deleteSecrets(id);
+            await mutate((data) => {
+                if (data.automations) {
+                    data.automations = data.automations.filter((item) => item.id !== id);
+                }
+            }).catch(() => undefined);
+            throw error;
+        }
     }
 
     const created = await getLocalAutomation(id);
@@ -1171,32 +1282,43 @@ export async function updateLocalAutomation(id: string, body: Record<string, unk
         validateScript(String(body.script).trim());
     }
 
+    let nextName: string | undefined;
+    if (body.name !== undefined) {
+        nextName = String(body.name).trim().slice(0, 80);
+        if (!nextName) throw new ApiError(400, 'Automation name is required', 'VALIDATION_ERROR');
+    }
+
+    const previousSecrets = body.secrets !== undefined ? await loadSecrets(id) : null;
     const secretKeys =
         body.secrets !== undefined ? await saveSecrets(id, sanitizeSecrets(body.secrets)) : existing.secretKeys;
 
-    const updated = await mutate((data) => {
-        ensureCollections(data);
-        const row = data.automations!.find((item) => item.id === id && !item.archivedAt);
-        if (!row) throw new ApiError(404, 'Automation not found', 'AUTOMATION_NOT_FOUND');
-        if (body.name !== undefined) {
-            const name = String(body.name).trim().slice(0, 80);
-            if (!name) throw new ApiError(400, 'Automation name is required', 'VALIDATION_ERROR');
-            row.name = name;
+    let updated: AutomationDoc;
+    try {
+        updated = await mutate((data) => {
+            ensureCollections(data);
+            const row = data.automations!.find((item) => item.id === id && !item.archivedAt);
+            if (!row) throw new ApiError(404, 'Automation not found', 'AUTOMATION_NOT_FOUND');
+            if (nextName !== undefined) row.name = nextName;
+            if (body.description !== undefined) {
+                row.description = body.description === null ? null : String(body.description).trim().slice(0, 500) || null;
+            }
+            if (body.triggerType !== undefined || body.triggerConfig !== undefined) {
+                row.triggerType = nextTriggerType;
+                row.triggerConfig = nextTriggerConfig;
+            }
+            if (body.script !== undefined) row.script = String(body.script).trim();
+            if (body.variables !== undefined) row.variables = sanitizeVariables(body.variables);
+            if (body.secrets !== undefined) row.secretKeys = secretKeys;
+            if (body.isActive !== undefined) row.isActive = Boolean(body.isActive);
+            row.updatedAt = new Date().toISOString();
+            return row;
+        });
+    } catch (error) {
+        if (previousSecrets !== null) {
+            await saveSecrets(id, previousSecrets).catch(() => undefined);
         }
-        if (body.description !== undefined) {
-            row.description = body.description === null ? null : String(body.description).trim().slice(0, 500) || null;
-        }
-        if (body.triggerType !== undefined || body.triggerConfig !== undefined) {
-            row.triggerType = nextTriggerType;
-            row.triggerConfig = nextTriggerConfig;
-        }
-        if (body.script !== undefined) row.script = String(body.script).trim();
-        if (body.variables !== undefined) row.variables = sanitizeVariables(body.variables);
-        if (body.secrets !== undefined) row.secretKeys = secretKeys;
-        if (body.isActive !== undefined) row.isActive = Boolean(body.isActive);
-        row.updatedAt = new Date().toISOString();
-        return row;
-    });
+        throw error;
+    }
 
     return updated;
 }

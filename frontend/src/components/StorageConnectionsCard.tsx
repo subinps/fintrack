@@ -73,13 +73,13 @@ export function StorageConnectionsCard() {
         setSelectedChoice('google_drive');
       } else {
         const errorCode = params.get('error') || '';
-        const errorMessages: Record<string, string> = {
-          expired: 'The Google Drive sign-in link expired. Please try again.',
-          csrf: 'Security check failed while linking Google Drive. Please try again.',
-          not_configured: 'Google Drive storage is not configured on this server.',
-          failed: 'Google Drive connection failed. Please try again.',
-        };
-        setOauthError(errorMessages[errorCode] || 'Google Drive connection failed.');
+        const errorMessages = new Map<string, string>([
+          ['expired', 'The Google Drive sign-in link expired. Please try again.'],
+          ['csrf', 'Security check failed while linking Google Drive. Please try again.'],
+          ['not_configured', 'Google Drive storage is not configured on this server.'],
+          ['failed', 'Google Drive connection failed. Please try again.'],
+        ]);
+        setOauthError(errorMessages.get(errorCode) ?? 'Google Drive connection failed.');
         setSelectedChoice('google_drive');
       }
       params.delete('storage');

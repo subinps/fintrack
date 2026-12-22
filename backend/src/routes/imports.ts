@@ -264,7 +264,7 @@ router.post('/preview', authenticateToken, upload.single('file'), async (req: Au
             try {
                 const supplied = JSON.parse(req.body.mapping);
                 if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
-                    const allowedKeys = new Set(['date', 'description', 'amount', 'debit', 'credit', 'externalId', 'category', 'notes', 'dateFormat']);
+                    const allowedKeys = new Set(['date', 'description', 'amount', 'debit', 'credit', 'balance', 'externalId', 'category', 'notes', 'dateFormat']);
                     const safeOverride: Record<string, string | null> = {};
                     for (const [k, v] of Object.entries(supplied as Record<string, unknown>)) {
                         if (!allowedKeys.has(k)) continue;

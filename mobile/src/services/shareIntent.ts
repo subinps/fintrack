@@ -151,7 +151,11 @@ export function parseSharedIntentPayload(raw: unknown): SharedIntentPayload | nu
  * Build a concise prompt tailored to UPI screenshots / payment confirmations shared from other apps.
  */
 function sanitizeUntrustedShared(raw: string): string {
-  return raw.replace(/<\/?\s*untrusted_shared_text\s*>/gi, '[tag-removed]').slice(0, 8000);
+  const cleaned = raw.replace(/<\/?\s*untrusted_shared_text\s*>/gi, '[tag-removed]');
+  if (cleaned.length > 16_000) {
+    throw new Error('Shared text is too large to process safely (max 16,000 characters).');
+  }
+  return cleaned;
 }
 
 export function buildSharedTransactionPrompt(payload: SharedIntentPayload): string {

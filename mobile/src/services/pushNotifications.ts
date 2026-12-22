@@ -39,6 +39,8 @@ export function channelForNotificationType(type?: string | null): string {
 
 const ALLOWED_NOTIFICATION_ROUTE_PREFIXES = [
   '/(tabs)/',
+  '/ai-agent',
+  '/auth/login',
   '/notifications',
   '/splits',
   '/recurring',

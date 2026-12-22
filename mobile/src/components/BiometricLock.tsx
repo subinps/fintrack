@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, AppState, AppStateStatus } from 'react-native';
+import { StyleSheet, View, AppState, AppStateStatus } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
@@ -153,7 +153,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
     };
 
     // Fail closed during initial auth/biometric preference read while a session may exist
-    if (authLoading || checkingLock || (privacyCover && user)) {
+    if (authLoading || checkingLock) {
         return <View style={{ flex: 1, backgroundColor: colors.background }} />;
     }
 
@@ -190,5 +190,15 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
         );
     }
 
-    return <>{children}</>;
+    return (
+        <View style={{ flex: 1 }}>
+            {children}
+            {privacyCover && user ? (
+                <View
+                    pointerEvents="auto"
+                    style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, zIndex: 9999 }]}
+                />
+            ) : null}
+        </View>
+    );
 }

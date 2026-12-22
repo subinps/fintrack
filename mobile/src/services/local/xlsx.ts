@@ -394,6 +394,8 @@ function unzipEntries(archive: Uint8Array): Map<string, Uint8Array> {
 // Minimal XML parser for Excel sharedStrings + worksheet rows
 // ---------------------------------------------------------------------------
 
+const MAX_DECODED_CSV_CHARS = 8_000_000;
+
 function decodeXmlEntities(text: string): string {
     return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, entity: string) => {
         if (entity === 'amp') return '&';
@@ -403,11 +405,11 @@ function decodeXmlEntities(text: string): string {
         if (entity === 'apos') return "'";
         if (entity.startsWith('#x')) {
             const cp = parseInt(entity.slice(2), 16);
-            return Number.isFinite(cp) ? String.fromCodePoint(cp) : match;
+            return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
         }
         if (entity.startsWith('#')) {
             const cp = parseInt(entity.slice(1), 10);
-            return Number.isFinite(cp) ? String.fromCodePoint(cp) : match;
+            return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
         }
         return match;
     });
@@ -415,12 +417,14 @@ function decodeXmlEntities(text: string): string {
 
 function parseSharedStrings(xml: string): string[] {
     const strings: string[] = [];
-    const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
+    const siRegex = /<si\b[^<>]*>([\s\S]*?)<\/si>/g;
     let siMatch: RegExpExecArray | null;
     while ((siMatch = siRegex.exec(xml)) !== null) {
-        if (strings.length >= MAX_SHARED_STRINGS) break;
+        if (strings.length >= MAX_SHARED_STRINGS) {
+            throw new Error(`Spreadsheet has too many shared strings (max ${MAX_SHARED_STRINGS}).`);
+        }
         const inner = siMatch[1];
-        const tRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+        const tRegex = /<t\b[^<>]*>([\s\S]*?)<\/t>/g;
         let tMatch: RegExpExecArray | null;
         let combined = '';
         while ((tMatch = tRegex.exec(inner)) !== null) {
@@ -441,46 +445,97 @@ function colRefToIndex(ref: string): number {
     return idx - 1;
 }
 
-function maybeExcelDate(value: string, isDateHeader: boolean): string {
+function normalizeScientificNumeric(raw: string): string {
+    const trimmed = raw.trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+$/.test(trimmed)) return trimmed;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) return trimmed;
+    const abs = Math.abs(num);
+    if (abs >= 1e20) return trimmed;
+    if (Number.isInteger(num)) return String(num);
+    return num.toFixed(6).replace(/\.?0+$/, '');
+}
+
+function maybeExcelDate(value: string, isDateHeader: boolean, use1904Epoch: boolean): string {
     if (!isDateHeader) return value;
     const num = Number(value);
-    if (!Number.isFinite(num) || num < 20_000 || num > 80_000) return value;
-    // Excel epoch: 1899-12-30 (compensates for Excel's 1900 leap-year bug).
-    const ms = Date.UTC(1899, 11, 30) + Math.round(num * 86_400_000);
+    if (!Number.isFinite(num) || num < (use1904Epoch ? 18_000 : 20_000) || num > 80_000) return value;
+    // Excel 1900 epoch uses 1899-12-30 (accounts for Excel's 1900 leap-year bug);
+    // Excel 1904 (Mac) epoch starts at 1904-01-01.
+    const epochMs = use1904Epoch ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+    const ms = epochMs + Math.round(num * 86_400_000);
     return new Date(ms).toISOString().slice(0, 10);
 }
 
-function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
-    const rows: string[][] = [];
-    const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
-    const cellRegex = /<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g;
-    let rowMatch: RegExpExecArray | null;
-    let dateCols = new Set<number>();
+/**
+ * Linear-time XML element scanner for `<row>` and `<c>` tags.
+ * Immune to ReDoS on unclosed tags and keeps self-closing `<c r="A2"/>`
+ * cells from ever consuming the next cell.
+ */
+function forEachXmlElement(
+    xml: string,
+    tagName: string,
+    visitor: (attrs: string, body: string) => void,
+): void {
+    const openToken = `<${tagName}`;
+    const closeToken = `</${tagName}>`;
+    let cursor = 0;
+    while (cursor < xml.length) {
+        const start = xml.indexOf(openToken, cursor);
+        if (start === -1) break;
+        const afterName = xml[start + openToken.length];
+        if (afterName !== undefined && afterName !== '>' && afterName !== '/' && !/\s/.test(afterName)) {
+            cursor = start + openToken.length;
+            continue;
+        }
+        const tagEnd = xml.indexOf('>', start + openToken.length);
+        if (tagEnd === -1) break;
+        const nextOpen = xml.indexOf(openToken, start + openToken.length);
+        const selfClosing = xml[tagEnd - 1] === '/';
+        const attrsEnd = selfClosing ? tagEnd - 1 : tagEnd;
+        const attrs = xml.slice(start + openToken.length, attrsEnd);
+        if (selfClosing) {
+            visitor(attrs, '');
+            cursor = tagEnd + 1;
+            continue;
+        }
+        const closeIdx = xml.indexOf(closeToken, tagEnd + 1);
+        if (closeIdx === -1 || (nextOpen !== -1 && nextOpen < closeIdx && (xml[nextOpen + openToken.length] === '>' || xml[nextOpen + openToken.length] === '/' || /\s/.test(xml[nextOpen + openToken.length] ?? '')))) {
+            // Malformed/unclosed element: advance past this opening tag without quadratic rescanning.
+            cursor = tagEnd + 1;
+            continue;
+        }
+        visitor(attrs, xml.slice(tagEnd + 1, closeIdx));
+        cursor = closeIdx + closeToken.length;
+    }
+}
 
-    while ((rowMatch = rowRegex.exec(xml)) !== null) {
-        if (rows.length >= MAX_ROWS) break;
-        const rowBody = rowMatch[1];
+function parseWorksheetXml(xml: string, sharedStrings: string[], use1904Epoch: boolean): string[][] {
+    const rows: string[][] = [];
+    let dateCols = new Set<number>();
+    let totalDecodedChars = 0;
+
+    forEachXmlElement(xml, 'row', (_rowAttrs, rowBody) => {
         const cells: string[] = [];
         let fallbackCol = 0;
-        let cellMatch: RegExpExecArray | null;
-        cellRegex.lastIndex = 0;
 
-        while ((cellMatch = cellRegex.exec(rowBody)) !== null) {
-            const attrs = cellMatch[1] ?? '';
-            const body = cellMatch[2] ?? '';
+        forEachXmlElement(rowBody, 'c', (attrs, body) => {
             const ref = attrs.match(/\br="([^"]+)"/)?.[1] ?? '';
             const colIdx = ref ? colRefToIndex(ref) : fallbackCol;
-            if (colIdx < 0 || colIdx >= MAX_COLS) continue;
+            if (colIdx < 0) return;
+            if (colIdx >= MAX_COLS) {
+                throw new Error(`Spreadsheet exceeds maximum column limit (${MAX_COLS}).`);
+            }
             fallbackCol = colIdx + 1;
             const cellType = attrs.match(/\bt="([^"]+)"/)?.[1] ?? '';
 
             let value = '';
             if (cellType === 'inlineStr') {
-                const tRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+                const tRegex = /<t\b[^<>]*>([\s\S]*?)<\/t>/g;
                 let tm: RegExpExecArray | null;
                 while ((tm = tRegex.exec(body)) !== null) value += decodeXmlEntities(tm[1]);
             } else {
-                const vMatch = body.match(/<v\b[^>]*>([\s\S]*?)<\/v>/);
+                const vMatch = body.match(/<v\b[^<>]*>([\s\S]*?)<\/v>/);
                 const rawVal = vMatch ? decodeXmlEntities(vMatch[1]) : '';
                 if (cellType === 's') {
                     const idx = Number(rawVal);
@@ -488,15 +543,23 @@ function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
                 } else if (cellType === 'b') {
                     value = rawVal === '1' ? 'true' : 'false';
                 } else {
-                    value = rawVal;
+                    value = normalizeScientificNumeric(rawVal);
                 }
             }
 
+            const finalVal = maybeExcelDate(value.trim(), rows.length > 0 && dateCols.has(colIdx), use1904Epoch);
+            totalDecodedChars += finalVal.length + 1;
+            if (totalDecodedChars > MAX_DECODED_CSV_CHARS) {
+                throw new Error('Spreadsheet expands beyond allowed text size limit.');
+            }
             while (cells.length < colIdx) cells.push('');
-            cells[colIdx] = maybeExcelDate(value.trim(), rows.length > 0 && dateCols.has(colIdx));
-        }
+            cells[colIdx] = finalVal;
+        });
 
         if (cells.some((c) => c !== '')) {
+            if (rows.length >= MAX_ROWS) {
+                throw new Error(`Spreadsheet exceeds maximum row limit (${MAX_ROWS}).`);
+            }
             if (rows.length === 0) {
                 dateCols = new Set(
                     cells
@@ -506,7 +569,7 @@ function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
             }
             rows.push(cells);
         }
-    }
+    });
 
     return rows;
 }
@@ -518,7 +581,37 @@ function escapeCsvCell(value: string): string {
     return value;
 }
 
+function isDate1904Workbook(workbookXml: string): boolean {
+    const match = workbookXml.match(/<workbookPr\b([^<>]*)\/?>/i);
+    if (!match) return false;
+    const attr = match[1].match(/\bdate1904="([^"]+)"/i)?.[1]?.trim().toLowerCase();
+    return attr === '1' || attr === 'true';
+}
+
 function pickFirstSheetXml(entries: Map<string, Uint8Array>): Uint8Array {
+    const wbBytes = entries.get('xl/workbook.xml');
+    const relsBytes = entries.get('xl/_rels/workbook.xml.rels');
+    if (wbBytes && relsBytes) {
+        const wbXml = decodeUtf8(wbBytes);
+        const relsXml = decodeUtf8(relsBytes);
+        const firstSheetMatch = wbXml.match(/<sheet\b([^<>]*)\/?>/i);
+        const rId = firstSheetMatch?.[1].match(/\br:id="([^"]+)"/i)?.[1];
+        if (rId) {
+            const relRegex = /<Relationship\b([^<>]*)\/?>/gi;
+            let relMatch: RegExpExecArray | null;
+            while ((relMatch = relRegex.exec(relsXml)) !== null) {
+                const attrs = relMatch[1];
+                if (attrs.match(/\bId="([^"]+)"/i)?.[1] !== rId) continue;
+                const rawTarget = attrs.match(/\bTarget="([^"]+)"/i)?.[1];
+                if (!rawTarget) break;
+                const clean = rawTarget.replace(/^\/+/, '');
+                const resolved = clean.startsWith('xl/') ? clean : `xl/${clean}`;
+                const hit = entries.get(resolved);
+                if (hit) return hit;
+                break;
+            }
+        }
+    }
     if (entries.has('xl/worksheets/sheet1.xml')) {
         return entries.get('xl/worksheets/sheet1.xml')!;
     }
@@ -534,12 +627,22 @@ export function parseXlsxRows(bytes: Uint8Array): string[][] {
     const entries = unzipEntries(bytes);
     const sharedXml = entries.get('xl/sharedStrings.xml');
     const sharedStrings = sharedXml ? parseSharedStrings(decodeUtf8(sharedXml)) : [];
+    const wbBytes = entries.get('xl/workbook.xml');
+    const use1904Epoch = wbBytes ? isDate1904Workbook(decodeUtf8(wbBytes)) : false;
     const sheetXml = decodeUtf8(pickFirstSheetXml(entries));
-    return parseWorksheetXml(sheetXml, sharedStrings);
+    return parseWorksheetXml(sheetXml, sharedStrings, use1904Epoch);
 }
 
 /** Converts an `.xlsx` byte buffer into RFC 4180 CSV text for the local CSV importer. */
 export function xlsxBytesToCsv(bytes: Uint8Array): string {
     const rows = parseXlsxRows(bytes);
-    return rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
+    let out = '';
+    for (let i = 0; i < rows.length; i += 1) {
+        if (i > 0) out += '\n';
+        out += rows[i].map(escapeCsvCell).join(',');
+        if (out.length > MAX_DECODED_CSV_CHARS) {
+            throw new Error('Spreadsheet expands beyond allowed text size limit.');
+        }
+    }
+    return out;
 }

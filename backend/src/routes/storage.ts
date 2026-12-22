@@ -194,7 +194,12 @@ export async function handleGoogleDriveCallback(req: express.Request, res: expre
         clearStorageCsrfCookie(res);
         return res.redirect(`${returnBase}${sep}storage=google&error=expired`);
     }
-    if (!verifyStorageCsrfCookie(req, entry.csrfNonce)) {
+    // Mobile apps invoke /storage/google/start via RN fetch/axios and open the Google URL
+    // in the system browser (ASWebAuthenticationSession / Custom Tabs), which does not share
+    // the RN cookie jar. Keep CSRF cookie binding mandatory for web browser flows; mobile
+    // deep-link returns rely on the one-time server-side 256-bit state token.
+    const isMobileReturn = Boolean(entry.returnTo && !/^https?:/i.test(entry.returnTo));
+    if (!isMobileReturn && !verifyStorageCsrfCookie(req, entry.csrfNonce)) {
         pendingStates.delete(state);
         clearStorageCsrfCookie(res);
         return res.redirect(`${returnBase}${sep}storage=google&error=csrf`);

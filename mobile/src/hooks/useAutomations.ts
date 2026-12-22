@@ -172,6 +172,13 @@ export function useRunAutomation() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['automations'] });
       void queryClient.invalidateQueries({ queryKey: detailKey(variables.id) });
+      if (!variables.dryRun) {
+        void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['networth'] });
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      }
     },
   });
 }

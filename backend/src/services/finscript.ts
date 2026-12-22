@@ -1083,26 +1083,35 @@ class Interpreter {
         const MAX_CHARS = MAX_STRING_LENGTH;
         let nodes = 0;
         let chars = 0;
+        const addChars = (count: number) => {
+            chars += count;
+            if (chars > MAX_CHARS) throw new FinError('Serialized value exceeds size limit', line);
+        };
         const visit = (item: unknown, depth: number): string => {
             nodes += 1;
             if (nodes > MAX_NODES) throw new FinError('Value is too large to serialize', line);
             if (depth > 32) throw new FinError('Value is nested too deeply to serialize', line);
-            let out: string;
-            if (item === null || typeof item === 'number' || typeof item === 'boolean') {
-                out = JSON.stringify(item);
-            } else if (typeof item === 'string') {
-                out = JSON.stringify(item);
-            } else if (Array.isArray(item)) {
-                out = `[${item.map((el) => visit(el, depth + 1)).join(',')}]`;
-            } else if (isPlainObject(item)) {
-                const entries = Object.keys(item).map((k) => `${JSON.stringify(k)}:${visit(item[k], depth + 1)}`);
-                out = `{${entries.join(',')}}`;
-            } else {
-                out = 'null';
+            if (item === null || typeof item === 'number' || typeof item === 'boolean' || typeof item === 'string') {
+                const out = JSON.stringify(item);
+                addChars(out.length);
+                return out;
             }
-            chars += out.length;
-            if (chars > MAX_CHARS) throw new FinError('Serialized value exceeds size limit', line);
-            return out;
+            if (Array.isArray(item)) {
+                addChars(2 + Math.max(0, item.length - 1));
+                return `[${item.map((el) => visit(el, depth + 1)).join(',')}]`;
+            }
+            if (isPlainObject(item)) {
+                const keys = Object.keys(item);
+                addChars(2 + Math.max(0, keys.length - 1));
+                const entries = keys.map((k) => {
+                    const serializedKey = JSON.stringify(k);
+                    addChars(serializedKey.length + 1);
+                    return `${serializedKey}:${visit(item[k], depth + 1)}`;
+                });
+                return `{${entries.join(',')}}`;
+            }
+            addChars(4);
+            return 'null';
         };
         return visit(value, 0);
     }
@@ -1336,7 +1345,7 @@ class Interpreter {
                 const repl = this.stringify(args[2] ?? '', line);
                 this.tick(line, 1 + Math.ceil(src.length / 20));
                 if (find.length === 0) {
-                    const estLen = src.length + (src.length + 1) * repl.length;
+                    const estLen = src.length + Math.max(0, src.length - 1) * repl.length;
                     if (estLen > 64_000) throw new FinError('replace() output exceeds text size limit', line);
                     return this.checkString(src.split('').join(repl), line);
                 }
@@ -1470,9 +1479,21 @@ class Interpreter {
                 const expectedCount =
                     step > 0 ? Math.max(0, Math.ceil((to - from) / step)) : Math.max(0, Math.ceil((from - to) / -step));
                 if (expectedCount > 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || !Number.isSafeInteger(step)) {
+                    throw new FinError('range() arguments must be safe integers', line);
+                }
                 const out: Value[] = [];
-                if (step > 0) for (let value = from; value < to; value += step) out.push(value);
-                else for (let value = from; value > to; value += step) out.push(value);
+                if (step > 0) {
+                    for (let value = from; value < to; value += step) {
+                        if (out.length >= 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                        out.push(value);
+                    }
+                } else {
+                    for (let value = from; value > to; value += step) {
+                        if (out.length >= 10_000) throw new FinError('range() produced more than 10,000 values', line);
+                        out.push(value);
+                    }
+                }
                 return out;
             }
             case 'keys': {
@@ -2123,6 +2144,8 @@ export async function runFinScriptInWorker(
                 },
             });
         } catch (error) {
+            settled = true;
+            releaseFinScriptWorkerSlot();
             resolve({
                 logs: [],
                 posts: [],

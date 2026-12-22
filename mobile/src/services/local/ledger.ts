@@ -497,7 +497,7 @@ function optionalRupeesToPaise(value: unknown): number | null {
 export async function createAccount(body: Record<string, unknown>) {
     const name = nameOf(body.name);
     const type = ensureType(body.type);
-    return mutate((data) => {
+    const created = await mutate((data) => {
         const opening = openingBalanceToPaise(body.openingBalance);
         // Opening balances distort everything downstream when mistyped (H1 matrix).
         assertLargeAmountConfirmed([{ amount: opening }], body.confirmLargeAmount === true);
@@ -581,10 +581,12 @@ export async function createAccount(body: Record<string, unknown>) {
         }
         return serializeAccount(data, account);
     });
+    await emitLedgerEvent('account.changed');
+    return created;
 }
 
 export async function updateAccount(id: number, body: Record<string, unknown>) {
-    return mutate((data) => {
+    const updated = await mutate((data) => {
         const account = data.accounts.find((row) => row.id === id);
         if (!account) throw new ApiError(404, 'Account not found');
         if (body.name !== undefined) account.name = nameOf(body.name);
@@ -616,11 +618,13 @@ export async function updateAccount(id: number, body: Record<string, unknown>) {
         if (body.notes !== undefined) account.notes = body.notes ? String(body.notes) : null;
         return serializeAccount(data, account);
     });
+    await emitLedgerEvent('account.changed');
+    return updated;
 }
 
 export async function updateAccountPrice(id: number, price: number) {
     if (!Number.isFinite(price) || price <= 0) throw new ApiError(400, 'Enter a price greater than zero');
-    return mutate((data) => {
+    const updated = await mutate((data) => {
         const account = data.accounts.find((row) => row.id === id);
         if (!account) throw new ApiError(404, 'Holding not found');
         const now = new Date().toISOString();
@@ -643,6 +647,8 @@ export async function updateAccountPrice(id: number, price: number) {
             lastMarketUpdate: account.lastMarketUpdate,
         };
     });
+    await emitLedgerEvent('account.changed');
+    return updated;
 }
 
 export async function exportAccountCsv(accountId: number) {
@@ -667,7 +673,7 @@ function isOpeningEquityAccount(account: AccountDoc): boolean {
 }
 
 export async function archiveAccount(id: number) {
-    return mutate((data) => {
+    const result = await mutate((data) => {
         const account = data.accounts.find((row) => row.id === id);
         if (!account) throw new ApiError(404, 'Account not found', 'ACCOUNT_NOT_FOUND');
         if (account.isArchived) throw new ApiError(409, 'Account is already archived', 'ACCOUNT_ARCHIVED');
@@ -678,6 +684,8 @@ export async function archiveAccount(id: number) {
         account.isArchived = true;
         return { message: 'Account archived' };
     });
+    await emitLedgerEvent('account.changed');
+    return result;
 }
 
 export async function deleteAccount(id: number, body: Record<string, unknown> = {}) {
@@ -1001,11 +1009,9 @@ export async function createTransaction(body: Record<string, unknown>) {
         createdNew = true;
         return serializeTransaction(data, transaction);
     });
-    if (createdNew) {
+    if (createdNew && serialized.status === 'COMPLETED') {
         await emitLedgerEvent('transaction.created', serialized.id);
-        if (serialized.status === 'COMPLETED') {
-            await emitLedgerEvent('transaction.completed', serialized.id);
-        }
+        await emitLedgerEvent('transaction.completed', serialized.id);
     }
     return serialized;
 }
@@ -1159,7 +1165,8 @@ export async function bulkTransactionAction(body: Record<string, unknown>) {
     const action = String(body.action ?? '');
     if (ids.length === 0) throw new ApiError(400, 'Pick at least one transaction');
     if (action !== 'void' && action !== 'restore' && action !== 'approve') throw new ApiError(400, 'Unknown bulk action');
-    return mutate((data) => {
+    const changedIds: number[] = [];
+    const result = await mutate((data) => {
         let changed = 0;
         for (const id of ids) {
             const transaction = data.transactions.find((row) => row.id === id);
@@ -1167,19 +1174,30 @@ export async function bulkTransactionAction(body: Record<string, unknown>) {
             if (action === 'void' && transaction.status !== 'VOIDED') {
                 transaction.status = 'VOIDED';
                 transaction.voidedAt = new Date().toISOString();
+                transaction.updatedAt = transaction.voidedAt;
                 changed += 1;
+                changedIds.push(id);
             } else if (action === 'restore' && transaction.status === 'VOIDED') {
                 transaction.status = 'COMPLETED';
                 transaction.voidedAt = null;
+                transaction.updatedAt = new Date().toISOString();
                 changed += 1;
+                changedIds.push(id);
             } else if (action === 'approve' && transaction.status === 'DRAFT') {
                 transaction.status = 'COMPLETED';
+                transaction.updatedAt = new Date().toISOString();
                 changed += 1;
+                changedIds.push(id);
             }
-            transaction.updatedAt = new Date().toISOString();
         }
         return { success: true, changed };
     });
+    const eventName: LedgerEventName =
+        action === 'void' ? 'transaction.voided' : action === 'restore' ? 'transaction.restored' : 'transaction.completed';
+    for (const id of changedIds) {
+        await emitLedgerEvent(eventName, id);
+    }
+    return result;
 }
 
 export async function transactionHistory(id: number) {

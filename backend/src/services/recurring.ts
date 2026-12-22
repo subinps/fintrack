@@ -357,12 +357,16 @@ export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' 
     options.dtstart = startOfUtcDay(rule.startDate);
     const rrule = new RRule(options);
     const lowerBound = startOfUtcDay(from).getTime();
-    const upperBound = rule.endDate ? Math.min(until.getTime(), startOfUtcDay(rule.endDate).getTime()) : until.getTime();
-    const effectiveUntil = new Date(upperBound);
+    const endDayLimit = rule.endDate ? startOfUtcDay(rule.endDate).getTime() : Number.POSITIVE_INFINITY;
+    const rawEndBound = rule.endDate
+        ? Math.min(until.getTime(), endDayLimit + 86_400_000 - 1)
+        : until.getTime();
+    const effectiveUntil = new Date(rawEndBound);
     if (effectiveUntil.getTime() < lowerBound) return [];
     return rrule
         .between(startOfUtcDay(from), effectiveUntil, true, (_date, i) => i < safeLimit)
-        .map(startOfUtcDay);
+        .map(startOfUtcDay)
+        .filter((date) => date.getTime() >= lowerBound && date.getTime() <= endDayLimit);
 }
 
 /** First occurrence on/after `date` (inclusive — a rule starting today runs today, P2-12). */
@@ -503,7 +507,7 @@ export type ProcessResult = {
     nextRunAt: Date | null;
     locked?: boolean;
     /** P2-12: distinct run outcome so callers never toast success on a no-op. */
-    status: 'processed' | 'no-occurrences-due' | 'inactive' | 'locked' | 'not-found';
+    status: 'processed' | 'no-occurrences-due' | 'inactive' | 'invalid-rule' | 'locked' | 'not-found';
     message: string;
 };
 
@@ -540,6 +544,13 @@ export async function processRecurringRule(
         if (!rule.isActive) { outcome.status = 'inactive'; outcome.message = 'Rule is paused; nothing was posted'; outcome.nextRunAt = rule.nextRunAt; return; }
 
         const today = todayInZone(rule.timezone, now);
+        // Guard against legacy/incompatible stored RRULEs so they are skipped loudly instead of silently deactivated.
+        if (monthEndClampDay(rule.rrule) === null && !parseSafeRRuleOptions(rule.rrule)) {
+            outcome.status = 'invalid-rule';
+            outcome.message = 'Repeat rule uses unsupported options and was not auto-posted';
+            outcome.nextRunAt = rule.nextRunAt;
+            return;
+        }
         const dueDates = dueDatesForRule(rule, rule.nextRunAt, today);
         if (dueDates.length === 0) {
             outcome.status = 'no-occurrences-due';

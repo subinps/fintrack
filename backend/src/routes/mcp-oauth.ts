@@ -378,6 +378,11 @@ const oauthProvider: OAuthServerProvider = {
         } catch {
             // keep literal if parsing fails
         }
+        const stateValue = params.state ?? null;
+        if (stateValue && stateValue.length > 2048) {
+            res.status(400).send('Authorization state parameter is too long.');
+            return;
+        }
         const csrfNonce = crypto.randomBytes(24).toString('hex');
         const payload: PendingAuthPayload = {
             type: 'mcp_oauth_req',
@@ -385,7 +390,7 @@ const oauthProvider: OAuthServerProvider = {
             clientName,
             redirectUri: params.redirectUri,
             codeChallenge: params.codeChallenge,
-            state: params.state ?? null,
+            state: stateValue,
             scopes: normalizedScopes,
             resource: params.resource?.href ?? null,
             csrfNonce,
@@ -689,7 +694,7 @@ function extractBasicClientAuth(req: Request, _res: Response, next: NextFunction
 }
 
 const confirmBodySchema = z.object({
-    request_token: z.string().min(1).max(4096),
+    request_token: z.string().min(1).max(8192),
     decision: z.enum(['approve', 'deny']).default('approve'),
     email: z.string().max(254).optional(),
     password: z.string().max(128).optional(),

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   Card,
@@ -37,6 +38,7 @@ type Filter = 'ALL' | 'LIVE' | 'DRAFTS' | 'FAILING';
 export default function AutomationsScreen() {
   const { colors } = useTheme();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { isLocalMode } = useAuth();
   const snackbar = useSnackbar();
   const { showAlert } = useAlert();
@@ -105,6 +107,14 @@ export default function AutomationsScreen() {
     });
   };
 
+  const invalidateLedger = () => {
+    void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    void queryClient.invalidateQueries({ queryKey: ['networth'] });
+    void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['overview'] });
+  };
+
   const runDueSchedules = async () => {
     setSweeping(true);
     try {
@@ -120,6 +130,7 @@ export default function AutomationsScreen() {
     } catch {
       snackbar.show({ message: 'Could not run due schedules', tone: 'expense' });
     } finally {
+      invalidateLedger();
       setSweeping(false);
     }
   };

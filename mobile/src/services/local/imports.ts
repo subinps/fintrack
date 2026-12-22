@@ -88,8 +88,39 @@ function pick(headers: string[], keys: string[]) {
     return headers.find((header) => keys.includes(header.trim().toLowerCase())) ?? null;
 }
 
+function splitCsvRecords(text: string): string[] {
+    const records: string[] = [];
+    let current = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quoted) {
+            current += ch;
+            if (ch === '"' && text[i + 1] === '"') {
+                current += text[i + 1];
+                i += 1;
+            } else if (ch === '"') {
+                quoted = false;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            quoted = true;
+            current += ch;
+        } else if (ch === '\r' || ch === '\n') {
+            if (ch === '\r' && text[i + 1] === '\n') i += 1;
+            if (current.trim() !== '') records.push(current);
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    if (current.trim() !== '') records.push(current);
+    return records;
+}
+
 export function parseCsv(text: string, source: 'CSV' | 'XLSX' = 'CSV'): { headers: string[]; rows: ParsedRow[] } {
-    const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+    const lines = splitCsvRecords(text);
     if (lines.length === 0) throw new ApiError(400, 'The file is empty');
     const delimiter = detectDelimiter(lines[0]);
     const headers = splitCsvLine(lines[0], delimiter).map((cell) => cell.replace(/^\ufeff/, ''));
@@ -500,10 +531,7 @@ export async function importAccounts(upload: unknown) {
     if (/\.xls$/i.test(file.name)) {
         throw new ApiError(400, 'Legacy .xls files are not supported offline. Save as .xlsx or .csv and try again.');
     }
-    const lines = file.text
-        .replace(/^\uFEFF/, '')
-        .split(/\r\n|\n|\r/)
-        .filter((line) => line.trim().length > 0);
+    const lines = splitCsvRecords(file.text.replace(/^\uFEFF/, ''));
     if (lines.length < 2) {
         throw new ApiError(400, 'Add a header row and at least one account row to the CSV file.');
     }

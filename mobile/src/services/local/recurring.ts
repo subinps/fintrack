@@ -455,11 +455,9 @@ export async function recurringForecast(days = 60) {
         let guard = 0;
         while (cursor.getTime() <= stop && guard < 60) {
             const key = cursor.toISOString().slice(0, 10);
-            if (!flows.has(key)) {
-                for (const line of rule.template.lines) {
-                    const account = data.accounts.find((row) => row.id === line.accountId);
-                    if (account?.type === 'ASSET') addFlow(key, money(line.amountPaise));
-                }
+            for (const line of rule.template.lines) {
+                const account = data.accounts.find((row) => row.id === line.accountId);
+                if (account?.type === 'ASSET') addFlow(key, money(line.amountPaise));
             }
             cursor = stepDate(cursor, parseRrule(rule.rrule), rule.weekendPolicy);
             guard += 1;

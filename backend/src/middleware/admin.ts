@@ -7,7 +7,7 @@ import { extractSecurityClientIp } from '../lib/session-device';
 import { isAdminCached, isSuspendedCached } from '../lib/admin-access';
 import { getCachedMaintenanceMode } from '../lib/admin-settings';
 import { STEP_UP_HEADER, adminBinding, verifyStepUpToken } from '../lib/admin-stepup';
-import { isTokenVersionStale } from '../lib/token-version';
+import { isTokenVersionStale, TokenVersionUnavailableError } from '../lib/token-version';
 import type { AuthRequest } from './auth';
 
 /**
@@ -166,6 +166,11 @@ export function maintenanceGuard(req: Request, res: Response, next: NextFunction
         next();
         return;
     }
+    // Only gate API and MCP traffic so the SPA shell, admin panel, and lazy JS chunks keep loading.
+    if (!req.path.startsWith('/api/') && req.path !== '/mcp' && !req.path.startsWith('/oauth/')) {
+        next();
+        return;
+    }
     if (MAINTENANCE_EXEMPT_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
         next();
         return;
@@ -202,7 +207,23 @@ export function maintenanceGuard(req: Request, res: Response, next: NextFunction
         return;
     }
     void (async () => {
-        if (await isTokenVersionStale(callerId, tokenVersion)) {
+        try {
+            if (await isTokenVersionStale(callerId, tokenVersion)) {
+                res.status(503).json({
+                    error: 'fynd.money is in maintenance mode. Please check back shortly.',
+                    code: 'MAINTENANCE_MODE',
+                });
+                return;
+            }
+        } catch (err) {
+            if (err instanceof TokenVersionUnavailableError) {
+                res.status(503).json({
+                    error: 'fynd.money is temporarily unavailable. Please check back shortly.',
+                    code: 'MAINTENANCE_MODE',
+                });
+                return;
+            }
+            logger.warn({ err }, 'maintenance token version check failed');
             res.status(503).json({
                 error: 'fynd.money is in maintenance mode. Please check back shortly.',
                 code: 'MAINTENANCE_MODE',

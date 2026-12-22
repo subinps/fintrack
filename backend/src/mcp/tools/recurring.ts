@@ -52,12 +52,8 @@ export function registerRecurringTools({ userId, token, read, write }: ToolConte
         async (input: any) => {
             const existing = await resolveRule(userId, input.rule);
             const rrule = (input.rrule ?? existing.rrule).replace(/^RRULE:/i, '');
-            if (input.rrule) {
-                try {
-                    RRule.parseString(rrule);
-                } catch {
-                    throw new Error(`Could not understand the schedule "${input.rrule}". Use an RFC 5545 rule such as FREQ=MONTHLY;BYMONTHDAY=5`);
-                }
+            if (input.rrule && !parseSafeRRuleOptions(rrule)) {
+                throw new Error(`Could not understand the schedule "${input.rrule}". Use DAILY, WEEKLY, MONTHLY, or YEARLY frequency.`);
             }
             const endDate = input.end_date === undefined ? existing.endDate : input.end_date ? parseDate(input.end_date) : null;
             const scheduleChanged =

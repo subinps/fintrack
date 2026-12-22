@@ -523,10 +523,8 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         ]);
     }
     if (parsed.data.rrule) {
-        try {
-            RRule.parseString(parsed.data.rrule.replace(/^RRULE:/i, ''));
-        } catch {
-            return badRequest(res, 'That repeat rule is not valid');
+        if (!parseSafeRRuleOptions(parsed.data.rrule)) {
+            return badRequest(res, 'Repeat rule must use DAILY, WEEKLY, MONTHLY, or YEARLY frequency');
         }
     }
 

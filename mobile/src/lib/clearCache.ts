@@ -2,7 +2,7 @@ import * as FileSystem from 'expo-file-system';
 import type { QueryClient } from '@tanstack/react-query';
 import { Platform } from 'react-native';
 import * as SecureStore from './secureStore';
-import { clearTokens } from './api';
+import { clearTokens, setApiBaseUrl } from './api';
 import { ALL_AI_SECURE_KEYS } from '../services/aiProviders';
 import { clearChatThreads } from '../services/chatHistory';
 import { resetActiveAiChatState } from '../services/activeAiChat';
@@ -114,6 +114,7 @@ export async function clearClientSessionAndCache(
 
   await Promise.allSettled([
     wipeLocalStore(),
+    setApiBaseUrl(null),
     ...ACCOUNT_CACHE_KEYS.map((key) => SecureStore.deleteItemAsync(key)),
   ]);
 

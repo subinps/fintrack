@@ -84,10 +84,20 @@ export async function currentTokenVersion(userId: string): Promise<number> {
     return version;
 }
 
+export class TokenVersionUnavailableError extends Error {
+    constructor(cause?: unknown) {
+        super('Unable to verify session token right now.');
+        this.name = 'TokenVersionUnavailableError';
+        if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
+    }
+}
+
 /**
  * True when a presented access token's `tv` claim is stale. Tokens minted
  * before versioning shipped carry no claim; they are treated as version 0 so
  * they keep working until their 15-minute expiry, and die on the first bump.
+ * Throws TokenVersionUnavailableError on DB outage so callers return 503
+ * instead of falsely logging users out with 401 TOKEN_REVOKED.
  */
 export async function isTokenVersionStale(userId: string, claim: unknown): Promise<boolean> {
     const presented = typeof claim === 'number' && Number.isInteger(claim) && claim >= 0 ? claim : 0;
@@ -96,9 +106,8 @@ export async function isTokenVersionStale(userId: string, claim: unknown): Promi
     // Cache miss or TTL expired: one point DB lookup, then cached.
     try {
         return presented !== (await currentTokenVersion(userId));
-    } catch {
-        // Fail closed on DB failure when verifying an uncached token.
-        return true;
+    } catch (error) {
+        throw new TokenVersionUnavailableError(error);
     }
 }
 

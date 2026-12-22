@@ -355,7 +355,7 @@ router.post('/login', authLimiter, async (req, res) => {
         }
 
         if (!user.isVerified) {
-            recordLoginFailure(accountKey);
+            recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
             // Correct password, unverified mailbox: resend the verification
             // link by email instead of distinguishing the response (M4).
@@ -393,6 +393,7 @@ router.post('/login', authLimiter, async (req, res) => {
                 code: 'ACCOUNT_SUSPENDED',
             });
         }
+        failedLogins.delete(fallbackKey);
         failedLogins.delete(accountKey);
         await clearLoginFailures(accountKey, clientIp);
 
@@ -1781,6 +1782,7 @@ export const USER_STEP_UP_ACTIONS = new Set([
     'mcp.token_escalate',
     'mcp.token_delete',
     'mcp.oauth_client_create',
+    'data.replace',
 ]);
 
 const USER_STEP_UP_OTP_PURPOSE = 'user_stepup';

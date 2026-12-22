@@ -478,12 +478,16 @@ export async function executeLocalTool(
         if (!goalId || !Number.isFinite(amountRupees) || amountRupees <= 0) {
           return { isError: true, result: { error: 'Provide goalId and a positive amountRupees.' } };
         }
+        const amountPaise = Math.round(amountRupees * 100);
+        if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+          return { isError: true, result: { error: 'Provide a valid positive amount.' } };
+        }
         const goal = await budgets.getGoal(goalId);
         if (writeMode === 'DIRECT') {
           return {
             isError: false,
             result: await budgets.contributeToGoal(goalId, {
-              amount: amountRupees,
+              amountPaise,
               ...(typeof args.fromAccountId === 'number' ? { fromAccountId: args.fromAccountId } : {}),
             }),
           };
@@ -502,8 +506,8 @@ export async function executeLocalTool(
           status: 'DRAFT',
           source: 'MCP',
           splits: [
-            { accountId: goal.linkedAccountId, amount: amountRupees },
-            { accountId: args.fromAccountId, amount: -amountRupees },
+            { accountId: goal.linkedAccountId, amount: amountPaise },
+            { accountId: args.fromAccountId, amount: -amountPaise },
           ],
         });
         return { isError: false, result: { status: 'DRAFT', transaction: draft } };

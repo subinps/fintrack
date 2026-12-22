@@ -135,12 +135,48 @@ export async function enqueueOutbox(input: {
             nextAttemptAt: Date.now(),
             status: 'pending',
         };
-        if (entries.length >= MAX_OUTBOX_ENTRIES) {
+        const pendingCount = entries.filter((row) => row.status === 'pending').length;
+        if (pendingCount >= MAX_OUTBOX_ENTRIES) {
             throw new Error('Offline sync queue is full. Connect to the internet to sync pending changes.');
+        }
+        // Keep failed entries bounded without letting them permanently block new offline writes.
+        while (entries.length >= MAX_OUTBOX_ENTRIES * 2) {
+            const oldestFailedIdx = entries.findIndex((row) => row.status === 'failed');
+            if (oldestFailedIdx === -1) break;
+            entries.splice(oldestFailedIdx, 1);
         }
         entries.push(entry);
         await saveOutbox();
         return entry;
+    });
+}
+
+export async function retryFailedOutboxEntries(): Promise<number> {
+    return withOutboxLock(async () => {
+        const entries = await loadOutbox();
+        let retried = 0;
+        for (const entry of entries) {
+            if (entry.status === 'failed') {
+                entry.status = 'pending';
+                entry.nextAttemptAt = Date.now();
+                retried += 1;
+            }
+        }
+        if (retried > 0) await saveOutbox();
+        return retried;
+    });
+}
+
+export async function clearFailedOutboxEntries(): Promise<number> {
+    return withOutboxLock(async () => {
+        const entries = await loadOutbox();
+        const next = entries.filter((entry) => entry.status !== 'failed');
+        const removed = entries.length - next.length;
+        if (removed > 0) {
+            cache = next;
+            await saveOutbox();
+        }
+        return removed;
     });
 }
 

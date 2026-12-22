@@ -128,6 +128,14 @@ function normalizedUrlOrigin(raw?: string): string | null {
     }
 }
 
+const DEFAULT_PROVIDER_ORIGINS: Partial<Record<z.infer<typeof providerEnum>, string>> = {
+    openai: 'https://api.openai.com',
+    anthropic: 'https://api.anthropic.com',
+    gemini: 'https://generativelanguage.googleapis.com',
+    openrouter: 'https://openrouter.ai',
+    nvidia: 'https://integrate.api.nvidia.com',
+};
+
 async function resolveProviderApiKey(
     userId: string,
     provider: z.infer<typeof providerEnum>,
@@ -145,7 +153,10 @@ async function resolveProviderApiKey(
     const requestedOrigin = normalizedUrlOrigin(suppliedBaseUrl);
     if (requestedOrigin) {
         const savedOrigin = normalizedUrlOrigin(entry?.baseUrl);
-        const presetOrigin = normalizedUrlOrigin(PROVIDER_PRESETS.find((p) => p.id === provider)?.defaultBaseUrl);
+        const presetOrigin =
+            normalizedUrlOrigin(PROVIDER_PRESETS.find((p) => p.id === provider)?.defaultBaseUrl) ??
+            DEFAULT_PROVIDER_ORIGINS[provider] ??
+            null;
         if (requestedOrigin !== savedOrigin && requestedOrigin !== presetOrigin) {
             throw new Error('Supply a fresh API key when changing the provider base URL.');
         }

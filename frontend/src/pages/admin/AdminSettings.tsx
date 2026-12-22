@@ -22,23 +22,14 @@ export function AdminSettings() {
     const settings = useQuery({ queryKey: ['admin', 'settings'], queryFn: adminApi.settings });
     const [saving, setSaving] = useState<string | null>(null);
     const [versions, setVersions] = useState<Record<'web' | 'android' | 'ios', { min: string; latest: string; notes: string }> | null>(null);
-    const [retentionDraft, setRetentionDraft] = useState<{ metricsDays: string; auditDays: string } | null>(null);
+    const [retentionDraft, setRetentionDraft] = useState<{ metricsDays?: string; auditDays?: string }>({});
 
     useEffect(() => {
         if (settings.data && !versions) setVersions(settings.data.appVersions);
     }, [settings.data, versions]);
 
-    useEffect(() => {
-        if (settings.data && !retentionDraft) {
-            setRetentionDraft({
-                metricsDays: String(settings.data.retention.metricsDays),
-                auditDays: String(settings.data.retention.auditDays),
-            });
-        }
-    }, [settings.data, retentionDraft]);
-
     if (settings.isError) return <ErrorState message="Could not load settings." onRetry={() => settings.refetch()} />;
-    if (!settings.data || !versions || !retentionDraft) {
+    if (!settings.data || !versions) {
         return (
             <div className="space-y-5">
                 <PageHeader eyebrow="Controls" title="Settings" description="Loading runtime settings…" />
@@ -48,6 +39,8 @@ export function AdminSettings() {
     }
 
     const data = settings.data;
+    const effectiveMetricsDraft = retentionDraft.metricsDays ?? String(data.retention.metricsDays);
+    const effectiveAuditDraft = retentionDraft.auditDays ?? String(data.retention.auditDays);
 
     const save = async (label: string, body: unknown, sensitive: boolean, stepUpAction = 'settings.update') => {
         setSaving(label);
@@ -65,19 +58,41 @@ export function AdminSettings() {
     };
 
     const saveRetention = async () => {
-        const metricsDays = Number(retentionDraft.metricsDays);
-        const auditDays = Number(retentionDraft.auditDays);
-        if (!Number.isFinite(metricsDays) || !Number.isFinite(auditDays)) {
-            toast.error('Enter valid day counts for retention.');
+        const patch: { metricsDays?: number; auditDays?: number } = {};
+        let isDecrease = false;
+        if (retentionDraft.metricsDays !== undefined) {
+            const metricsDays = Number(retentionDraft.metricsDays);
+            if (!Number.isFinite(metricsDays)) {
+                toast.error('Enter valid day counts for retention.');
+                return;
+            }
+            if (metricsDays !== data.retention.metricsDays) {
+                patch.metricsDays = metricsDays;
+                if (metricsDays < data.retention.metricsDays) isDecrease = true;
+            }
+        }
+        if (retentionDraft.auditDays !== undefined) {
+            const auditDays = Number(retentionDraft.auditDays);
+            if (!Number.isFinite(auditDays)) {
+                toast.error('Enter valid day counts for retention.');
+                return;
+            }
+            if (auditDays !== data.retention.auditDays) {
+                patch.auditDays = auditDays;
+                if (auditDays < data.retention.auditDays) isDecrease = true;
+            }
+        }
+        if (Object.keys(patch).length === 0) {
+            toast.message('No retention changes to save.');
             return;
         }
-        const isDecrease = metricsDays < data.retention.metricsDays || auditDays < data.retention.auditDays;
         await save(
             'Retention',
-            { retention: { metricsDays, auditDays } },
+            { retention: patch },
             isDecrease,
             isDecrease ? 'settings.retention_decrease' : 'settings.update',
         );
+        setRetentionDraft({});
     };
 
     const runRetention = async () => {
@@ -204,8 +219,8 @@ export function AdminSettings() {
                             type="number"
                             min={data.retentionLimits.metricsDays.min}
                             max={data.retentionLimits.metricsDays.max}
-                            value={retentionDraft.metricsDays}
-                            onChange={(event) => setRetentionDraft((prev) => (prev ? { ...prev, metricsDays: event.target.value } : prev))}
+                            value={effectiveMetricsDraft}
+                            onChange={(event) => setRetentionDraft((prev) => ({ ...prev, metricsDays: event.target.value }))}
                             className="h-11 font-mono"
                         />
                     </div>
@@ -216,8 +231,8 @@ export function AdminSettings() {
                             type="number"
                             min={data.retentionLimits.auditDays.min}
                             max={data.retentionLimits.auditDays.max}
-                            value={retentionDraft.auditDays}
-                            onChange={(event) => setRetentionDraft((prev) => (prev ? { ...prev, auditDays: event.target.value } : prev))}
+                            value={effectiveAuditDraft}
+                            onChange={(event) => setRetentionDraft((prev) => ({ ...prev, auditDays: event.target.value }))}
                             className="h-11 font-mono"
                         />
                     </div>
