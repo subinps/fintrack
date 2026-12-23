@@ -65,6 +65,7 @@ export function ScreenList<T>({
   onBack,
   backLabel,
   disableSwipeBack = false,
+  stickyHeader = false,
 }: ScreenListProps<T>) {
   const router = useRouter();
   const pathname = usePathname() ?? '/';
@@ -97,16 +98,18 @@ export function ScreenList<T>({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-      <ScreenBar
-        title={title}
-        right={right}
-        onBack={onBack}
-        backLabel={backLabel}
-        side={side}
-        maxWidth={maxWidth}
-        pinnedStyle={pinnedStyle}
-        ruleStyle={ruleStyle}
-      />
+      {stickyHeader ? (
+        <ScreenBar
+          title={title}
+          right={right}
+          onBack={onBack}
+          backLabel={backLabel}
+          side={side}
+          maxWidth={maxWidth}
+          pinnedStyle={pinnedStyle}
+          ruleStyle={ruleStyle}
+        />
+      ) : null}
       <SwipeDeck onSwipeLeft={onSwipeLeft} onSwipeRight={effectiveSwipeRight}>
         <View style={{ flex: 1, minHeight: 0, width: '100%', maxWidth, alignSelf: 'center' }}>
           <AnimatedFlashList
@@ -142,7 +145,11 @@ export function ScreenList<T>({
                 eyebrow={eyebrow}
                 subtitle={subtitle}
                 headerExtra={headerExtra}
-                largeStyle={largeStyle}
+                largeStyle={stickyHeader ? largeStyle : undefined}
+                inline={!stickyHeader}
+                right={!stickyHeader ? right : undefined}
+                onBack={!stickyHeader ? onBack : undefined}
+                backLabel={!stickyHeader ? backLabel : undefined}
               />
               {header ? <View style={{ gap: space.md }}>{header}</View> : null}
             </View>

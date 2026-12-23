@@ -55,6 +55,8 @@ export interface ScreenProps {
   backLabel?: string;
   /** Disable default right-swipe back navigation on pushed stack screens / in-tab drilldowns. */
   disableSwipeBack?: boolean;
+  /** Pin the top app bar while scrolling. Defaults to false so headers scroll naturally with content. */
+  stickyHeader?: boolean;
 }
 
 const BAR = 64;
@@ -192,8 +194,13 @@ export function ScreenHeader({
   subtitle,
   headerExtra,
   largeStyle,
-}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra'> & {
-  largeStyle: StyleProp<ViewStyle>;
+  inline = false,
+  right,
+  onBack,
+  backLabel,
+}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra' | 'right' | 'onBack' | 'backLabel'> & {
+  largeStyle?: StyleProp<ViewStyle>;
+  inline?: boolean;
 }) {
   const { colors, screenWidth, fonts, textScale, density } = useTheme();
   const heroMetrics = computeScaledFontMetrics(typeScale.h1, {
@@ -201,6 +208,54 @@ export function ScreenHeader({
     userScale: textScale,
   });
   const isCompactHeader = density === 'compact' || screenWidth < 360;
+
+  if (inline) {
+    return (
+      <View
+        style={[
+          styles.largeHeader,
+          isCompactHeader ? { paddingTop: space.xs, paddingBottom: space.md } : { paddingTop: space.sm, paddingBottom: space.md + 2 },
+        ]}
+      >
+        <View style={styles.inlineRow}>
+          <ScreenBackButton onBack={onBack} backLabel={backLabel} />
+          <View style={styles.inlineTitleCol}>
+            {eyebrow ? (
+              <Text variant="eyebrow" tone="muted" style={styles.eyebrow}>
+                {eyebrow}
+              </Text>
+            ) : null}
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              style={[
+                styles.largeTitle,
+                {
+                  color: colors.foreground,
+                  fontFamily: fonts.bold,
+                  fontSize: heroMetrics.fontSize,
+                  lineHeight: heroMetrics.lineHeight,
+                  letterSpacing: heroMetrics.letterSpacing,
+                },
+              ]}
+            >
+              {title}
+            </Text>
+          </View>
+          {right ? <View style={styles.inlineActions}>{right}</View> : null}
+        </View>
+        {subtitle ? (
+          <Text variant="body" tone="muted" numberOfLines={2} style={styles.subtitle}>
+            {subtitle}
+          </Text>
+        ) : null}
+        {headerExtra ? <View style={styles.headerExtra}>{headerExtra}</View> : null}
+      </View>
+    );
+  }
+
   return (
     <View
       style={[
@@ -265,6 +320,7 @@ export function Screen({
   onBack,
   backLabel,
   disableSwipeBack = false,
+  stickyHeader = false,
 }: ScreenProps) {
   const router = useRouter();
   const pathname = usePathname() ?? '/';
@@ -315,20 +371,25 @@ export function Screen({
   const side = gutter ?? (wide ? space.xxl : isNarrow ? space.md : space.lg);
   const sectionGap = compactScreen ? space.lg : space.xl;
 
-  const chrome = { title, eyebrow, subtitle, headerExtra, largeStyle };
+  const showPinnedBar = !scroll || stickyHeader;
+  const chrome = showPinnedBar
+    ? { title, eyebrow, subtitle, headerExtra, largeStyle }
+    : { title, eyebrow, subtitle, headerExtra, right, onBack, backLabel, inline: true };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-      <ScreenBar
-        title={title}
-        right={right}
-        onBack={onBack}
-        backLabel={backLabel}
-        side={side}
-        maxWidth={maxWidth}
-        pinnedStyle={pinnedStyle}
-        ruleStyle={ruleStyle}
-      />
+      {showPinnedBar ? (
+        <ScreenBar
+          title={title}
+          right={right}
+          onBack={onBack}
+          backLabel={backLabel}
+          side={side}
+          maxWidth={maxWidth}
+          pinnedStyle={pinnedStyle}
+          ruleStyle={ruleStyle}
+        />
+      ) : null}
 
       <SwipeDeck onSwipeLeft={onSwipeLeft} onSwipeRight={effectiveSwipeRight}>
         {scroll ? (
@@ -425,6 +486,22 @@ const styles = StyleSheet.create({
   },
   rule: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 1 },
   largeHeader: { paddingTop: space.xs + 2, paddingBottom: space.lg, overflow: 'hidden' },
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  inlineTitleCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  inlineActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginLeft: space.xs,
+    flexShrink: 0,
+  },
   eyebrow: { textTransform: 'uppercase', letterSpacing: 0.7 },
   largeTitle: {
     fontFamily: fontFamily.bold,

@@ -227,17 +227,26 @@ function SettingsScreenContent() {
     setSearch('');
   }, []);
 
-  useNativeBackHandler(Boolean(search.trim()), () => {
-    closeSearch();
-    return true;
-  });
+  const switchSection = useCallback((next: HubSection) => {
+    setTab((current) => {
+      if (next === current) return current;
+      hasInteractedTab.current = true;
+      setTabDir(next === 'TOOLS' ? 'next' : 'prev');
+      return next;
+    });
+  }, []);
 
-  const switchSection = (next: HubSection) => {
-    if (next === tab) return;
-    hasInteractedTab.current = true;
-    setTabDir(next === 'TOOLS' ? 'next' : 'prev');
-    setTab(next);
-  };
+  useNativeBackHandler(Boolean(search.trim()) || tab === 'TOOLS', () => {
+    if (search.trim()) {
+      closeSearch();
+      return true;
+    }
+    if (tab === 'TOOLS') {
+      switchSection('SETTINGS');
+      return true;
+    }
+    return false;
+  });
 
   const initials = (user?.name ?? 'F')
     .split(' ')

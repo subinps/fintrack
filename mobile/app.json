@@ -81,6 +81,7 @@
     "owner": "subinps",
     "plugins": [
       "./plugins/withAndroidAllowBackup",
+      "./plugins/withAndroidDisablePredictiveBack",
       "./plugins/withAndroidRemoveBundleCompression",
       "./plugins/withAndroidForceCoreKtx",
       "./plugins/withAndroidPickFirst",
