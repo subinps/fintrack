@@ -30,7 +30,7 @@ export function LoansPanel() {
         body: {
           interestRate: editing.rate === '' ? null : Number(editing.rate),
           tenureMonths: editing.tenure === '' ? null : Number(editing.tenure),
-          // M14: *Paise fields are integer paise now; the form holds rupees,
+          // *Paise fields are integer paise now; the form holds rupees,
           // so send the explicit rupee fields instead.
           emiRupees: editing.emi.trim() === '' ? null : editing.emi.trim(),
           creditLimitRupees: editing.limit.trim() === '' ? null : editing.limit.trim(),

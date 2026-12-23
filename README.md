@@ -108,7 +108,7 @@ Edit `backend/.env` with `DATABASE_URL`, distinct random 32+ byte `JWT_SECRET` a
 
 ```bash
 npx prisma generate
-npx prisma migrate deploy   # or: npm run db:migrate
+npx prisma db push          # or: npm run db:push
 npm run dev                 # listens on PORT (3005 in .env.example)
 ```
 
@@ -167,7 +167,7 @@ For Google Play Store builds, set `PLAY_STORE_SAFE=true` to strip `NotificationL
 | `PUBLIC_URL` | no | Public origin advertised to MCP clients |
 | `ALLOWED_HOSTS` | no | Comma-separated allowlist for trusted `Host` / `X-Forwarded-Host` values |
 | `TRUST_PROXY` | no | Proxy hops to trust for `X-Forwarded-For` (`1` behind Nginx/Caddy/CapRover, `0` if direct) |
-| `RUN_MIGRATIONS_ON_BOOT` | no | `true` in single-container Docker; set `false` when running migrations as a release step |
+| `RUN_MIGRATIONS_ON_BOOT` | no | `true` in single-container Docker; set `false` when syncing schema as a release step |
 | `RUN_WORKER_INLINE` | no | `true` runs pg-boss inside the API process; set `false` when running a separate `node dist/worker.js` |
 | `FINSCRIPT_TIMEOUT_MS` | no | Wall-clock timeout for FinScript execution (default `2000`) |
 | `ALLOW_LOCAL_LLM` | no | Set `true` only if you want custom localhost LLM URLs allowed in production (e.g. Ollama) |
@@ -201,7 +201,7 @@ Key production checklist:
 
 1. Set `NODE_ENV=production`, strong distinct `JWT_SECRET` and `ENCRYPTION_KEY`, `ALLOW_SIGNUP=first-user` (or `open` for multi-user hosting), `APP_URL`, `FRONTEND_URL`, and SMTP credentials.
 2. Behind Nginx/Caddy/CapRover/Cloudflare, set `TRUST_PROXY=1` and pass `X-Forwarded-For` / `X-Forwarded-Proto`.
-3. For multi-replica deploys, set `RUN_MIGRATIONS_ON_BOOT=false` (run `npx prisma migrate deploy` as a release job) and `RUN_WORKER_INLINE=false` (run `node dist/worker.js` as a dedicated worker).
+3. For multi-replica deploys, set `RUN_MIGRATIONS_ON_BOOT=false` (run `npx prisma db push --skip-generate` as a release job) and `RUN_WORKER_INLINE=false` (run `node dist/worker.js` as a dedicated worker).
 4. Configure Google Cloud Console authorized redirect URI to `<PUBLIC_URL>/api/auth/google/callback` if using Google sign-in or Google Drive storage (Google Drive reuses the sign-in callback unless `GOOGLE_DRIVE_CALLBACK_URL` is set).
 
 Health checks are served at `/health` and `/api/health`.
@@ -268,12 +268,12 @@ EAS build profiles in `mobile/eas.json` map to matching update channels (`develo
 ## Project layout
 
 ```
-backend/          Express API, Prisma schema & migrations, MCP server (165 tools), pg-boss worker
-  prisma/         schema.prisma, migrations/, seed-demo.mjs
-  scripts/        dedupe-accounts, backfill-networth, backfill-budget-plans, offload-attachments, set-admin-role
+backend/          Express API, Prisma schema, MCP server (165 tools), pg-boss worker
+  prisma/         schema.prisma, seed-demo.mjs
+  scripts/        set-admin-role
   src/routes/     one router per API group (incl. storage, ai, mcp-oauth, admin)
   src/mcp/        MCP server & tools/*.ts
-  tests/          integration, security, perf, and docs-parity tests
+  tests/          integration, security, and docs-parity tests
 frontend/         React 18 + Vite dashboard, landing site, /api-docs, /finscript, /privacy, /terms, /delete-account
 mobile/           Expo / React Native app (SQLCipher local mode, server sync, share sheet, widgets, opt-in listener)
 docs/             admin.md, tax-governance.md, GOOGLE_PLAY.md

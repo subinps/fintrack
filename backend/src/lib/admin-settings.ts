@@ -125,7 +125,7 @@ export async function getAppVersions(): Promise<AppVersions> {
 export async function getRetention(): Promise<RetentionPolicy> {
     const value = await readSetting<Partial<RetentionPolicy>>(RETENTION_KEY);
     const merged = { ...DEFAULT_RETENTION, ...(value ?? {}) };
-    // Floors apply even to values stored before the floor existed (M5, L14).
+    // Floors apply even to values stored before the floor existed.
     return {
         metricsDays: Math.min(RETENTION_LIMITS.metricsDays.max, Math.max(RETENTION_LIMITS.metricsDays.min, merged.metricsDays)),
         auditDays: Math.min(RETENTION_LIMITS.auditDays.max, Math.max(RETENTION_LIMITS.auditDays.min, merged.auditDays)),

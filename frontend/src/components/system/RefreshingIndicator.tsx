@@ -1,7 +1,7 @@
 import { Loader2 } from 'lucide-react';
 
 /**
- * Background-refetch affordance (L28): lists keep showing cached rows
+ * Background-refetch affordance: lists keep showing cached rows
  * after a mutation, so say when fresher data is on its way instead of
  * leaving stale figures unexplained.
  */

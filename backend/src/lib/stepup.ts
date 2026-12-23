@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { prisma } from './prisma';
 
 /**
- * Step-up authentication, bound to one action and target (M10, L9, M6).
+ * Step-up authentication, bound to one action and target.
  *
  * A sensitive action needs proof the human at the keyboard is still the
  * account holder, not just a stale 15-minute access token. The user re-enters

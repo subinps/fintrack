@@ -1,5 +1,5 @@
 /**
- * Shared money parsing and formatting (H18, M53, L24).
+ * Shared money parsing and formatting.
  *
  * Paise are handled as decimal strings / BigInt through parsing and
  * formatting so values beyond 2^53 paise round-trip exactly. The numeric
@@ -114,7 +114,7 @@ export interface FormatINROptions {
 }
 
 /**
- * One shared INR formatter (H18). Accepts paise as number, bigint or
+ * One shared INR formatter. Accepts paise as number, bigint or
  * integer string. Sign is always preserved; `signed` adds a leading +.
  */
 export function formatPaiseINR(
@@ -172,7 +172,7 @@ export function formatRupeeAmount(
   return formatPaiseINR(rupeesDecimalToPaise(value), options);
 }
 
-/** True when any line reaches the ₹10 lakh confirmation threshold (H1). */
+/** True when any line reaches the ₹10 lakh confirmation threshold. */
 export function isLargeAmountPaise(paise: number | bigint | string): boolean {
   const value = toPaiseBigInt(paise);
   return (value < 0n ? -value : value) >= LARGE_AMOUNT_THRESHOLD_PAISE;

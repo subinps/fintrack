@@ -170,7 +170,7 @@ export async function registerPushToken(
         throw new Error('Invalid Expo push token format');
     }
 
-    // Possession of the token string is not ownership proof (L5): a token
+    // Possession of the token string is not ownership proof: a token
     // already registered to a different user is never silently reassigned.
     // The previous owner is notified of the attempt instead.
     const existing = await prisma.pushToken.findUnique({ where: { token }, select: { userId: true } });

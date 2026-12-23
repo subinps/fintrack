@@ -41,7 +41,7 @@ router.use((req, res, next) => {
     return writeLimiter(req, res, next);
 });
 
-/** Strict :id parsing (L3): malformed ids are a 400, never a Prisma 500. */
+/** Strict :id parsing: malformed ids are a 400, never a Prisma 500. */
 function txId(req: AuthRequest, res: express.Response): number | null {
     const id = parsePositiveIntId(req.params.id);
     if (id === null) {
@@ -446,7 +446,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
         if (!Array.isArray(splits) || splits.length < 2) {
             return res.status(400).json({ error: 'A transaction needs at least two splits' });
         }
-        // M44: Idempotency-Key header (or body field) makes retries safe.
+        // Idempotency-Key header (or body field) makes retries safe.
         const rawKey = req.headers['idempotency-key'] ?? req.body?.idempotencyKey;
         const idempotencyKey = typeof rawKey === 'string' && rawKey.trim() ? rawKey.trim().slice(0, 200) : null;
 
@@ -540,7 +540,7 @@ router.post('/bulk', authenticateToken, bulkItemLimiter(), async (req: AuthReque
             return res.status(400).json({ error: "action must be 'void', 'approve' or 'restore'" });
         }
 
-        // Strict id parsing (L7): "12abc" is rejected per-item, never read as 12.
+        // Strict id parsing: "12abc" is rejected per-item, never read as 12.
         const { valid, invalid } = parseBulkIds(ids);
         const results: { id: number | string; status: string; error?: string }[] = invalid.map((value) => ({
             id: String(value),

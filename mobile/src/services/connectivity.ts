@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { onlineManager } from '@tanstack/react-query';
 
 /**
- * Connectivity signal for server mode (H13): NetInfo drives React Query's
+ * Connectivity signal for server mode: NetInfo drives React Query's
  * onlineManager (so queries pause/resume correctly) and the outbox replay
  * trigger. Falls back to browser online/offline events on web and to
  * "assume online" when NetInfo is unavailable, so a missing native module

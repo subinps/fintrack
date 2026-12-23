@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 /**
- * Query-key factory (H16). Every query and every invalidation must build
+ * Query-key factory. Every query and every invalidation must build
  * its key here so a typo like ['networth'] can never silently match
  * nothing again. Prefix invalidation is segment-exact and case-sensitive.
  */
@@ -42,7 +42,7 @@ export const qk = {
   mcpDrafts: () => ['mcp', 'drafts'] as const,
 } as const;
 
-/** Roots whose data derives from ledger postings (H17). */
+/** Roots whose data derives from ledger postings. */
 export const LEDGER_QUERY_ROOTS = [
   'transactions',
   'accounts',
@@ -80,7 +80,7 @@ export const LEDGER_QUERY_ROOTS = [
 ] as const;
 
 /**
- * Invalidate every cache a ledger write can stale (H17). Call from every
+ * Invalidate every cache a ledger write can stale. Call from every
  * ledger-writing mutation: transactions, splits postings, recurring runs,
  * imports, draft approvals, automation runs, account changes.
  */

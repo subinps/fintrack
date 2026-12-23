@@ -328,7 +328,7 @@ export function buildDraftTxFromProposal(params: {
     }
   }
 
-  // Split amounts are integer-paise strings in both modes (M48). The old
+  // Split amounts are integer-paise strings in both modes. The old
   // rupee-decimal strings ("640.00") were silently rounded to 640 paise by
   // the lenient local parser and rejected outright by the server.
   const amountPaise = majorToMinor(tx.amount);

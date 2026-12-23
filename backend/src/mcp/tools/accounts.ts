@@ -105,7 +105,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
         async (input: any) => {
             const openingPaise = input.opening_balance !== undefined ? rupeesToPaise(input.opening_balance) : 0n;
             // A brand-new account cannot be on the allowlist, so a restricted
-            // token may not seed it with an opening balance (H3).
+            // token may not seed it with an opening balance.
             if (openingPaise !== 0n && token.accountAllowList.length > 0) {
                 throw new Error('This token is restricted to specific accounts and cannot create an account with an opening balance.');
             }
@@ -120,7 +120,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                     symbol: input.symbol ?? null,
                     units: input.units ?? null,
                     lastMarketPrice: input.market_price ?? null,
-                    // DRAFT tokens never post the opening balance directly (C2):
+                    // DRAFT tokens never post the opening balance directly:
                     // the account is created empty and the opening entry lands
                     // as a DRAFT for a human to approve.
                     openingPaise: draft ? 0n : openingPaise,
@@ -283,7 +283,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
             if (amount <= 0n) throw new Error('Trade value must be more than zero');
             const buy = input.side === 'BUY';
             const unitsDelta = buy ? input.units : -input.units;
-            // Money-out leg: cash on a buy, the holding on a sell (H3).
+            // Money-out leg: cash on a buy, the holding on a sell.
             assertMoneyOutAllowed(token, [
                 { accountId: holding.id, amount: buy ? amount : -amount, name: holding.name },
                 { accountId: cash.id, amount: buy ? -amount : amount, name: cash.name },
@@ -315,7 +315,7 @@ export function registerAccountTools({ userId, token, read, write }: ToolContext
                 where: { accountId: holding.id, transaction: { status: 'COMPLETED', deletedAt: null } },
                 select: { units: true },
             });
-            // H8: leg-derived units via the shared helper (opening leg carries opening units).
+            // leg-derived units via the shared helper (opening leg carries opening units).
             const unitsAfter = unitsFromLegs(legs.map((leg: { units: unknown }) => ({ units: leg.units })), holding.units);
             return {
                 id: transaction.id,

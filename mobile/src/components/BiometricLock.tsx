@@ -40,7 +40,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                 return;
             }
 
-            // M50: "biometrics only" setting removes the device-passcode path
+            // "biometrics only" setting removes the device-passcode path
             // for users who expect the lock to mean biometrics, not passcode.
             const biometricsOnly =
                 (await SecureStore.getItemAsync('biometric_only').catch(() => null)) === 'true';
@@ -118,7 +118,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
                 const enabled = await SecureStore.getItemAsync('biometric_enabled').catch(() => null);
                 biometricEnabledRef.current = enabled === 'true';
                 if (enabled === 'true' && userRef.current) {
-                    // M50 grace period: quick app-switches (copying a UPI
+                    // grace period: quick app-switches (copying a UPI
                     // reference) don't demand a fresh unlock. Default 30s;
                     // 0 means relock immediately. Cold starts always lock.
                     const graceRaw = await SecureStore.getItemAsync('biometric_grace_seconds').catch(() => null);

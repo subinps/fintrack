@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Wordmark } from '@/components/system/Wordmark';
 
-/** Catch-all 404 (H14): preserves the URL so a bad link stays diagnosable. */
+/** Catch-all 404: preserves the URL so a bad link stays diagnosable. */
 export function NotFoundPage() {
   const { pathname } = useLocation();
   const { user } = useAuth();

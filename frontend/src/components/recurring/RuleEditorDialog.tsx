@@ -487,7 +487,7 @@ export function RuleEditorDialog({
       toast.error('That rule is not complete yet');
       return;
     }
-    // ₹10 lakh+ templates confirm at creation; occurrences inherit it (H1).
+    // ₹10 lakh+ templates confirm at creation; occurrences inherit it.
     const largest = Number(maxAbsPaise(payload.template.lines.map((line) => line.amountPaise)));
     if (isLargeAmountPaise(largest) && !largeConfirmedRef.current) {
       setLargeConfirm(largest);

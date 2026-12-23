@@ -42,7 +42,7 @@ const send = (res: express.Response, error: unknown, fallback: string) => {
             ...(error.details ? { details: error.details } : {}),
         });
     }
-    // Generic client message (L3): Prisma/parse internals stay in the log.
+    // Generic client message: Prisma/parse internals stay in the log.
     console.error('[import]', error);
     return res.status(400).json({ error: fallback });
 };
@@ -169,7 +169,7 @@ router.post('/accounts', authenticateToken, upload.single('file'), async (req: A
             }
             const subType = subTypeAt >= 0 ? String(row[subTypeAt] ?? '').trim().slice(0, 60) || null : null;
 
-            // M20: account + subtype + opening post land together or not at all;
+            // account + subtype + opening post land together or not at all;
             // a failed row is reported and the remaining rows still import.
             try {
                 await prisma.$transaction(async (tx) => {
@@ -226,7 +226,7 @@ const flipRowSigns = (rows: ParsedRow[]): ParsedRow[] =>
     });
 
 /**
- * M31: decide whether statement signs must flip for the target account.
+ * decide whether statement signs must flip for the target account.
  * Card statements list purchases as positive amounts while a LIABILITY
  * account's ledger balance falls as money is owed, so card-style files flip.
  * When a balance column is present its movement disambiguates the convention.
@@ -303,7 +303,7 @@ router.post('/preview', authenticateToken, upload.single('file'), async (req: Au
                 matched: annotated.filter((row) => row.match).length,
                 invalid: annotated.filter((row) => row.error).length,
                 largeAmounts: annotated.filter((row) => row.largeAmount).length,
-                // M31: the balance effect of committing these rows, shown before commit.
+                // the balance effect of committing these rows, shown before commit.
                 balanceDelta: formatPaise(total),
                 projectedBalance: formatPaise(currentBalance + total),
                 ...(account.type === 'LIABILITY' ? { amountOwedDelta: formatPaise(-total) } : {}),
@@ -389,7 +389,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
 
         const matchedRowIndexes = new Set<number>();
         if (mode === 'statement') {
-            // M16: client-supplied matchSplitId is re-validated at commit — the
+            // client-supplied matchSplitId is re-validated at commit — the
             // split must belong to this account, be COMPLETED, and equal the row
             // amount (or sit within tolerance with confirmMatch). Anything else
             // imports as a new row instead of clearing the wrong split.
@@ -492,7 +492,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
                     result.skipped += 1;
                     continue;
                 }
-                // M29: nth identical row in this file gets its own key.
+                // nth identical row in this file gets its own key.
                 const baseKey = importKey(accountId, { ...row, amount: formatPaise(paise) });
                 const occurrence = occurrenceByBase.get(baseKey) ?? 0;
                 occurrenceByBase.set(baseKey, occurrence + 1);

@@ -2,7 +2,7 @@ const LEADING_FORMULA_RE = /^(?:[\t\r]|\s*[=+\-@])/;
 
 /**
  * Escapes a single CSV cell for RFC 4180 compliance and neutralizes leading
- * formula tokens (=, +, -, @, tab, CR) to mitigate spreadsheet formula injection (SEC-19).
+ * formula tokens (=, +, -, @, tab, CR) to mitigate spreadsheet formula injection.
  */
 export function escapeCsvCell(value: string | number | null | undefined): string {
   if (typeof value === 'number' && Number.isFinite(value)) {

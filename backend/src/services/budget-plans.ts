@@ -52,7 +52,7 @@ export function planWindow(
         }
         case 'CUSTOM': {
             const start = plan?.customStart ? utcDayStart(plan.customStart) : new Date(Date.UTC(year, month - 1, day));
-            // M22: customEnd is inclusive; windows are [start, end).
+            // customEnd is inclusive; windows are [start, end).
             const end = plan?.customEnd ? new Date(utcDayStart(plan.customEnd).getTime() + 86_400_000) : new Date(start.getTime() + 30 * 86_400_000);
             return { start, end: end.getTime() > start.getTime() ? end : new Date(start.getTime() + 86_400_000) };
         }
@@ -434,7 +434,7 @@ export async function computePlanStatus(
             let carry = 0n;
             const ids = resolvedByLineId.get(line.id) ?? [];
             const base = baseTarget(line, mode, income);
-            // M21: oldest month first; each month's limit includes carry-in.
+            // oldest month first; each month's limit includes carry-in.
             for (let wi = priorWindows.length - 1; wi >= 0; wi -= 1) {
                 const winMap = priorMaps[wi];
                 const spent = ids.reduce((sum, accountId) => sum + (winMap.get(accountId) ?? 0n), 0n);
@@ -640,7 +640,7 @@ export async function evaluatePlanWarnings(userId: string, now: Date = new Date(
         const beforeSet = new Set(before.map((w) => `${w.lineId}:${w.level}`));
         const result = await prisma.budgetWarning.createMany({ data: candidates, skipDuplicates: true });
         created += result.count;
-        // Notify only rows this run actually inserted (M24).
+        // Notify only rows this run actually inserted.
         notified += candidates.filter((c) => !beforeSet.has(`${c.lineId}:${c.level}`)).length > result.count
             ? result.count
             : candidates.filter((c) => !beforeSet.has(`${c.lineId}:${c.level}`)).length;
@@ -822,7 +822,7 @@ export async function replacePlanLines(userId: string, id: string, lines: LineIn
     const existingIds = new Set(plan.lines.map((line) => line.id));
     const idMap = new Map<string, string>();
     const prepared = nodes.map((node) => {
-        // M24: preserve ids of surviving lines so warnings/acknowledgements survive edits.
+        // preserve ids of surviving lines so warnings/acknowledgements survive edits.
         const id = node.id && existingIds.has(node.id) ? node.id : crypto.randomUUID();
         if (node.id) idMap.set(node.id, id);
         return { id, node };

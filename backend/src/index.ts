@@ -36,6 +36,7 @@ import { startAuthCacheSync } from './lib/admin-access';
 import { startTokenVersionSync } from './lib/token-version';
 import { startSettingsSync, getRetention } from './lib/admin-settings';
 import { prisma } from './lib/prisma';
+import { ensureDbInvariants } from './lib/db-invariants';
 import mcpRoutes, { requestOrigin } from './routes/mcp';
 import { buildMcpOAuthRouter } from './routes/mcp-oauth';
 import automationRoutes from './routes/automations';
@@ -282,39 +283,34 @@ if (process.env.NODE_ENV === 'production') {
 // Global Error Handler
 app.use(globalErrorHandler);
 
-async function deployMigrations() {
-    // Applying migrations from inside the API process races every time it runs in
-    // more than one instance: N boots checking the same `_prisma_migrations` table.
-    // Production treats this as a release step (the Dockerfile CMD runs it before
-    // node). Development keeps the convenience; set RUN_MIGRATIONS_ON_BOOT=false to
-    // turn it off there too.
+async function syncDatabaseSchema() {
     if (process.env.RUN_MIGRATIONS_ON_BOOT === 'false'
         || (process.env.NODE_ENV === 'production' && process.env.RUN_MIGRATIONS_ON_BOOT !== 'true')) {
-        logger.info('Skipping migrations at boot; run "npx prisma migrate deploy" as a release step.');
+        logger.info('Skipping schema sync at boot; run "npx prisma db push --skip-generate" as a release step.');
+        await ensureDbInvariants(prisma).catch((error) => {
+            logger.warn({ err: error }, 'could not verify database invariants at boot');
+        });
         return;
     }
 
-    logger.info('Applying database migrations...');
+    logger.info('Syncing database schema...');
     try {
-        const { stdout, stderr } = await execAsync('npx prisma migrate deploy');
-        if (stdout) logger.info({ output: stdout.trim() }, 'prisma migrate deploy');
-        if (stderr) logger.warn({ output: stderr.trim() }, 'prisma migrate deploy warning');
+        const { stdout, stderr } = await execAsync('npx prisma db push --skip-generate');
+        if (stdout) logger.info({ output: stdout.trim() }, 'prisma db push');
+        if (stderr) logger.warn({ output: stderr.trim() }, 'prisma db push warning');
+        await ensureDbInvariants(prisma);
     } catch (error) {
-        logger.error({ err: error }, 'failed to apply database migrations');
-        logger.error('IMPORTANT: Run "npx prisma migrate deploy" manually and check the database connection.');
-        // We do not exit the process, allowing the app to start even if migrations fail (e.g. if DB is unreachable temporarily)
+        logger.error({ err: error }, 'failed to sync database schema');
+        logger.error('IMPORTANT: Run "npx prisma db push --skip-generate" manually and check the database connection.');
     }
 }
 
 async function main() {
-    // Express 4 does not forward rejected promises from async route handlers, and an
-    // unhandled rejection ends the process. Log it so one bad payload cannot take the
-    // API down; the handler-level catches still answer the request with a 4xx/5xx.
     process.on('unhandledRejection', (reason) => {
         logger.error({ err: reason }, 'unhandled promise rejection');
     });
 
-    await deployMigrations();
+    await syncDatabaseSchema();
 
     if (process.env.RUN_WORKER_INLINE !== 'false') {
         try {

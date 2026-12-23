@@ -5,7 +5,7 @@ import { persistentKv } from './persistentKv';
 import { isOnline, subscribeOnline } from './connectivity';
 
 /**
- * Persisted mutation outbox for server mode (H13). A write that fails because
+ * Persisted mutation outbox for server mode. A write that fails because
  * the network is gone (or the request timed out after possibly committing)
  * is stored on-device with its idempotency key and replayed on reconnect —
  * the key makes the replay safe even when the original request did commit.

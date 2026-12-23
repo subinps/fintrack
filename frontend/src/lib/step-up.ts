@@ -1,7 +1,7 @@
 import api from './api';
 
 /**
- * User-level step-up (M6): sensitive account actions — creating or
+ * User-level step-up: sensitive account actions — creating or
  * escalating an MCP token, permanently deleting one — need a fresh,
  * single-use proof bound to the exact action. The server answers 403
  * STEP_UP_REQUIRED with a binding hint; the client confirms identity via

@@ -93,7 +93,7 @@ export async function computeNetWorthAccounts(userId: string, asOf?: Date): Prom
             : [];
         const priceMap = new Map<string, number>(prices.map((price: { symbol: string; price: unknown }) => [price.symbol.toUpperCase(), Number(price.price)] as [string, number]));
 
-        // H8: units come from ledger legs via the shared helper, subtypes canonicalised.
+        // units come from ledger legs via the shared helper, subtypes canonicalised.
         const investmentAccounts = accounts.filter(
             (account: { type: string; subType: string | null; symbol: string | null; units: number | null }) =>
                 account.type === 'ASSET' &&

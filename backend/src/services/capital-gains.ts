@@ -278,7 +278,7 @@ export async function capitalGainsStatement(userId: string, from: Date, toInput:
 
         for (const account of accounts) {
             const rawLegs = legs.filter((leg) => leg.accountId === account.id);
-            // H8 opening fallback: a legacy opening-balance leg without units
+            // opening fallback: a legacy opening-balance leg without units
             // carries Account.units, so its lot exists for FIFO matching.
             const openingIdx = rawLegs.findIndex((leg) => leg.transaction.description.toLowerCase().includes('opening balance'));
             const allZero = rawLegs.every((leg) => leg.units === null || Number(leg.units) === 0);

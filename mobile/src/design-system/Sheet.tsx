@@ -197,7 +197,7 @@ export function Sheet({
               runOnJS(triggerClose)();
             });
           } else if (reduceMotion) {
-            // L30: snap back instantly instead of springing.
+            // snap back instantly instead of springing.
             translateY.value = 0;
             scrimOpacity.value = 0.58;
           } else {

@@ -42,7 +42,7 @@ export const uploadLimiter = rateLimit({
 });
 
 /**
- * Counts bulk items, not requests (L7): a 100-item bulk call costs 100 units
+ * Counts bulk items, not requests: a 100-item bulk call costs 100 units
  * of the caller's budget, so batching cannot amplify past the write limiter.
  */
 const bulkBuckets = new Map<string, { count: number; resetAt: number }>();

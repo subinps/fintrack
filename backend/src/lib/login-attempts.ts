@@ -2,7 +2,7 @@ import { prisma } from './prisma';
 import { logger } from './logger';
 
 /**
- * DB-backed login failure accounting (M3).
+ * DB-backed login failure accounting.
  *
  * Failures are keyed by (email, ip): an attacker spraying one victim's email
  * from their own address builds backoff for that pair only, so the legitimate
@@ -13,7 +13,7 @@ import { logger } from './logger';
  * outer bound.
  *
  * The same accounting backs admin step-up password attempts and MCP OAuth
- * consent password attempts (M9, L18), so guessing anywhere counts everywhere.
+ * consent password attempts, so guessing anywhere counts everywhere.
  */
 
 export const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
@@ -36,28 +36,11 @@ export interface LoginGate {
     failures: number;
 }
 
-// NOTE: LoginAttempt was added by migration 20261219000000_auth_hardening;
-// casts keep this compiling against a pre-migration generated client.
-interface LoginAttemptRow {
-    id: string;
-    failures: number;
-    lockedUntil: Date | null;
-    lastFailure: Date;
-}
-interface LoginAttemptDelegate {
-    findUnique(args: unknown): Promise<LoginAttemptRow | null>;
-    upsert(args: unknown): Promise<LoginAttemptRow>;
-    deleteMany(args: unknown): Promise<{ count: number }>;
-    update(args: unknown): Promise<LoginAttemptRow>;
-}
-const attempts = (): LoginAttemptDelegate =>
-    (prisma as unknown as { loginAttempt: LoginAttemptDelegate }).loginAttempt;
-
 const pairKey = (email: string, ip: string) => ({ email_ip: { email, ip } });
 
 export async function checkLoginGate(email: string, ip: string, now = new Date()): Promise<LoginGate> {
     try {
-        const row = await attempts().findUnique({ where: pairKey(email, ip) });
+        const row = await prisma.loginAttempt.findUnique({ where: pairKey(email, ip) });
         if (!row) return { allowed: true, retryAfterMs: 0, failures: 0 };
         const windowExpired = now.getTime() - new Date(row.lastFailure).getTime() > LOGIN_FAILURE_WINDOW_MS;
         if (windowExpired) return { allowed: true, retryAfterMs: 0, failures: 0 };
@@ -79,13 +62,13 @@ export async function checkLoginGate(email: string, ip: string, now = new Date()
 
 export async function recordLoginFailureDb(email: string, ip: string, now = new Date()): Promise<LoginGate> {
     try {
-        const existing = await attempts().findUnique({ where: pairKey(email, ip) });
+        const existing = await prisma.loginAttempt.findUnique({ where: pairKey(email, ip) });
         const windowExpired =
             !existing || now.getTime() - new Date(existing.lastFailure).getTime() > LOGIN_FAILURE_WINDOW_MS;
         const failures = windowExpired ? 1 : existing.failures + 1;
         const backoff = backoffMsForFailures(failures);
         const lockedUntil = backoff > 0 ? new Date(now.getTime() + backoff) : null;
-        await attempts().upsert({
+        await prisma.loginAttempt.upsert({
             where: pairKey(email, ip),
             create: { email, ip, failures, lockedUntil, lastFailure: now },
             update: { failures, lockedUntil, lastFailure: now },
@@ -100,7 +83,7 @@ export async function recordLoginFailureDb(email: string, ip: string, now = new 
 /** A successful sign-in clears the pair's failure history. */
 export async function clearLoginFailures(email: string, ip: string): Promise<void> {
     try {
-        await attempts().deleteMany({ where: { email, ip } });
+        await prisma.loginAttempt.deleteMany({ where: { email, ip } });
     } catch (error) {
         logger.warn({ err: error }, 'login failure clear failed');
     }
@@ -110,7 +93,7 @@ export async function clearLoginFailures(email: string, ip: string): Promise<voi
 export async function pruneLoginAttempts(now = new Date()): Promise<number> {
     try {
         const cutoff = new Date(now.getTime() - LOGIN_FAILURE_WINDOW_MS);
-        const result = await attempts().deleteMany({
+        const result = await prisma.loginAttempt.deleteMany({
             where: { lastFailure: { lt: cutoff }, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
         });
         return result.count;

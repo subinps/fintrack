@@ -16,7 +16,7 @@ import {
 } from '../services/local/store';
 
 /**
- * Blocking recovery surface for the on-device ledger (M49). When the local
+ * Blocking recovery surface for the on-device ledger. When the local
  * store quarantines a corrupt payload, loses its encryption key, or cannot
  * persist (web quota), the user is told — with export / restore / start-fresh
  * actions — instead of silently facing an empty or unsaved ledger.

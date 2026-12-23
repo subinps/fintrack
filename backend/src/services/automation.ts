@@ -73,7 +73,7 @@ function hkdfKey(secret: string): Buffer {
 }
 
 /**
- * Secrets encryption (L20): AES-256-GCM with HKDF-SHA256, now with
+ * Secrets encryption: AES-256-GCM with HKDF-SHA256, now with
  *  - AAD binding each ciphertext to its record context (`user:<id>`,
  *    `automation:<id>`, `webhook:<id>`...), so a ciphertext copied into
  *    another row fails decryption instead of swapping credentials;
@@ -193,14 +193,14 @@ export function decryptSecretsAny(
     throw lastError instanceof Error ? lastError : new SecretsDecryptError();
 }
 
-/** Single-value variant for webhook signing secrets (M8). */
+/** Single-value variant for AES-256-GCM encrypted webhook signing secrets. */
 export function encryptSecretValue(value: string, context: string): { encrypted: string; iv: string } {
     const { encryptedSecrets, secretsIv } = encryptSecrets({ value }, context);
     return { encrypted: encryptedSecrets, iv: secretsIv };
 }
 
 export function decryptSecretValue(encrypted: string, iv: string | null, context: string): string {
-    if (!iv) return encrypted; // legacy plaintext row from before M8; caller re-encrypts
+    if (!iv) throw new SecretsDecryptError();
     const out = decryptSecrets(encrypted, iv, context);
     if (typeof out.value !== 'string') throw new SecretsDecryptError();
     return out.value;

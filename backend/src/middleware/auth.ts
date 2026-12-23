@@ -53,7 +53,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
             return res.status(403).json({ error: 'This account is suspended.', code: 'ACCOUNT_SUSPENDED' });
         }
 
-        // Token version (M2): password change/reset, suspension and credential
+        // Token version: password change/reset, suspension and credential
         // revocation bump the version, killing outstanding access tokens now
         // instead of at their 15-minute expiry.
         try {

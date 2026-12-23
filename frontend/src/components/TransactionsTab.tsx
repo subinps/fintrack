@@ -539,7 +539,7 @@ export function TransactionsTab({
                 let typeColor = 'text-primary';
                 if (hasIncome) typeColor = 'text-success';
                 if (hasExpense) typeColor = 'text-destructive';
-                // Signed amounts with a spoken type (M58): colour alone must
+                // Signed amounts with a spoken type: colour alone must
                 // not be the only signal of money in vs money out.
                 const kindLabel = hasExpense && hasIncome ? 'mixed entry' : hasExpense ? 'expense' : hasIncome ? 'income' : 'transfer';
                 const amountSign = kindLabel === 'expense' ? '−' : kindLabel === 'income' ? '+' : '';

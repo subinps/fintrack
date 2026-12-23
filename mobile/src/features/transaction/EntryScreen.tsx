@@ -121,7 +121,7 @@ const TYPE_LABEL: Record<string, string> = {
 const QUICK_AMOUNTS = [100, 500, 1000, 5000] as const;
 const RECENT_FROM_KEY = 'tx_recent_from';
 const RECENT_TO_KEY = 'tx_recent_to';
-/** On-device entry draft (H13): survives the app being killed mid-entry. */
+/** On-device entry draft: survives the app being killed mid-entry. */
 const ENTRY_DRAFT_KEY = 'fynd.entryDraft.v1';
 /** ₹10 lakh in paise — the H1 confirmation threshold, mirrored from the ledger. */
 const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
@@ -793,7 +793,7 @@ export function EntryScreen({
   ) => {
     flushPendingNumericEdits();
     setAttempted(true);
-    // One idempotency key per submission chain (M44): confirm-resends and
+    // One idempotency key per submission chain: confirm-resends and
     // outbox replays reuse it, so a retry can never double-post.
     const idempotencyKey = opts.idempotencyKey ?? generateIdempotencyKey('tx');
     pendingSaveRef.current = {
@@ -841,7 +841,7 @@ export function EntryScreen({
               : toAccount?.name || fromAccount?.name || 'Transfer'
         : 'Transaction';
 
-    // H1 pre-check: confirm ₹10 lakh+ entries before they are sent (the
+    // pre-check: confirm ₹10 lakh+ entries before they are sent (the
     // ledger also enforces this with a 409, handled in the catch below).
     const maxAbsSplit = posted.reduce((max, split) => (abs(split.amount) > max ? abs(split.amount) : max), 0n);
     if (maxAbsSplit >= LARGE_AMOUNT_THRESHOLD_PAISE && !opts.confirmLargeAmount) {
@@ -905,7 +905,7 @@ export function EntryScreen({
         | { id?: number; queued?: boolean; warnings?: { code?: string; message?: string }[] }
         | undefined;
       if (created?.queued) {
-        // H13: offline in server mode — the entry is safely in the outbox.
+        // offline in server mode — the entry is safely in the outbox.
         clearEntryDraft();
         notifySuccess('Saved on this phone — it will send when you are back online');
         if (repeat) {
@@ -971,7 +971,7 @@ export function EntryScreen({
       }
       router.back();
     } catch (error) {
-      // H1: the ledger held a ₹10 lakh+ entry for confirmation. Show the
+      // the ledger held a ₹10 lakh+ entry for confirmation. Show the
       // confirm dialog naming the amount; resending reuses the same
       // idempotency key so the confirmed post happens exactly once.
       if (errorCode(error) === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {

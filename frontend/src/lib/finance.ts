@@ -29,9 +29,9 @@ const num = (value?: string | number | null) => {
 export const toPaise = num;
 
 /**
- * Shared INR formatter (H18): delegates to lib/money so paise are shown
+ * Shared INR formatter: delegates to lib/money so paise are shown
  * whenever the paise part is non-zero (₹499.50), whole rupees otherwise.
- * Accepts number | bigint | integer-string paise (L24).
+ * Accepts number | bigint | integer-string paise.
  */
 export const formatINR = (
   paise: number | bigint | string,

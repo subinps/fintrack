@@ -90,7 +90,7 @@ function auditData(input: AuditEntryInput) {
 }
 
 /**
- * Writes the audit row and THROWS on failure (L10). Callers running inside a
+ * Writes the audit row and THROWS on failure. Callers running inside a
  * $transaction pass their tx client so the action and its audit record commit
  * or roll back together — there is no crash window with an unaudited action.
  */

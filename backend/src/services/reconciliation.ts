@@ -148,7 +148,7 @@ export async function summarise(userId: string, accountId: number): Promise<Reco
 
 export interface CompleteResult {
     reconciled: number;
-    /** Requested splits that were already reconciled and left untouched (M16). */
+    /** Requested splits that were already reconciled and left untouched. */
     alreadyReconciled: number;
     runId: string;
     summary: ReconSummary;
@@ -184,7 +184,7 @@ export async function completeReconciliation(
 ): Promise<CompleteResult> {
     await assertOwned(userId, accountId);
     const ids = validateSplitIds(splitIds);
-    // M16: only COMPLETED, non-deleted splits can clear; an existing
+    // only COMPLETED, non-deleted splits can clear; an existing
     // statementRunId is never overwritten without explicit re-reconcile.
     const eligible = await prisma.transactionSplit.findMany({
         where: { id: { in: ids }, accountId, transaction: { userId, status: 'COMPLETED', deletedAt: null } },

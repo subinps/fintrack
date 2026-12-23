@@ -10,7 +10,7 @@ export class MoneyError extends Error {
     code = 'INVALID_AMOUNT';
 }
 
-/** Exact decimal-string parsing (M17): no float multiplication anywhere.
+/** Exact decimal-string parsing: no float multiplication anywhere.
  * Accepts grouped commas, an optional sign, and any number of decimals;
  * rounds half away from zero at the paise boundary. Numbers are converted
  * via their shortest decimal text (String(n)) before exact parsing. */
@@ -39,7 +39,7 @@ export function rupeesToPaise(value: number | string): bigint {
     return parseDecimalToPaise(value);
 }
 
-/** Exact product of a decimal quantity (units) and a decimal price, in paise (M17). */
+/** Exact product of a decimal quantity (units) and a decimal price, in paise. */
 export function decimalProductToPaise(units: string | number, priceRupees: string | number): bigint {
     const toScaled = (v: string | number): { neg: boolean; scaled: bigint; scale: number } => {
         const text = (typeof v === 'number' ? String(v) : v.trim()).replace(/,/g, '');

@@ -53,7 +53,7 @@ type GoogleMcpContextPayload = {
     accessScope: 'read' | 'write:transactions';
     writeMode: 'DRAFT' | 'DIRECT';
     csrfNonce: string;
-    /** PKCE verifier for the Google exchange (L1); the challenge rides the google_state. */
+    /** PKCE verifier for the Google exchange; the challenge rides the google_state. */
     codeVerifier: string;
 };
 
@@ -123,13 +123,13 @@ async function issueCodeAndRedirect(
         writeMode: 'DRAFT' | 'DIRECT';
     }
 ): Promise<void> {
-    // Consent choices are bound to what the client actually requested (L18):
+    // Consent choices are bound to what the client actually requested:
     // the user may narrow the scope, never widen it past pending.scopes.
     const requested = new Set(params.pending.scopes);
     const grantedWrite = params.accessScope === 'write:transactions' && requested.has('write:transactions');
     const scopes = grantedWrite ? ['read', 'write:transactions'] : ['read'];
 
-    // Suspended accounts never receive codes (H4).
+    // Suspended accounts never receive codes.
     const user = await prisma.user.findUnique({ where: { id: params.userId }, select: { status: true } });
     if (!user || user.status !== 'ACTIVE') {
         res.status(403).type('text/plain').send('This account is suspended.');
@@ -139,7 +139,7 @@ async function issueCodeAndRedirect(
     const code = crypto.randomBytes(32).toString('base64url');
     await prisma.mcpOAuthCode.create({
         data: {
-            // Only sha256(code) is stored (L18).
+            // Only sha256(code) is stored.
             codeHash: hashToken(code),
             clientId: params.pending.clientId,
             userId: params.userId,
@@ -342,7 +342,7 @@ const clientsStore: OAuthRegisteredClientsStore = {
             client_id_issued_at: issuedAt,
         };
         const metadataPayload = JSON.parse(JSON.stringify(full)) as Record<string, unknown>;
-        // Secrets never persist in metadata (M7).
+        // Secrets never persist in metadata.
         delete metadataPayload.client_secret;
         metadataPayload.registeredVia = 'dcr';
         try {
@@ -473,7 +473,7 @@ const oauthProvider: OAuthServerProvider = {
             data: { revokedAt: now },
         });
         if (claimed.count !== 1) {
-            // Reuse detection (L18): replaying an already-rotated/revoked
+            // Reuse detection: replaying an already-rotated/revoked
             // refresh token revokes the whole family and its access tokens.
             const replayed = (await prisma.mcpOAuthRefreshToken.findUnique({
                 where: { tokenHash: refreshHash },
@@ -528,7 +528,7 @@ const oauthProvider: OAuthServerProvider = {
                 .catch(() => undefined);
         }
 
-        // Strict scope intersection (L18): a disjoint or widening request is
+        // Strict scope intersection: a disjoint or widening request is
         // an error, never a silent fallback to the granted scopes.
         let scopes = existing.scopes;
         if (requestedScopes?.length) {
@@ -662,7 +662,7 @@ async function issueOAuthTokenPair(params: {
 }
 
 /**
- * Client secrets are stored as sha256 hashes (M7). The SDK compares the
+ * Client secrets are stored as sha256 hashes. The SDK compares the
  * presented secret with clientsStore's client_secret, so the presented value
  * is hashed here first and the comparison becomes hash === hash.
  */
@@ -1008,7 +1008,7 @@ export function buildMcpOAuthRouter(): express.Router {
             if (!ctx.codeVerifier || !verifyGooglePkceChallenge(decoded.codeChallenge, ctx.codeVerifier)) {
                 throw new Error('PKCE verification failed');
             }
-            // Single-use claim, shared with /api/auth/google/exchange (L1).
+            // Single-use claim, shared with /api/auth/google/exchange.
             await prisma.otpChallenge.create({
                 data: {
                     id: decoded.jti,
@@ -1111,7 +1111,7 @@ export function buildMcpOAuthRouter(): express.Router {
         const user = email ? await findUserByEmail(email) : null;
         const passwordOk = user && user.hasPassword ? await bcrypt.compare(password, user.password) : await bcrypt.compare(password, DUMMY_PASSWORD_HASH).then(() => false);
         if (!user || !passwordOk) {
-            // Consent password guessing counts toward the login lockout (L18).
+            // Consent password guessing counts toward the login lockout.
             if (email) await recordLoginFailureDb(normalizeEmail(email), clientIp);
             return res.status(401).type('html').send(
                 renderConsentPage({

@@ -112,7 +112,7 @@ function secretKeysOf(row: AutomationRow): string[] {
             decryptSecretsAny(row.encryptedSecrets, row.secretsIv, [`automation:${row.id}`, `user:${row.userId}`, 'global']),
         );
     } catch {
-        // Decrypt failure is logged as an alert inside decryptSecrets (L20);
+        // Decrypt failure is logged as an alert inside decryptSecrets;
         // the row stays listed so the user can re-enter its secrets.
         return [];
     }

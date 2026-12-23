@@ -2,7 +2,7 @@ import { prisma } from './prisma';
 import { logger } from './logger';
 
 /**
- * Access-token versioning (M2) and whole-account credential revocation (H4).
+ * Access-token versioning and whole-account credential revocation.
  *
  * Access tokens are stateless 15-minute JWTs; the `tv` claim binds each one to
  * the user's tokenVersion at issuance. Bumping the version (password change or
@@ -132,7 +132,7 @@ export interface RevokeOptions {
 }
 
 /**
- * The one revocation path (H4): sessions, personal access tokens, MCP OAuth
+ * The one revocation path: sessions, personal access tokens, MCP OAuth
  * refresh tokens and the access-token version, together. Password reset,
  * password change, suspension, admin session revocation and refresh-token
  * reuse detection all funnel through here so no credential store is forgotten.

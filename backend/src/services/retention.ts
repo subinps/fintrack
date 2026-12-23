@@ -16,7 +16,7 @@ const days = (name: string, fallback: number): number => {
 };
 
 /**
- * Audit/history evidence floors (M5, L14): a positive env value below the
+ * Audit/history evidence floors: a positive env value below the
  * floor is clamped up to it (0 still disables the sweep for that table,
  * which keeps data forever).
  */

@@ -22,7 +22,7 @@ export const investmentClassLabel = (subType: string | null | undefined) =>
 export interface UnitLeg { units: unknown; description?: string | null }
 
 /**
- * H8 single source of truth for units: derive from ledger legs, never from the
+ * single source of truth for units: derive from ledger legs, never from the
  * stale Account.units column. The opening-balance leg carries the opening units
  * (createAccount posts them); legacy opening legs without units fall back to
  * Account.units exactly once. Accounts with no unit legs at all fall back to
@@ -334,7 +334,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
         orderBy: { transaction: { date: 'asc' } },
     });
 
-    // H8: single price source — MarketPrice first, account snapshot as fallback.
+    // single price source — MarketPrice first, account snapshot as fallback.
     const symbols = [...new Set(accounts.map((a) => a.symbol?.toUpperCase()).filter(Boolean))] as string[];
     const marketPrices = symbols.length ? await prisma.marketPrice.findMany({ where: { symbol: { in: symbols } } }) : [];
     const priceBySymbol = new Map<string, { symbol: string; price: unknown; lastUpdated: Date }>(

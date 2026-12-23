@@ -50,6 +50,7 @@ jest.mock('../api', () => ({
   clearTokens: jest.fn(async () => undefined),
   getAccessToken: jest.fn(async () => null),
   getRefreshToken: jest.fn(async () => null),
+  setApiBaseUrl: jest.fn(async () => undefined),
   setTokens: jest.fn(async () => undefined),
   setSessionExpiredHandler: jest.fn(),
 }));

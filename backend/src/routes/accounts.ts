@@ -377,7 +377,7 @@ router.patch('/:id/price', authenticateToken, async (req: AuthRequest, res) => {
     }
 });
 
-// --- Account archive / restore / hard delete (C3, M60) ---
+// --- Account archive / restore / hard delete ---
 
 const parseAccountId = (raw: string): number | null => {
     const id = Number.parseInt(raw, 10);

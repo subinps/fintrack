@@ -144,7 +144,7 @@ export async function resolveOrThrow(
     throw new Error(`No account matches "${query}".${known}`);
 }
 
-/** Write-path resolution: exact/alias names only, never a fuzzy guess (L21). */
+/** Write-path resolution: exact/alias names only, never a fuzzy guess. */
 export async function resolveForWriteOrThrow(userId: string, query: string, type?: string | string[]) {
     return resolveOrThrow(userId, query, type, { write: true });
 }
@@ -206,7 +206,7 @@ export interface ToolContext {
     write: Register;
 }
 
-/* ------------------------------------------------------------------ write policy (C2, H3) */
+/* ------------------------------------------------------------------ write policy */
 
 /**
  * The write-mode and allowlist contract, enforced in the shared write path

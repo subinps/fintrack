@@ -1295,7 +1295,7 @@
   }
 }
 
-/* M58: meaningful text never renders below 11px. The arbitrary 9-10.5px
+/* meaningful text never renders below 11px. The arbitrary 9-10.5px
    utility classes stay in markup for layout rhythm, but the floor below
    keeps labels, hints and figures legible and screen-reader friendly. */
 [class*="text-[9px]"],

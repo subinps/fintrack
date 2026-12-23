@@ -155,7 +155,7 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
         // Hash first (cost 12) so existing and new addresses cost the same work.
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        // Uniform response (M4): whether the email is new, already registered,
+        // Uniform response: whether the email is new, already registered,
         // or Google-only, the caller sees the same 201 and the same message.
         // The distinguishing guidance travels by email to the address owner.
         const uniformMessage = 'If this email can be registered, a verification mail is on its way.';
@@ -208,7 +208,7 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
             return res.status(201).json({ message: uniformMessage });
         }
 
-        // Create user. Only sha256(token) is stored (H2); the raw token exists
+        // Create user. Only sha256(token) is stored; the raw token exists
         // solely in the emailed link.
         const verificationToken = crypto.randomBytes(32).toString('hex');
         const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
@@ -256,7 +256,7 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
         }
         // Two sign-ups for the same address can race past the existence check above.
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-            // Lost a registration race: same uniform answer as any existing email (M4).
+            // Lost a registration race: same uniform answer as any existing email.
             return res.status(201).json({ message: 'If this email can be registered, a verification mail is on its way.' });
         }
         console.error('Registration error:', error);
@@ -332,7 +332,7 @@ router.post('/login', authLimiter, async (req, res) => {
         const accountKey = normalizeEmail(email);
         const clientIp = extractClientIp(req);
 
-        // DB-backed (email, IP) backoff (M3); the in-memory map remains only
+        // DB-backed (email, IP) backoff; the in-memory map remains only
         // as a fallback keyed by (email, IP) so one IP cannot lock out a victim.
         const fallbackKey = `${accountKey}|${clientIp}`;
         const gate = await checkLoginGate(accountKey, clientIp);
@@ -345,7 +345,7 @@ router.post('/login', authLimiter, async (req, res) => {
         // Check user (case-insensitive / Gmail dot-canonical)
         const user = await findUserByEmail(email);
 
-        // Uniform credential failure (M4): unknown email, wrong password,
+        // Uniform credential failure: unknown email, wrong password,
         // Google-only account and unverified account are indistinguishable.
         // Compare against a dummy hash when there is no password to check so
         // response time does not reveal whether an email is registered.
@@ -364,7 +364,7 @@ router.post('/login', authLimiter, async (req, res) => {
             recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
             // Correct password, unverified mailbox: resend the verification
-            // link by email instead of distinguishing the response (M4).
+            // link by email instead of distinguishing the response.
             const verificationToken = crypto.randomBytes(32).toString('hex');
             await prisma.user.update({
                 where: { id: user.id },
@@ -441,9 +441,8 @@ async function issueSessionForUser(
             token: hashToken(refreshToken),
             device: deviceName,
             ip: String(ip),
-            // Rotation family (M1); cast until the client is regenerated.
             familyId: crypto.randomUUID(),
-        } as never,
+        },
     });
 
     res.cookie(REFRESH_COOKIE, refreshToken, refreshCookieOptions());
@@ -507,7 +506,7 @@ router.get('/google/start', (req, res) => {
     }
     const rawChallenge = typeof req.query.code_challenge === 'string' ? req.query.code_challenge.trim() : '';
     const rawMethod = typeof req.query.code_challenge_method === 'string' ? req.query.code_challenge_method.trim() : '';
-    // PKCE is mandatory (L1): the exchange token travels in a redirect URL, so
+    // PKCE is mandatory: the exchange token travels in a redirect URL, so
     // possession of the URL alone must never be enough to mint a session.
     if (rawMethod !== 'S256' || !isValidPkceChallenge(rawChallenge)) {
         return res.status(400).json({ error: 'A PKCE code challenge (S256) is required for Google sign-in' });
@@ -664,7 +663,7 @@ router.post('/google/exchange', authLimiter, async (req, res) => {
         if (!verifyGooglePkceChallenge(decoded.codeChallenge, verifier)) {
             return res.status(401).json({ error: 'Invalid or missing PKCE code verifier' });
         }
-        // Single-use claim (L1): the jti row is created already-consumed, so a
+        // Single-use claim: the jti row is created already-consumed, so a
         // replayed exchange URL collides on the primary key and dies here.
         try {
             await prisma.otpChallenge.create({
@@ -1074,13 +1073,13 @@ router.post('/logout', authenticateToken, async (req: AuthRequest, res) => {
         );
 
         if (presented.length > 0) {
-            // Scoped by userId (L2): a presented token can only ever kill its
+            // Scoped by userId: a presented token can only ever kill its
             // owner's sessions, even under a future identity bug.
             await prisma.session.deleteMany({
                 where: { userId: req.user!.id, token: { in: presented.map(hashToken) } }
             });
         }
-        // Outstanding access tokens die with the session (M2); other devices
+        // Outstanding access tokens die with the session; other devices
         // recover transparently through their refresh tokens.
         await bumpTokenVersion(req.user!.id).catch(() => undefined);
 
@@ -1203,7 +1202,7 @@ router.delete('/sessions/others', authenticateToken, authLimiter, async (req: Au
         await prisma.session.deleteMany({
             where: { userId, token: { not: currentHashedToken } }
         });
-        // Access tokens of revoked sessions die immediately via the version bump (M2).
+        // Access tokens of revoked sessions die immediately via the version bump.
         await bumpTokenVersion(userId).catch(() => undefined);
         res.json({ message: 'All other sessions revoked' });
     } catch (error) {
@@ -1582,7 +1581,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
 
         // A reset is a recovery action: every credential that predates it may
         // belong to whoever had the account, so sessions, PATs and OAuth
-        // refresh tokens are all revoked and access tokens version-killed (H4).
+        // refresh tokens are all revoked and access tokens version-killed.
         const tokenHash = hashToken(token);
         const claimed = await prisma.user.updateMany({
             where: {
@@ -1654,7 +1653,7 @@ const handleSetPassword: express.RequestHandler = async (req: AuthRequest, res) 
                 where: { id: user.id },
                 data: { password: hashedPassword, hasPassword: true },
             });
-            // Every other credential dies with the old password (H4); the
+            // Every other credential dies with the old password; the
             // current session's refresh token survives so this device stays
             // signed in, but its access token is version-killed and refreshed.
             await revokeAllCredentials(user.id, { keepSessionTokenHash: currentHashedToken });
@@ -1677,7 +1676,7 @@ router.post('/change-password', authenticateToken, authLimiter, handleSetPasswor
 
 // Refresh Token - Get new access token using refresh token.
 //
-// Rotation with reuse detection on every client (M1): each refresh mints a new
+// Rotation with reuse detection on every client: each refresh mints a new
 // refresh token in the same family and marks the presented one rotated. A
 // rotated token presented again inside the grace window is treated as an
 // in-flight retry and rotated from the family's live session; presented after
@@ -1844,7 +1843,7 @@ router.post('/refresh', authLimiter, async (req, res) => {
 
 /* ------------------------------------------------------------------ step-up */
 
-// User step-up (M6): re-authenticate for one named sensitive action (MCP token
+// User step-up: re-authenticate for one named sensitive action (MCP token
 // creation/escalation) and receive a bound, single-use token for X-Step-Up.
 export const USER_STEP_UP_ACTIONS = new Set([
     'mcp.token_create',
@@ -1871,7 +1870,7 @@ router.post('/step-up/otp', authenticateToken, otpSendLimiter, async (req: AuthR
     const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { id: true, email: true, name: true } });
     if (!user) return res.status(401).json({ error: 'Unknown account' });
     const code = String(crypto.randomInt(100000, 1000000));
-    // A fresh code kills older live ones (L16).
+    // A fresh code kills older live ones.
     await prisma.otpChallenge.updateMany({
         where: { userId: user.id, purpose: USER_STEP_UP_OTP_PURPOSE, consumedAt: null },
         data: { consumedAt: new Date() },

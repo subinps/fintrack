@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { ensureDbInvariants } from '../src/lib/db-invariants';
 
 /**
  * Integration harness: a real Express process against a real PostgreSQL test database.
@@ -73,11 +74,12 @@ export async function startServer(): Promise<void> {
     const backendRoot = path.resolve(__dirname, '..');
     const prismaCli = path.join(backendRoot, 'node_modules/prisma/build/index.js');
 
-    execFileSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {
+    execFileSync(process.execPath, [prismaCli, 'db', 'push', '--skip-generate'], {
         cwd: backendRoot,
         env,
         stdio: 'pipe',
     });
+    await ensureDbInvariants(prisma);
 
     // Spawn Node directly (no npx shim) so Windows/POSIX alike cleanly terminate the child.
     server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {

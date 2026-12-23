@@ -23,7 +23,7 @@ export interface PlanLineIssue {
   message: string;
 }
 
-/** Save-time validation (M53): unparseable amounts block the save with a reason. */
+/** Save-time validation: unparseable amounts block the save with a reason. */
 export function planLineIssues(lines: EditableBudgetLine[]): PlanLineIssue[] {
   const issues: PlanLineIssue[] = [];
   lines.forEach((line, index) => {

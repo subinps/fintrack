@@ -111,7 +111,7 @@ async function latestSession(userId: string) {
  * Step-up: password (or email OTP for Google-only admins). Returns a token the
  * client must send as X-Admin-Step-Up on the sensitive action itself.
  */
-/** Step-up issuance is strictly rate-limited per admin (M9). */
+/** Step-up issuance is strictly rate-limited per admin. */
 const stepUpIssuanceLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
@@ -137,7 +137,7 @@ const stepUpSchema = z.object({
     password: z.string().min(1).max(200).optional(),
     otp: z.string().trim().min(4).max(10).optional(),
     challengeId: z.string().uuid().optional(),
-    // The token is bound to exactly this action and target (M10, L9).
+    // The token is bound to exactly this action and target.
     action: z.string().trim().min(1).max(80),
     targetId: z.string().trim().max(120).optional(),
 });
@@ -170,7 +170,7 @@ router.post('/step-up', stepUpAttemptLimiter, async (req: AuthRequest, res) => {
     }
 
     if (!verified) {
-        // Step-up password guessing counts toward the shared login lockout (M9).
+        // Step-up password guessing counts toward the shared login lockout.
         await recordLoginFailureDb(normalizeEmail(actor.email), clientIp);
         await recordAdminAudit({
             actor,
@@ -253,7 +253,7 @@ async function verifyOtp(userId: string, code: string, challengeId?: string): Pr
         select: { id: true, codeHash: true },
     });
     if (!record) return false;
-    // Claim the attempt atomically BEFORE comparing (M9): the conditional
+    // Claim the attempt atomically BEFORE comparing: the conditional
     // increment is the cap, so parallel guesses cannot race past it.
     const claimed = await prisma.otpChallenge.updateMany({
         where: { id: record.id, consumedAt: null, attempts: { lt: OTP_MAX_ATTEMPTS } },
@@ -678,10 +678,10 @@ async function adminCount(excludeUserId?: string): Promise<number> {
 }
 
 /**
- * Serialises last-admin decisions (L11): the count check and the mutation run
+ * Serialises last-admin decisions: the count check and the mutation run
  * under one advisory lock inside one transaction, so two admins concurrently
  * demoting/suspending each other cannot both pass and leave zero admins.
- * The audit row is written in the same transaction (L10).
+ * The audit row is written in the same transaction.
  */
 async function withAdminSetLock<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return prisma.$transaction(async (tx) => {
@@ -731,7 +731,7 @@ router.post('/users/:id/suspend', adminSensitiveLimiter, requireStepUp('user.sus
     if (outcome.kind === 'done') {
         markSuspended(outcome.target.id);
         // Every credential dies with the suspension: sessions, PATs, OAuth
-        // refresh tokens and access-token version (H4).
+        // refresh tokens and access-token version.
         await revokeAllCredentials(outcome.target.id);
     }
     res.json({ ok: true, status: 'SUSPENDED' });
@@ -801,7 +801,7 @@ router.post('/users/:id/revoke-sessions', adminSensitiveLimiter, requireStepUp('
     if (!target) return error(res, 404, 'User not found', 'NOT_FOUND');
 
     const before = await prisma.session.count({ where: { userId: target.id } });
-    // Sessions, PATs, OAuth refresh tokens and the access-token version (H4).
+    // Sessions, PATs, OAuth refresh tokens and the access-token version.
     await revokeAllCredentials(target.id);
     await recordAdminAudit({
         actor,
@@ -980,7 +980,7 @@ router.patch('/settings', adminSensitiveLimiter, async (req: AuthRequest, res, n
     if (!parsed.success) return error(res, 400, parsed.error.issues[0]?.message ?? 'Invalid settings', 'VALIDATION_ERROR');
     const body = parsed.data;
     const sensitiveKeys = Object.keys(body).filter((key) => SENSITIVE_SETTING_KEYS.has(key));
-    // Shrinking retention shrinks the audit trail itself: step-up, single-use (M10).
+    // Shrinking retention shrinks the audit trail itself: step-up, single-use.
     let retentionDecrease = false;
     if (body.retention) {
         const current = await getRetention();

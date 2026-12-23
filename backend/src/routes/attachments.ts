@@ -225,7 +225,7 @@ router.post('/', authenticateToken, uploadLimiter, upload.single('file'), async 
         await prisma.attachment.update({ where: { id: attachment.id }, data: { storageKey } });
         res.status(201).json(shape(attachment));
     } catch (error) {
-        // Generic client message (L3): internals go to the log, not the response.
+        // Generic client message: internals go to the log, not the response.
         console.error('Attachment upload failed', error);
         const message =
             error instanceof StorageProviderError ? error.message : 'Could not attach that file.';

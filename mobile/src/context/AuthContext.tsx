@@ -97,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (storedAccessToken) {
               setToken(storedAccessToken);
               api.defaults.headers.common['Authorization'] = `Bearer ${storedAccessToken}`;
-              // M50: refresh proactively when the stored token is about to
+              // refresh proactively when the stored token is about to
               // expire; offline failures are swallowed inside.
               void refreshIfExpiringSoon().then((fresh) => {
                 if (fresh && fresh !== storedAccessToken) {
@@ -201,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await sweepDueLocalAutomations().catch(() => undefined);
           return;
         }
-        // M50: on foreground, decode exp and refresh when <60s remain.
+        // on foreground, decode exp and refresh when <60s remain.
         // Offline failures are swallowed — no sign-out, no toast storm.
         const refreshed = await refreshIfExpiringSoon().catch(() => null);
         const freshToken = refreshed ?? (await getAccessToken().catch(() => null));

@@ -42,11 +42,11 @@ async function emitLedgerEvent(eventName: LedgerEventName, transactionId?: numbe
     }
 }
 
-/** ₹10 lakh in paise: entries at or above this need explicit confirmation (H1). */
+/** ₹10 lakh in paise: entries at or above this need explicit confirmation. */
 export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000;
 
 /**
- * The local mirror of the server's large-amount guard (H1): a line at or
+ * The local mirror of the server's large-amount guard: a line at or
  * above ₹10 lakh is rejected with 409 LARGE_AMOUNT_CONFIRMATION_REQUIRED
  * unless the caller confirmed it, so an extra-digits slip cannot post silently.
  */
@@ -384,7 +384,7 @@ function postTransaction(
     lines: { accountId: number; amount: number; units?: number | null }[],
     opts?: { confirmLargeAmount?: boolean },
 ) {
-    // Validate everything before touching `data` (H12): a rejected post must
+    // Validate everything before touching `data`: a rejected post must
     // leave the ledger exactly as it was. mutate()'s snapshot is the backstop.
     if (lines.length < 2) throw new ApiError(400, 'A transaction needs at least two lines', 'INVALID_SPLIT');
     const amounts = lines.map((line) => parseIntegerPaise(line.amount));
@@ -951,7 +951,7 @@ interface SplitInput {
 }
 
 /**
- * API-shaped split parsing mirroring the server contract (M48): integer-paise
+ * API-shaped split parsing mirroring the server contract: integer-paise
  * amounts only, positive whole-number account ids, machine-readable codes.
  * `"12.50"` / `"abc"` are 400 INVALID_SPLIT, never rounded or zeroed.
  */
@@ -983,7 +983,7 @@ function parseLines(splits: SplitInput[]) {
 export async function createTransaction(body: Record<string, unknown>) {
     let createdNew = false;
     const serialized = await mutate((data) => {
-        // M44: a retry carrying the same idempotency key returns the original
+        // a retry carrying the same idempotency key returns the original
         // transaction instead of posting a duplicate.
         const idempotencyKey =
             typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
@@ -1024,7 +1024,7 @@ export async function updateTransaction(id: number, body: Record<string, unknown
         if (transaction.status === 'VOIDED') {
             throw new ApiError(409, 'A voided transaction cannot be edited. Restore it first.', 'TRANSACTION_VOIDED');
         }
-        // Validate replacement lines fully BEFORE mutating anything (H12):
+        // Validate replacement lines fully BEFORE mutating anything:
         // previously description/splits were overwritten first and the
         // zero-sum check ran last, so a rejected edit corrupted the ledger.
         let lines: ReturnType<typeof parseLines> | null = null;

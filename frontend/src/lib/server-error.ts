@@ -1,4 +1,4 @@
-/** Extracts a human message + machine code from an API error (M52). */
+/** Extracts a human message + machine code from an API error. */
 
 export interface ServerErrorInfo {
   message: string;
@@ -53,7 +53,7 @@ export const isOverdraftConfirmation = (info: ServerErrorInfo): boolean =>
 
 export type TxField = 'amount' | 'accounts' | 'date' | 'description' | 'splits';
 
-/** Maps a server error onto the dialog field it belongs to (M52). */
+/** Maps a server error onto the dialog field it belongs to. */
 export function mapServerErrorToField(info: ServerErrorInfo): TxField | null {
   const haystack = `${info.field ?? ''} ${info.code ?? ''} ${info.message}`.toLowerCase();
   if (/account|archived|deleted/.test(haystack)) return 'accounts';

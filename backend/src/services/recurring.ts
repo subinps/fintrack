@@ -279,7 +279,7 @@ export function interestPaise(balancePaise: bigint, annualRatePercent: number, d
     return balancePaise < 0n ? -rounded : rounded;
 }
 
-/** True when the rule is a monthly anchor on day 29-31 that needs month-end clamping (M47). */
+/** True when the rule is a monthly anchor on day 29-31 that needs month-end clamping. */
 export function monthEndClampDay(rruleText: string): number | null {
     try {
         const options = RRule.parseString(rruleText.trim().replace(/^RRULE:/i, ''));
@@ -571,13 +571,13 @@ export async function processRecurringRule(
             where: { ruleId: rule.id, dueDate: { in: work.map((d) => applyWeekendPolicy(d, rule.weekendPolicy as WeekendPolicy)) } },
             select: { id: true, dueDate: true, status: true, retryCount: true, lines: true },
         });
-        // Terminal occurrences block reposting; FAILED ones are retried (M27).
+        // Terminal occurrences block reposting; FAILED ones are retried.
         const seenDates = new Set(existingOccurrences.filter((o) => o.status !== 'FAILED').map((o) => o.dueDate.getTime()));
         const failedByDate = new Map(existingOccurrences.filter((o) => o.status === 'FAILED').map((o) => [o.dueDate.getTime(), o]));
 
         const skip: Date[] = [];
         if (rule.catchUp === 'SKIP') {
-            // H5: SKIP skips missed (past) occurrences only — today's still posts.
+            // SKIP skips missed (past) occurrences only — today's still posts.
             skip.push(...work.filter((d) => startOfUtcDay(d).getTime() < today.getTime()));
         } else if (rule.catchUp === 'LATEST' && work.length > 1) {
             skip.push(...work.slice(0, -1));
@@ -617,14 +617,14 @@ export async function processRecurringRule(
         for (let occIdx = 0; occIdx < toPost.length; occIdx += 1) {
             const rawDate = toPost[occIdx];
             const adjusted = applyWeekendPolicy(rawDate, rule.weekendPolicy as WeekendPolicy);
-            // M26: a future adjusted date defers the occurrence; never clamp it back to today.
+            // a future adjusted date defers the occurrence; never clamp it back to today.
             if (adjusted.getTime() > today.getTime()) {
                 if (!deferredNext || adjusted.getTime() < deferredNext.getTime()) deferredNext = adjusted;
                 continue;
             }
             const dueDate = adjusted;
             if (seenDates.has(dueDate.getTime())) {
-                // M26: two raw dates collapsed onto one adjusted date — the second
+                // two raw dates collapsed onto one adjusted date — the second
                 // is SKIPPED (recorded on its raw date), never FAILED.
                 if (rawDate.getTime() !== dueDate.getTime()) {
                     await client.recurringOccurrence.upsert({
@@ -644,7 +644,7 @@ export async function processRecurringRule(
             try {
                 const resolved = await resolveTemplate(rule, rule.userId, client, today, { dueDate });
                 const { template, requiresAmount, totalPaise } = resolved;
-                // M27: edited lines stored on a FAILED occurrence win on retry.
+                // edited lines stored on a FAILED occurrence win on retry.
                 const storedLines = priorFailure?.lines as TemplateLine[] | null | undefined;
                 const lines: LedgerLine[] = storedLines?.length
                     ? storedLines.map((l) => ({ accountId: Number(l.accountId), amount: BigInt(l.amountPaise), units: l.units ?? undefined }))
@@ -672,7 +672,7 @@ export async function processRecurringRule(
                     idempotencyKey: `rule:${rule.id}:${dayKey(dueDate)}`,
                     actor: 'RECURRING',
                     client,
-                    // H1: confirmation captured at template creation; scheduled
+                    // confirmation captured at template creation; scheduled
                     // posters are not blocked by the interactive overdraft prompt.
                     confirmLargeAmount: rule.confirmLargeAmount === true,
                     confirmOverdraft: true,
@@ -731,7 +731,7 @@ export async function processRecurringRule(
         }
 
         const lastProcessed = work[work.length - 1];
-        // M27: keep retryable failures due so the next sweep retries them.
+        // keep retryable failures due so the next sweep retries them.
         const earliestRetry = retryableFailures.length ? retryableFailures.reduce((a, b) => (a.getTime() < b.getTime() ? a : b)) : null;
         const next = earliestRetry ?? deferredNext ?? nextDueAfter(rule, lastProcessed);
         const exhausted = rule.maxRuns !== null && rule.runCount + triggeredCount >= rule.maxRuns;
@@ -870,7 +870,7 @@ export async function cashFlowForecast(userId: string, days: number, now: Date =
         where: { userId, type: 'ASSET', deletedAt: null },
         select: { id: true, subType: true },
     });
-    // M46: spendable cash is the liquid subtypes only — receivables/property are not cash.
+    // spendable cash is the liquid subtypes only — receivables/property are not cash.
     const liquidIds = new Set(assetAccounts.filter((a) => matchesAnyKey('ASSET', a.subType, ['savings', 'current', 'wallet', 'cash'])).map((account) => account.id));
 
     const balance = liquidIds.size
@@ -1072,7 +1072,7 @@ export async function updateOccurrence(
     if (!occurrence) throw new LedgerError(404, 'OCCURRENCE_NOT_FOUND', 'Occurrence not found');
 
     if (input.skip && occurrence.status !== 'SKIPPED') {
-        // M27: skipping a POSTED occurrence voids its transaction; skipping a
+        // skipping a POSTED occurrence voids its transaction; skipping a
         // PENDING one voids its draft so it can no longer be approved.
         if (occurrence.transactionId) {
             await voidTransaction(occurrence.transactionId, userId, 'Recurring occurrence skipped', 'RECURRING');
@@ -1112,7 +1112,7 @@ export async function updateOccurrence(
             data: {
                 amountPaise: total,
                 dueDate: input.date ?? occurrence.dueDate,
-                // M27: persist edited lines so posting/retry uses them, not the template.
+                // persist edited lines so posting/retry uses them, not the template.
                 lines: input.lines.map((l) => ({ accountId: l.accountId, amountPaise: l.amount.toString(), units: l.units == null ? null : String(l.units) })),
             },
         });
@@ -1122,7 +1122,7 @@ export async function updateOccurrence(
 
 export { rupeesToPaise, formatPaise };
 
-/** M27: manual retry of a FAILED occurrence — rewinds the rule clock and reprocesses. */
+/** manual retry of a FAILED occurrence — rewinds the rule clock and reprocesses. */
 export async function retryOccurrence(userId: string, occurrenceId: string): Promise<ProcessResult> {
     const occurrence = await prisma.recurringOccurrence.findFirst({
         where: { id: occurrenceId, rule: { userId } },

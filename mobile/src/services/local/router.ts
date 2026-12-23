@@ -525,7 +525,7 @@ export async function handleRequest(
             return { status: 200, data: result };
         } catch (error) {
             if (error instanceof ApiError) {
-                // Mirror the server's { error, code } shape (M48) so client code
+                // Mirror the server's { error, code } shape so client code
                 // branching on `code` behaves identically in both modes.
                 return {
                     status: error.status,

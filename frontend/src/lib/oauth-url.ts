@@ -1,7 +1,7 @@
 /**
  * Guards for URLs the app navigates to or hands to other clients.
  *
- * Server-provided redirect URLs are never trusted blindly (L29): an OAuth
+ * Server-provided redirect URLs are never trusted blindly: an OAuth
  * start link must be https and land on an allowlisted host before the
  * browser is sent there. The MCP endpoint shown to AI clients must be the
  * https form of the site origin (P2-8), never an http URL the server

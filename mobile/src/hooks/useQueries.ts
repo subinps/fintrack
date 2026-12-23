@@ -514,9 +514,9 @@ export interface TransactionInput {
   splits: TransactionSplitInput[];
   status?: 'COMPLETED' | 'DRAFT';
   tags?: string[];
-  /** Per-submission key (M44): minted by the entry screen so confirm-resends reuse it. */
+  /** Per-submission key: minted by the entry screen so confirm-resends reuse it. */
   idempotencyKey?: string;
-  /** Set after the user confirms a ₹10 lakh+ entry (H1). */
+  /** Set after the user confirms a ₹10 lakh+ entry. */
   confirmLargeAmount?: boolean;
 }
 
@@ -558,7 +558,7 @@ export function useAddTransaction() {
         });
         return res.data;
       } catch (error) {
-        // H13: in server mode a network failure queues the entry on-device
+        // in server mode a network failure queues the entry on-device
         // instead of losing it; the idempotency key makes replay safe even
         // when the original request committed before timing out.
         if (isNetworkFailure(error) && !(await isLocalMode())) {

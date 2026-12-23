@@ -247,7 +247,7 @@ export function utcDayStart(date: Date): Date {
 }
 
 /**
- * StoredDate helpers (M28). Transaction dates are stored pseudo-UTC: the UTC
+ * StoredDate helpers. Transaction dates are stored pseudo-UTC: the UTC
  * fields ARE the user's wall-clock fields. Bucketing must read the stored
  * fields directly — applying a timezone conversion on top double-shifts
  * evening transactions into the next day/month.

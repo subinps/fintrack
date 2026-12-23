@@ -4,7 +4,7 @@ import * as ExpoSecureStore from 'expo-secure-store';
 // expo-secure-store has no web implementation. On web, keep tokens in ephemeral
 // sessionStorage rather than persistent localStorage (and scrub any legacy copies).
 //
-// SECURITY CAVEAT (M50): the web fallback is NOT equivalent to the native
+// SECURITY CAVEAT: the web fallback is NOT equivalent to the native
 // Keychain/Keystore. sessionStorage is readable by any script running in the
 // page, so an XSS flaw in the Expo-web bundle could exfiltrate both tokens.
 // sessionStorage at least scopes them to the tab session and clears on tab

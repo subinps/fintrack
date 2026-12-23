@@ -65,7 +65,7 @@ export async function deleteUserAccount(
         });
 
         for (const group of ownedGroups) {
-            // M13: ownership transfers only to a consenting ACTIVE linked member.
+            // ownership transfers only to a consenting ACTIVE linked member.
             // A DECLINED/INVITED member must never be force-activated into ownership.
             const nextOwner = group.members.find(
                 (m: { userId: string | null; status: string }) => m.userId && m.userId !== userId && m.status === 'ACTIVE'

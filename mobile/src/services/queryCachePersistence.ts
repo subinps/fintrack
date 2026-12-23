@@ -3,7 +3,7 @@ import * as SecureStore from '../lib/secureStore';
 import { persistentKv } from './persistentKv';
 
 /**
- * Persisted React Query cache for server mode (H13): the ledger stays
+ * Persisted React Query cache for server mode: the ledger stays
  * readable offline instead of every screen going blank without a network.
  * Hydrated entries are immediately invalidated, so online launches refetch
  * in the background while offline launches show the last good data.

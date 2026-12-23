@@ -184,7 +184,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(createBudgetSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
     if (!(await assertAccountsOwned(req.user!.id, parsed.data.items))) return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
-    // L6: items created with a new budget get fresh ids, so a parentId here can
+    // items created with a new budget get fresh ids, so a parentId here can
     // only point at another budget's item — reject instead of persisting a corrupt tree.
     if ((parsed.data.items ?? []).some((item) => item.parentId)) {
         return badRequest(res, 'Parent categories must belong to the same budget; add the parent first, then nest items under it', 'PARENT_NOT_FOUND');
@@ -321,7 +321,7 @@ router.patch('/:id/items/:itemId', writeLimiter, async (req: AuthRequest, res) =
     if (parsed.data.parentId && (parsed.data.parentId === item.id || !budget.items.some((entry) => entry.id === parsed.data.parentId))) {
         return badRequest(res, 'Parent category must belong to the same budget', 'PARENT_NOT_FOUND');
     }
-    // L6: reject cycles of any length, not just self-parenting.
+    // reject cycles of any length, not just self-parenting.
     if (parsed.data.parentId) {
         const byId = new Map(budget.items.map((entry) => [entry.id, entry]));
         let cursor: string | null = parsed.data.parentId;

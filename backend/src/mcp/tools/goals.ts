@@ -126,7 +126,7 @@ export function registerGoalTools({ userId, token, read, write }: ToolContext) {
             const amountPaise = rupeesToPaise(input.amount);
             if (from) assertAccountWritable(token, from.id, from.name);
             if (isDraftToken(token)) {
-                // DRAFT tokens stage the contribution as a DRAFT transfer (C2);
+                // DRAFT tokens stage the contribution as a DRAFT transfer;
                 // an unlinked goal's running total has no draft equivalent.
                 if (!goal.linkedAccountId) {
                     throw new Error('This token is draft-only: contributions to an unlinked goal change its total directly. Link an account, or use a DIRECT token.');
@@ -189,7 +189,7 @@ export function registerGoalTools({ userId, token, read, write }: ToolContext) {
             });
             if (isDraftToken(token)) {
                 // The goal scheduler mints AUTO_POST rules; a draft-only token
-                // may only leave a CONFIRM rule behind (C2).
+                // may only leave a CONFIRM rule behind.
                 await prisma.recurringRule.update({ where: { id: scheduled.rule.id }, data: { mode: 'CONFIRM' } });
             }
             return {

@@ -61,7 +61,7 @@ export interface TransactionDoc {
     tags: string[];
     source: string;
     sourceId?: string | null;
-    /** Client-generated key (M44): a retry with the same key returns this row instead of duplicating it. */
+    /** Client-generated key: a retry with the same key returns this row instead of duplicating it. */
     idempotencyKey?: string | null;
     createdAt: string;
     updatedAt: string;
@@ -388,16 +388,16 @@ export interface Db {
 
 export const SCHEMA_VERSION = 1;
 const ROOT_KEY = 'fynd.local.v1';
-/** Rolling copy of the last payload that persisted successfully (M49). */
+/** Rolling copy of the last payload that persisted successfully. */
 const BAK_KEY = 'fynd.local.v1.bak';
-/** Corrupt payloads are moved here instead of being overwritten (M49). */
+/** Corrupt payloads are moved here instead of being overwritten. */
 const QUARANTINE_PREFIX = 'fynd.local.v1.quarantine.';
 const DB_NAME = 'fynd_money.db';
 const SQLCIPHER_KEY_STORE_NAME = 'fynd_sqlcipher_key_v1';
 const HEX_KEY_RE = /^[0-9a-f]{64}$/i;
 
 /**
- * API-shaped error mirroring the server's `{ error, code }` contract (M48).
+ * API-shaped error mirroring the server's `{ error, code }` contract.
  * Defined here (not in ledger.ts) so the store's strict money parsing can
  * throw it without a circular import; ledger.ts re-exports it.
  */
@@ -413,7 +413,7 @@ export class ApiError extends Error {
     }
 }
 
-/** Why the on-device ledger needs the user's attention before it can be trusted (M49). */
+/** Why the on-device ledger needs the user's attention before it can be trusted. */
 export type StoreRecoveryKind = 'corrupt' | 'key-mismatch' | 'persist-failed';
 
 export interface StoreRecoveryState {
@@ -517,9 +517,9 @@ const emptyDb = (): Db => ({
 let memory: Db | null = null;
 let loading: Promise<Db> | null = null;
 let writeChain: Promise<void> = Promise.resolve();
-/** Serialises mutate() so two writers cannot interleave snapshot/rollback (H12). */
+/** Serialises mutate() so two writers cannot interleave snapshot/rollback. */
 let mutateChain: Promise<unknown> = Promise.resolve();
-/** Last payload known to be durably stored; rotated into the .bak slot on the next persist (M49). */
+/** Last payload known to be durably stored; rotated into the .bak slot on the next persist. */
 let lastGoodPayload: string | null = null;
 
 type Kb = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
@@ -573,7 +573,7 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
             return database;
         } catch {
             // DB exists on disk without matching SecureStore key (e.g. key store cleared):
-            // quarantine the unreadable file instead of deleting it (M49) — if the
+            // quarantine the unreadable file instead of deleting it — if the
             // key ever comes back (restore, keychain sync) the ledger is recoverable,
             // and the user is told via the recovery surface rather than finding an
             // empty ledger. Never fall back to plaintext storage.
@@ -607,7 +607,7 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
     return nativeDbPromise;
 }
 
-/** Move the unreadable SQLite file aside (M49). Returns the new path, or null when file access is unavailable. */
+/** Move the unreadable SQLite file aside. Returns the new path, or null when file access is unavailable. */
 async function quarantineNativeDbFile(): Promise<string | null> {
     try {
         const FileSystem = require('expo-file-system') as {
@@ -650,7 +650,7 @@ function webKb(): Kb {
             }
         },
         async setItem(key: string, value: string) {
-            // Quota failures must surface (M49): silently keeping the in-memory
+            // Quota failures must surface: silently keeping the in-memory
             // copy authoritative loses hours of entries on reload with no warning.
             // persist() turns this throw into a rollback + recovery banner.
             storage?.setItem(key, value);
@@ -782,7 +782,7 @@ export async function load(): Promise<Db> {
                     data = parseStoredDb(raw);
                     lastGoodPayload = raw;
                 } catch {
-                    // M49: never silently start empty over a corrupt-but-maybe-
+                    // never silently start empty over a corrupt-but-maybe-
                     // recoverable payload. Quarantine the raw bytes, fall back to
                     // the rolling backup when one parses, and block on the
                     // recovery surface until the user chooses what happens next.
@@ -824,7 +824,7 @@ export async function load(): Promise<Db> {
 /**
  * Persist after a write. Serialised so two writes cannot interleave, while
  * surfacing disk errors. The previous good payload is rotated into the .bak
- * slot first (M49); a failure writing the main payload rejects and raises
+ * slot first; a failure writing the main payload rejects and raises
  * the recovery state so the UI can warn instead of losing data silently.
  */
 export function persist(): Promise<void> {
@@ -863,7 +863,7 @@ function cloneDb(data: Db): Db {
 }
 
 /**
- * Transactional write (H12): snapshot before `fn`, restore the snapshot when
+ * Transactional write: snapshot before `fn`, restore the snapshot when
  * `fn` throws OR when persisting its result rejects. Without this, a rejected
  * edit stayed in the shared in-memory object and the next successful write
  * persisted the corruption. Mutations are serialised so snapshots cannot
@@ -893,7 +893,7 @@ export function mutate<T>(fn: (data: Db) => T | Promise<T>): Promise<T> {
     return next;
 }
 
-/** Raw quarantined payload for export from the recovery surface (M49), or the live ledger when saving failed. */
+/** Raw quarantined payload for export from the recovery surface, or the live ledger when saving failed. */
 export async function exportRecoveryRaw(): Promise<string | null> {
     const state = recoveryState;
     if (state?.quarantineKey && state.quarantineKey.startsWith(QUARANTINE_PREFIX)) {
@@ -951,7 +951,7 @@ const MAX_SAFE_PAISE = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE_PAISE = BigInt(Number.MIN_SAFE_INTEGER);
 
 /**
- * Strict integer-paise parsing mirroring the server contract (M48): amounts
+ * Strict integer-paise parsing mirroring the server contract: amounts
  * are integer paise (`/^-?\d+$/` strings, safe-integer numbers, or bigints).
  * `"12.50"` and `"abc"` are errors here, never silently rounded or zeroed.
  * Amounts beyond the safe-integer range are rejected because the local store
@@ -999,7 +999,7 @@ export function money(value: number | string | bigint | null | undefined): numbe
     return rounded;
 }
 
-/** Paise as the API represents them: an integer string. Malformed strings throw (M48). */
+/** Paise as the API represents them: an integer string. Malformed strings throw. */
 export function paise(value: number | string | bigint | null | undefined): string {
     if (value === null || value === undefined || value === '') return '0';
     if (typeof value === 'bigint') return value.toString();

@@ -52,5 +52,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-# Start server (set RUN_MIGRATIONS_ON_BOOT=false when running migrations in a dedicated pre-deploy step)
-CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS_ON_BOOT:-true}\" = \"true\" ]; then npx prisma migrate deploy; fi && exec node dist/index.js"]
+# Start server (set RUN_MIGRATIONS_ON_BOOT=false when syncing schema in a dedicated pre-deploy step)
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS_ON_BOOT:-true}\" = \"true\" ]; then npx prisma db push --skip-generate; fi && exec node dist/index.js"]

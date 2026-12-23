@@ -2,7 +2,7 @@ import { FyndMark } from '@/components/system/FyndLogo';
 import { cn } from '@/lib/utils';
 
 /**
- * One brand lockup for every shell (L25): orb mark + name + tagline.
+ * One brand lockup for every shell: orb mark + name + tagline.
  * Variants only change sizing/serif treatment, never the mark itself.
  */
 export function Wordmark({

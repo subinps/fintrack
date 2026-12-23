@@ -15,7 +15,7 @@ import {
 } from '@/lib/step-up';
 
 /**
- * Step-up challenge for sensitive account actions (M6).
+ * Step-up challenge for sensitive account actions.
  *
  * `run(binding, attempt)` tries the action; when the server answers 403
  * STEP_UP_REQUIRED it asks for the password (or an emailed code), mints a

@@ -288,7 +288,7 @@ export async function previewImport(accountId: number, upload: unknown) {
             balance: row.balancePaise === null ? null : (row.balancePaise / 100).toFixed(2),
             externalId: row.externalId,
             error: row.error,
-            // H1: the preview is the human review point for imports, so rows
+            // the preview is the human review point for imports, so rows
             // at/above ₹10 lakh are flagged for the UI to highlight.
             largeAmount: Math.abs(row.amountPaise) >= LARGE_AMOUNT_THRESHOLD_PAISE,
             duplicate: duplicateId ? { transactionId: duplicateId, description: row.description } : null,

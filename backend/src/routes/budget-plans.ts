@@ -220,8 +220,6 @@ function sign(secret: string, timestamp: string, body: string): string {
 }
 
 async function deliverWebhook(endpoint: { id: string; url: string; secretEncrypted: string; secretIv?: string | null }, event: string, payload: unknown): Promise<number> {
-    // The signing secret is stored AES-256-GCM encrypted (M8); legacy rows
-    // with no iv hold plaintext and are re-encrypted on first delivery.
     let secret: string;
     try {
         secret = decryptSecretValue(endpoint.secretEncrypted, endpoint.secretIv ?? null, `webhook:${endpoint.id}`);
@@ -231,13 +229,6 @@ async function deliverWebhook(endpoint: { id: string; url: string; secretEncrypt
             data: { lastStatus: 0, lastErrorAt: new Date() },
         }).catch(() => undefined);
         return 0;
-    }
-    if (!endpoint.secretIv) {
-        const upgraded = encryptSecretValue(secret, `webhook:${endpoint.id}`);
-        await prisma.webhookEndpoint.update({
-            where: { id: endpoint.id },
-            data: { secretEncrypted: upgraded.encrypted, secretIv: upgraded.iv } as never,
-        }).catch(() => undefined);
     }
     const body = JSON.stringify({ event, payload });
     const timestamp = Math.floor(Date.now() / 1000).toString();
@@ -293,16 +284,15 @@ router.post('/webhooks', writeLimiter, async (req: AuthRequest, res) => {
         data: {
             userId: req.user!.id,
             url: parsed.data.url,
-            // Encrypted at rest (M8); the raw secret is returned once below.
             secretEncrypted: '',
             secretIv: null,
             events: parsed.data.events,
-        } as never,
+        },
     });
     const encryptedSecret = encryptSecretValue(secret, `webhook:${endpoint.id}`);
     await prisma.webhookEndpoint.update({
         where: { id: endpoint.id },
-        data: { secretEncrypted: encryptedSecret.encrypted, secretIv: encryptedSecret.iv } as never,
+        data: { secretEncrypted: encryptedSecret.encrypted, secretIv: encryptedSecret.iv },
     });
     // The secret is returned once; only its HMAC use lives on the server.
     res.status(201).json({ webhook: { id: endpoint.id, url: endpoint.url, events: endpoint.events, secret } });

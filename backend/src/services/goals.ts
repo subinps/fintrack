@@ -57,7 +57,7 @@ function buildGoalProgress(
             requiredMonthly = remaining > 0n ? (remaining + BigInt(monthsLeft) - 1n) / BigInt(monthsLeft) : 0n;
         }
         if (!done && monthsLeft === 0 && remaining > 0n) status = 'BEHIND';
-        // M25: pace-based BEHIND — saving slower than required is behind now,
+        // pace-based BEHIND — saving slower than required is behind now,
         // not only in the deadline month. Goals younger than a month have no pace yet.
         if (!done && monthsLeft > 0 && requiredMonthly != null && requiredMonthly > 0n) {
             const ageMonths = Math.floor((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000));
@@ -85,7 +85,7 @@ function buildGoalProgress(
     };
 }
 
-/** M25: progress above the link-time baseline; legacy goals (no baseline) keep balance-as-progress. */
+/** progress above the link-time baseline; legacy goals (no baseline) keep balance-as-progress. */
 export function linkedProgress(balance: bigint, baseline: bigint | null | undefined): bigint {
     if (baseline == null) return balance;
     const progress = balance - baseline;
@@ -213,7 +213,7 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
                 userId: goal.userId,
                 status: 'COMPLETED',
                 deletedAt: null,
-                // M25: history keys on sourceId (goal id / its recurring rule), so
+                // history keys on sourceId (goal id / its recurring rule), so
                 // renames keep history and same-name goals stay disjoint. The
                 // description clause only catches pre-sourceId legacy rows.
                 OR: [
@@ -275,7 +275,7 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
     const recentTotal = history
         .filter((entry) => recentMonths.has(entry.date.slice(0, 7)))
         .reduce((sum, entry) => sum + entry.amountPaise, 0n);
-    // Divide by the months the goal actually existed in the window, not always 6 (M25).
+    // Divide by the months the goal actually existed in the window, not always 6.
     const ageMonths = Math.max(1, Math.min(6, Math.ceil((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000))));
     const paceWindowMonths = ageMonths;
     const pacePaise = recentTotal > 0n ? recentTotal / BigInt(paceWindowMonths) : 0n;
@@ -310,7 +310,7 @@ async function assertLinkedAccount(userId: string, accountId: number | null | un
     if (!account) throw new LedgerError(400, 'ACCOUNT_NOT_FOUND', 'That account does not belong to you');
 }
 
-/** M25: two active goals must not both claim one account's whole balance. */
+/** two active goals must not both claim one account's whole balance. */
 async function assertAccountNotShared(userId: string, accountId: number | null | undefined, exceptGoalId?: string) {
     if (!accountId) return;
     const other = await prisma.goal.findFirst({
@@ -371,7 +371,7 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
 export async function archiveGoal(userId: string, id: string): Promise<void> {
     const goal = await findGoal(userId, id);
     if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
-    // M15: archiving and rule deactivation succeed or fail together.
+    // archiving and rule deactivation succeed or fail together.
     await prisma.$transaction(async (tx) => {
         await tx.goal.update({ where: { id: goal.id }, data: { archivedAt: new Date() } });
         if (goal.recurringRuleId) {
@@ -466,7 +466,7 @@ export async function scheduleGoalContribution(userId: string, id: string, input
     }
     await assertLinkedAccount(userId, input.fromAccountId);
 
-    // M47: a 31st anchor means month-end; BYMONTHDAY=-1 fires every month.
+    // a 31st anchor means month-end; BYMONTHDAY=-1 fires every month.
     const monthEnd = input.dayOfMonth >= 31;
     const rruleText = monthEnd ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : `FREQ=MONTHLY;BYMONTHDAY=${input.dayOfMonth}`;
     const userRow = await prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } });
@@ -482,7 +482,7 @@ export async function scheduleGoalContribution(userId: string, id: string, input
         ],
     };
 
-    // M15: rule creation + goal link in one transaction, serialised on the goal
+    // rule creation + goal link in one transaction, serialised on the goal
     // row so concurrent schedules cannot orphan an AUTO_POST rule.
     const { saved, updated } = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Goal" WHERE id = ${goal.id} AND "userId" = ${userId} FOR UPDATE`;

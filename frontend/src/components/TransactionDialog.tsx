@@ -634,7 +634,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
   const handleSubmit = async (event: { preventDefault: () => void }, repeat = false) => {
     event.preventDefault();
-    // Logical in-flight guard (M55): disabled buttons alone cannot stop a
+    // Logical in-flight guard: disabled buttons alone cannot stop a
     // double Ctrl+Enter before React re-renders.
     if (submittingRef.current) return;
     submittingRef.current = true;
@@ -747,7 +747,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         date = advancedForm.date;
       }
 
-      // ₹10 lakh+ confirmation (H1): checked here so the dialog appears even
+      // ₹10 lakh+ confirmation: checked here so the dialog appears even
       // before the server round-trip; the server 409 is handled below too.
       const largest = Number(maxAbsPaise(splits.map((split) => split.amount)));
       if (isLargeAmountPaise(largest) && !confirmedRef.current.large) {

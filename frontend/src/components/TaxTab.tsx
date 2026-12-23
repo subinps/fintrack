@@ -33,7 +33,7 @@ export function TaxTab() {
     setRegime(data.profile.regime);
     setStartMonth(String(data.profile.fiscalYearStartMonth));
     setNotes(data.profile.notes ?? '');
-    // limitPaise is integer paise (M14); the form edits rupees.
+    // limitPaise is integer paise; the form edits rupees.
     setRows(data.profile.deductions.map((deduction) => ({
       label: deduction.label,
       tag: deduction.tag,

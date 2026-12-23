@@ -16,7 +16,7 @@ router.get('/live', (_req, res) => {
 
 /**
  * Operational detail (queue depths, worker state, latency) is reconnaissance
- * for attackers, so public probes answer up/down only (L4). Detail requires
+ * for attackers, so public probes answer up/down only. Detail requires
  * the HEALTH_DETAIL_SECRET header or an admin access token.
  */
 function healthDetailAllowed(req: { headers: Record<string, unknown> }): boolean {

@@ -90,7 +90,7 @@ export const toRupeeInput = (paise: string) => {
 };
 
 /**
- * Rupee field → paise string via the shared strict parser (M53).
+ * Rupee field → paise string via the shared strict parser.
  * Unparseable input yields '0' for display math only; save-time validation
  * (parseIssue) blocks it from ever being sent.
  */

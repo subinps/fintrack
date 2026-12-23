@@ -142,7 +142,7 @@ function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number, con
         if (first) first.amount = -restTotal;
     }
     // Scheduled occurrences inherit the confirmation captured when the
-    // template was created (H1); a manual run with a typed override amount
+    // template was created; a manual run with a typed override amount
     // is a fresh human decision and must confirm large amounts itself.
     return postLines(
         data,

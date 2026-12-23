@@ -43,15 +43,15 @@ export interface PreviewRow extends ParsedRow {
         score: number;
         /** Signed paise difference (split - row) when the match is within tolerance but not exact. */
         tolerancePaise?: string;
-        /** True when the match amount differs and needs explicit user confirmation (M32). */
+        /** True when the match amount differs and needs explicit user confirmation. */
         requiresConfirmation?: boolean;
     } | null;
     rule: { ruleId: string; name: string; accountId: number; accountName: string } | null;
-    /** H1: |amount| >= ₹10 lakh — the commit needs confirmLargeAmount. */
+    /** |amount| >= ₹10 lakh — the commit needs confirmLargeAmount. */
     largeAmount?: boolean;
 }
 
-/** M32: statement-to-ledger amount tolerance (bank rounding/fees), in paise. */
+/** statement-to-ledger amount tolerance (bank rounding/fees), in paise. */
 export const MATCH_TOLERANCE_PAISE = 100n;
 
 export interface Reading {
@@ -356,7 +356,7 @@ export function parseStatementAmount(value: string | undefined | null): string |
     if (value === undefined || value === null) return null;
     let text = String(value).trim();
     if (!text) return null;
-    // M30: direction markers first — Indian exports encode sign as a Dr/Cr
+    // direction markers first — Indian exports encode sign as a Dr/Cr
     // suffix or a trailing minus, both of which the old stripper destroyed.
     let suffixNegative: boolean | null = null;
     const suffix = text.match(/(dr|cr)\.?$/i);
@@ -546,7 +546,7 @@ export async function annotateRows(
     }));
 
     const annotated: PreviewRow[] = [];
-    // M32: each existing split can be claimed by at most one statement row.
+    // each existing split can be claimed by at most one statement row.
     const consumed = new Set<number>();
     for (const row of rows) {
         if (row.error) {
@@ -560,7 +560,7 @@ export async function annotateRows(
         let duplicate: PreviewRow['duplicate'] = null;
         let match: PreviewRow['match'] = null;
 
-        // M32: a FITID/external-id match is a duplicate regardless of description.
+        // a FITID/external-id match is a duplicate regardless of description.
         if (row.externalId) {
             const fitidKey = importKey(accountId, row);
             const fitidHit = candidates.find((split: { transaction: { idempotencyKey: string | null } }) => split.transaction.idempotencyKey === fitidKey);
@@ -631,7 +631,7 @@ export function importKey(
     const base = row.externalId
         ? `ext:${row.externalId}`
         : `row:${row.date}:${row.amount}:${normaliseText(row.description)}`;
-    // M29: identical legitimate rows get distinct keys via an occurrence
+    // identical legitimate rows get distinct keys via an occurrence
     // suffix; long bases are hashed instead of truncated (prefix collisions).
     const suffix = !row.externalId && occurrence > 0 ? `#${occurrence}` : '';
     const key = `import:${accountId}:${base}${suffix}`;

@@ -17,7 +17,7 @@ export class LedgerError extends Error {
     }
 }
 
-/** ₹10 lakh in paise — at/above this, an explicit confirmation is required (H1). */
+/** ₹10 lakh in paise — at/above this, an explicit confirmation is required. */
 export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
 export const MAX_LEDGER_LINES = 100;
 
@@ -55,7 +55,7 @@ export interface PostTransactionInput {
     client?: Prisma.TransactionClient;
     skipOwnershipCheck?: boolean;
     timeZone?: string | null;
-    /** H1: explicit confirmation for amounts >= ₹10 lakh (captured at template/import creation for scheduled posters). */
+    /** explicit confirmation for amounts >= ₹10 lakh (captured at template/import creation for scheduled posters). */
     confirmLargeAmount?: boolean;
     /** P2-6: explicit confirmation to post even though a cash/wallet account goes negative. */
     confirmOverdraft?: boolean;
@@ -75,7 +75,7 @@ export interface UpdateTransactionInput {
     timeZone?: string | null;
     confirmLargeAmount?: boolean;
     confirmOverdraft?: boolean;
-    /** M16: explicit opt-in to edit a reconciled transaction (un-reconciles changed lines). */
+    /** explicit opt-in to edit a reconciled transaction (un-reconciles changed lines). */
     allowReconciledEdit?: boolean;
 }
 
@@ -372,7 +372,7 @@ export async function updateTransaction(input: UpdateTransactionInput) {
         if (existing.status === 'VOIDED') {
             throw new LedgerError(409, 'TRANSACTION_VOIDED', 'A voided transaction cannot be edited. Restore it first.');
         }
-        // M16: reconciled lines are proof against a bank statement — block edits
+        // reconciled lines are proof against a bank statement — block edits
         // that would change amount/account unless explicitly un-reconciling.
         const reconciledLines = existing.splits.filter((s) => s.reconciledAt != null || s.statementRunId != null);
         const statusChange = input.status !== undefined && input.status !== existing.status;
@@ -526,7 +526,7 @@ export async function voidTransaction(id: number, userId: string, reason: string
             throw new LedgerError(409, 'RECONCILED_TRANSACTION_LOCKED', 'This transaction is reconciled. Un-reconcile it before voiding.');
         }
 
-        // M11: snapshot split links so restore can re-link them exactly.
+        // snapshot split links so restore can re-link them exactly.
         let voidedSplitLinks: unknown = null;
         if (existing.source === 'SPLIT') {
             const [shares, expenses, settlements, counterSettlements, adjEntries] = await Promise.all([
@@ -604,10 +604,10 @@ export async function restoreTransaction(id: number, userId: string, actor = 'US
             throw new LedgerError(409, 'TRANSACTION_NOT_VOIDED', 'Only voided transactions can be restored');
         }
 
-        // M11: restore to the pre-void status (a voided DRAFT comes back as a DRAFT).
+        // restore to the pre-void status (a voided DRAFT comes back as a DRAFT).
         const targetStatus = existing.preVoidStatus === 'DRAFT' ? 'DRAFT' : 'COMPLETED';
 
-        // M11: re-link split references snapshotted at void time; if a share was
+        // re-link split references snapshotted at void time; if a share was
         // re-posted meanwhile, refuse rather than double-post.
         type Links = { shares?: string[]; expenses?: string[]; settlements?: { id: string; accountId: number | null }[]; counterSettlements?: { id: string; counterAccountId: number | null }[]; adjustmentEntries?: string[] };
         const links = (existing.voidedSplitLinks ?? null) as Links | null;
@@ -661,7 +661,7 @@ export async function restoreTransaction(id: number, userId: string, actor = 'US
  * split lines (bill splitting, automation) so rounding never unbalances a post.
  */
 export function allocateByWeights(total: bigint, weights: number[]): bigint[] {
-    // Pure-BigInt largest-remainder (M17): weights are scaled to integers at
+    // Pure-BigInt largest-remainder: weights are scaled to integers at
     // 1e6 precision so no float ever touches the money total.
     const scaled = weights.map((w) => {
         if (!Number.isFinite(w) || w < 0) throw new LedgerError(400, 'INVALID_WEIGHTS', 'Split weights must be non-negative numbers');

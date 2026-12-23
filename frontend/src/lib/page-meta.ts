@@ -1,4 +1,4 @@
-/** Per-route document titles and social meta (L25). */
+/** Per-route document titles and social meta. */
 
 export const SITE_NAME = 'fynd.money';
 export const SITE_ORIGIN = 'https://fynd.money';

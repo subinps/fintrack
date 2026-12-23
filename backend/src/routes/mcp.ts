@@ -42,7 +42,7 @@ const updateSettingsSchema = z.object({
     auditEnabled: z.boolean(),
 });
 
-/** Tokens always expire: 90 days by default, 365 at most (M6). */
+/** Tokens always expire: 90 days by default, 365 at most. */
 export const TOKEN_DEFAULT_EXPIRY_DAYS = 90;
 export const TOKEN_MAX_EXPIRY_DAYS = 365;
 export function tokenExpiryFrom(days: number | null | undefined, now = Date.now()): Date {
@@ -122,7 +122,7 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
         },
     });
 
-    // The account holder hears about every new token (M6): in-app + push + email.
+    // The account holder hears about every new token: in-app + push + email.
     await createNotification({
         userId: req.user!.id,
         type: 'security',
@@ -156,7 +156,7 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
     if (!token) return res.status(404).json({ error: 'Token not found', code: 'TOKEN_NOT_FOUND' });
     if (token.revokedAt) return badRequest(res, 'Revoked keys cannot be edited', 'TOKEN_REVOKED');
 
-    // Escalation needs step-up (M6): broader scopes, DRAFT -> DIRECT, a wider
+    // Escalation needs step-up: broader scopes, DRAFT -> DIRECT, a wider
     // account allowlist, or a later expiry. Narrowing a token is always free.
     const scopeRank = (scopes: string[]) => (scopes.includes('write:transactions') ? 2 : 1);
     const allowWidened =
@@ -196,7 +196,7 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
     if (parsed.data.writeMode !== undefined) data.writeMode = parsed.data.writeMode;
     if (allowList !== undefined) data.accountAllowList = allowList;
     if (parsed.data.expiresInDays !== undefined) {
-        // Expiry can move but never disappear (M6).
+        // Expiry can move but never disappear.
         data.expiresAt = tokenExpiryFrom(parsed.data.expiresInDays);
     }
 
@@ -249,7 +249,7 @@ router.get('/audit', readLimiter, async (req: AuthRequest, res) => {
 });
 
 /**
- * Audit rows are never hard-deleted by the audited user (M5). DELETE
+ * Audit rows are never hard-deleted by the audited user. DELETE
  * tombstones them: tool, status and time survive for reconstruction, the
  * argument payload is redacted, and the tombstoning itself is audited.
  * Only the admin retention sweep removes rows, past the retention floor.
@@ -283,7 +283,7 @@ router.patch('/settings', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(updateSettingsSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
-    // The toggle itself is always audited, before it takes effect (M5).
+    // The toggle itself is always audited, before it takes effect.
     await prisma.mcpAuditLog.create({
         data: {
             userId: req.user!.id,
@@ -345,7 +345,7 @@ router.post('/oauth-clients', writeLimiter, requireUserStepUp('mcp.oauth_client_
     await prisma.mcpOAuthClient.create({
         data: {
             clientId,
-            // Only sha256(secret) is stored (M7); the raw secret is returned once below.
+            // Only sha256(secret) is stored; the raw secret is returned once below.
             clientSecretHash: hashToken(clientSecret),
             clientSecretExpiresAt: 0,
             clientIdIssuedAt: issuedAt,

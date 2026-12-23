@@ -48,7 +48,7 @@ export function errorMessage(error: unknown, fallback = 'Something went wrong. T
     response?: { status?: number; data?: { error?: string; message?: string; code?: string } };
     message?: string;
   };
-  // Login lockout (M3): the server answers 429 + Retry-After; tell the user
+  // Login lockout: the server answers 429 + Retry-After; tell the user
   // exactly how long to wait instead of a bare "too many attempts".
   if (candidate?.response?.status === 429) {
     const wait = retryAfterSeconds(error);

@@ -232,7 +232,7 @@ export function LoginPage() {
                 navigate('/verify-email', { state: { email: email.trim() } });
             }
         } catch (error: any) {
-            // Login failures are a uniform 401 by design (M10): the server
+            // Login failures are a uniform 401 by design: the server
             // does not say whether the email exists, the password was
             // wrong, or the account is unverified, so the UI must not
             // branch on codes either. Show the server's message and offer

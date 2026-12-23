@@ -7,7 +7,7 @@ import {
 } from './stepup';
 
 /**
- * Admin step-up tokens (M10, L9): bound to (action, target), single-use for
+ * Admin step-up tokens: bound to (action, target), single-use for
  * destructive actions. See lib/stepup.ts for the shared machinery.
  */
 

@@ -172,7 +172,7 @@ export function computeCrossNetPlan(
         }
     }
 
-    // M40: fold absent-member (declined/removed) mediated amounts into the
+    // fold absent-member (declined/removed) mediated amounts into the
     // present-present bilateral ledger so cross-net nets match balancesFor.
     {
         const folded = balancesFor(
@@ -416,12 +416,12 @@ const toBig = (value: bigint | string | number): bigint => BigInt(value as bigin
 
 export function splitEqually(amountPaise: bigint, count: number): bigint[] {
     if (count <= 0) return [];
-    // Sign-aware largest-remainder via the ledger allocator (L22): negative
+    // Sign-aware largest-remainder via the ledger allocator: negative
     // totals distribute their remainder too, so shares always sum exactly.
     return allocateByWeights(amountPaise, Array.from({ length: count }, () => 1));
 }
 
-/** M41: scale existing (possibly custom) shares proportionally to a new total. */
+/** scale existing (possibly custom) shares proportionally to a new total. */
 export function scaleSharesProportionally(existing: bigint[], newTotal: bigint): bigint[] {
     if (existing.length === 0) return [];
     const weights = existing.map((v) => Number(v < 0n ? -v : v));
@@ -487,7 +487,7 @@ export function balancesFor(
         members.map((member) => [member.id, { ...member, paid: 0n, owed: 0n, sent: 0n, received: 0n }])
     );
 
-    // M40: members absent from `members` (declined/removed) still appear in
+    // members absent from `members` (declined/removed) still appear in
     // expenses and settlements. Track them as phantom rows, then fold each
     // phantom's net into the present members they interacted with (the
     // payer-absorbs leg), so Σ present nets is always exactly zero.
@@ -1491,7 +1491,7 @@ export async function updateGroup(
 export async function deleteGroup(userId: string, groupId: string) {
     const group = await accessibleGroup(userId, groupId);
     if (group.userId === userId) {
-        // M60: soft-delete — the group, its shares and receipts stay restorable;
+        // soft-delete — the group, its shares and receipts stay restorable;
         // posted Transactions in members' ledgers are untouched either way.
         await prisma.splitGroup.update({ where: { id: groupId }, data: { deletedAt: new Date() } });
         return;
@@ -1649,7 +1649,7 @@ export async function updateMember(
                     // Only rebalance shares for expenses that have not yet been posted to any ledger.
                     const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
                     if (!anyPosted) {
-                        // M41: preserve custom shares — the new member takes an equal
+                        // preserve custom shares — the new member takes an equal
                         // slice and existing shares scale proportionally to fit.
                         const existingMemberIds = exp.shares.map((s) => s.memberId);
                         const equalShare = splitEqually(exp.amountPaise, existingMemberIds.length + 1)[existingMemberIds.length];
@@ -1760,7 +1760,7 @@ export async function removeMember(userId: string, groupId: string, memberId: st
     if (member.isMe || member.userId === userId) {
         throw new LedgerError(400, 'CANNOT_REMOVE_OWNER', 'The group owner cannot be removed');
     }
-    // M18: any financial footprint blocks removal — Cascade would otherwise
+    // any financial footprint blocks removal — Cascade would otherwise
     // erase expenses they paid for and settlements they are party to.
     const [shareCount, paidCount, settlementCount, approvalCount] = await Promise.all([
         prisma.splitShare.count({ where: { memberId } }),
@@ -1928,7 +1928,7 @@ async function postEntryForMember(
     const isIncome = entryType === 'INCOME';
     const myShare = expense.shares.find((share) => share.memberId === member.id);
 
-    // M18: a stored transactionId whose transaction is gone/voided is dangling —
+    // a stored transactionId whose transaction is gone/voided is dangling —
     // clear it and allow reposting instead of wedging on ALREADY_POSTED forever.
     const liveTx = async (txId: number | null | undefined): Promise<boolean> => {
         if (!txId) return false;
@@ -2431,7 +2431,7 @@ async function autoPost(groupId: string, expenseId: string, confirmLargeAmount =
             const message = error instanceof Error ? error.message : 'Auto-post failed';
             failures.push({ memberId: member.id, code, message });
             logger.warn({ err: error, expenseId, memberId: member.id }, 'auto-post failed for member');
-            // H6: failures are surfaced to the member, not just warn-logged.
+            // failures are surfaced to the member, not just warn-logged.
             await createNotification({
                 userId: member.userId,
                 type: 'split_post_failed',
@@ -2464,7 +2464,7 @@ export async function addExpense(
         postMine?: boolean;
         /// Uploaded receipt Attachment IDs owned by the creator to link to this shared expense.
         attachmentIds?: string[];
-        /// M41: client idempotency key — a retry with the same key returns the same expense.
+        /// client idempotency key — a retry with the same key returns the same expense.
         clientRequestId?: string | null;
         confirmLargeAmount?: boolean;
         confirmOverdraft?: boolean;
@@ -2610,7 +2610,7 @@ export async function addExpense(
                         confirmOverdraft: input.confirmOverdraft,
                     });
                 } catch (error) {
-                    // M41: create+post is atomic from the caller's view — a failed
+                    // create+post is atomic from the caller's view — a failed
                     // post removes the just-created expense so a retry cannot duplicate it.
                     await prisma.$transaction(async (tx) => {
                         await tx.attachment.updateMany({ where: { splitExpenseId: expense.id }, data: { splitExpenseId: null } });
@@ -2670,7 +2670,7 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
         if (group.userId !== userId && expense.paidById !== me.id) {
             throw new LedgerError(403, 'NOT_ALLOWED', 'Only the owner or whoever paid can delete this expense');
         }
-        // M18: dangling transactionIds (transaction hard-deleted) do not block deletion.
+        // dangling transactionIds (transaction hard-deleted) do not block deletion.
         const livePosted = async (txId: number | null): Promise<boolean> => {
             if (!txId) return false;
             const row = await tx.transaction.findFirst({ where: { id: txId, status: { not: 'VOIDED' }, deletedAt: null }, select: { id: true } });
@@ -2689,7 +2689,7 @@ export async function deleteExpense(userId: string, groupId: string, expenseId: 
                 'A share of this is already in a ledger - delete that transaction first'
             );
         }
-        // M41: cross-net adjustments were computed from this expense; deleting it
+        // cross-net adjustments were computed from this expense; deleting it
         // would leave stale adjustment legs.
         const adjustmentCount = await tx.splitAdjustment.count({ where: { groupId } });
         if (adjustmentCount > 0) {
@@ -2872,7 +2872,7 @@ async function postMemberAdjustmentEntry(
     memberMap: Map<string, { id: string; name: string }>,
     opts?: { confirmLargeAmount?: boolean; confirmOverdraft?: boolean }
 ): Promise<number | null> {
-    // M18: an entry already linked to a live transaction must not post twice;
+    // an entry already linked to a live transaction must not post twice;
     // a dangling link (transaction gone/voided) is reposted.
     const existingEntry = await prisma.splitAdjustmentEntry.findUnique({
         where: { adjustmentId_memberId: { adjustmentId: adjustment.id, memberId } },
@@ -3183,7 +3183,7 @@ export async function addSettlement(
         select: { id: true, name: true, userId: true, isMe: true, postAccountId: true, status: true },
     });
     if (settlementMembers.length !== 2) throw new LedgerError(400, 'UNKNOWN_MEMBER', 'Both people must be in this group');
-    // M12: settlement parties must be ACTIVE members.
+    // settlement parties must be ACTIVE members.
     if (settlementMembers.some((m) => m.status !== 'ACTIVE')) {
         throw new LedgerError(400, 'MEMBER_NOT_ACTIVE', 'Settlements can only involve active members of this group');
     }
@@ -3197,7 +3197,7 @@ export async function addSettlement(
     const callerMember = iAmReceiver ? toMember : fromMember;
     const other = iAmReceiver ? fromMember : toMember;
 
-    // M12: only a settlement party (or the group owner) may record a
+    // only a settlement party (or the group owner) may record a
     // balance-affecting settlement between two other members.
     if (!iAmPayer && !iAmReceiver && group.userId !== userId) {
         throw new LedgerError(403, 'SETTLEMENT_NOT_PARTY', 'Only the people settling (or the group owner) can record this settlement');
@@ -3372,7 +3372,7 @@ export async function postSettlementToBooks(
         }
     }
 
-    // M18: clear dangling transaction links so the claim below uses the right slot.
+    // clear dangling transaction links so the claim below uses the right slot.
     const liveSettlementTx = async (txId: number | null): Promise<boolean> => {
         if (!txId) return false;
         const row = await prisma.transaction.findFirst({ where: { id: txId, status: { not: 'VOIDED' }, deletedAt: null }, select: { id: true } });

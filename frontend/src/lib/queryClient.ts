@@ -6,7 +6,7 @@ import { QueryClient } from '@tanstack/react-query';
  * dashboard, and a failed request was retried three times before the error state
  * appeared. Data is treated as fresh for 30s, a failed request retries once with
  * a short backoff, and window-focus refetches pick up entries posted from
- * another device once data is stale (L28).
+ * another device once data is stale.
  */
 export const queryClient = new QueryClient({
     defaultOptions: {

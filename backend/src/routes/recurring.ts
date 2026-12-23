@@ -377,7 +377,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { timezone: true } });
     const timezone = parsed.data.timezone ?? user?.timezone ?? 'Asia/Kolkata';
 
-    // H1: capture large-amount confirmation at template creation.
+    // capture large-amount confirmation at template creation.
     const maxLine = parsed.data.template.lines.reduce((m, l) => { const v = BigInt(l.amountPaise); const a = v < 0n ? -v : v; return a > m ? a : m; }, 0n);
     if (maxLine >= LARGE_AMOUNT_THRESHOLD_PAISE && parsed.data.confirmLargeAmount !== true) {
         return res.status(409).json({ error: 'This recurring amount is ₹10 lakh or more. Confirm the amount to save the rule.', code: 'LARGE_AMOUNT_CONFIRMATION_REQUIRED', details: { amountPaise: maxLine.toString(), confirmField: 'confirmLargeAmount' } });

@@ -49,7 +49,7 @@ export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction
 
 /**
  * Sensitive actions must carry a fresh step-up token from POST /api/admin/step-up,
- * bound to this exact action and target (M10, L9). The 403 names the binding the
+ * bound to this exact action and target. The 403 names the binding the
  * client must request, so the panel can re-authenticate for precisely this action.
  */
 export function requireStepUp(action: string, targetOf?: (req: AuthRequest) => string | null | undefined) {

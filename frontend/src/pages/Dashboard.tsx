@@ -232,7 +232,7 @@ export function Dashboard() {
   const { logout, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() => {
-    // A shared/bookmarked ?tab= wins over the stored landing tab (M51).
+    // A shared/bookmarked ?tab= wins over the stored landing tab.
     const fromUrl = new URLSearchParams(window.location.search).get('tab');
     if (fromUrl && navItems.some((item) => item.id === fromUrl)) return fromUrl;
     try {
@@ -324,7 +324,7 @@ export function Dashboard() {
     setLogoutOpen(false);
   };
 
-  /** Switch tabs and push ?tab= so Back walks tabs and links can be shared (M51). */
+  /** Switch tabs and push ?tab= so Back walks tabs and links can be shared. */
   const navigateToTab = useCallback((id: string, options: { replace?: boolean; focus?: boolean } = {}) => {
     pendingFocusRef.current = options.focus ?? true;
     setActiveTab(id);
@@ -423,7 +423,7 @@ export function Dashboard() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Per-tab title, scroll reset and panel-heading focus (M56).
+  // Per-tab title, scroll reset and panel-heading focus.
   useEffect(() => {
     setDocumentTitle(`${activeItem.label} · fynd.money`);
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });

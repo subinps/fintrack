@@ -39,7 +39,7 @@ export async function authenticatePersonalToken(raw: string): Promise<Authentica
         include: { user: { select: { mcpAuditEnabled: true, status: true } } },
     });
     if (!record || record.revokedAt) return null;
-    // Suspension bites on the MCP boundary too (H4), not just REST/refresh.
+    // Suspension bites on the MCP boundary too, not just REST/refresh.
     if (record.user.status !== 'ACTIVE') return null;
     if (record.expiresAt && record.expiresAt.getTime() < Date.now()) return null;
 

@@ -26,7 +26,7 @@ export function decryptCredentials(encrypted: string | null, iv: string | null, 
 export function maskCredentials(creds: StorageCredentials): Record<string, string> {
     const masked: Record<string, string> = {};
     for (const [key, value] of Object.entries(creds)) {
-        // L8: at most the last two characters are ever revealed.
+        // at most the last two characters are ever revealed.
         masked[key] = value ? `••••${value.slice(-2)}` : '';
     }
     return masked;
@@ -42,7 +42,7 @@ type FetchLikeResult = {
     body?: AsyncIterable<Uint8Array> | null;
 };
 
-/** Downloads are capped at the same 5MB the upload path enforces (L8). */
+/** Downloads are capped at the same 5MB the upload path enforces. */
 export const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
 
 /**

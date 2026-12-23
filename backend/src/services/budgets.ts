@@ -84,7 +84,7 @@ export function windowContaining(period: BudgetPeriod, date: Date, budget?: Pick
         case 'CUSTOM':
         default: {
             const start = budget ? startOfUtcDay(budget.startDate) : alignedMonthStart(day);
-            // M22: endDate is inclusive for the user; windows are [start, end) so add a day.
+            // endDate is inclusive for the user; windows are [start, end) so add a day.
             const end = budget?.endDate ? new Date(startOfUtcDay(budget.endDate).getTime() + 86_400_000) : new Date(start.getTime() + 30 * 86_400_000);
             return { start, end: end.getTime() > start.getTime() ? end : new Date(start.getTime() + 86_400_000) };
         }
@@ -180,7 +180,7 @@ function baseLimit(item: Pick<BudgetItem, 'amountPaise' | 'percent'>, type: Budg
     return item.amountPaise;
 }
 
-/** M21: chronological rollover. Each month's limit is base + carry-in; carry-out clamps at 0 (cap at the end). */
+/** chronological rollover. Each month's limit is base + carry-in; carry-out clamps at 0 (cap at the end). */
 export function rolloverCarry(base: bigint, priorSpendsOldestFirst: bigint[], cap: bigint | null): bigint {
     let carry = 0n;
     for (const spent of priorSpendsOldestFirst) {
@@ -230,7 +230,7 @@ async function upcomingByAccount(userId: string, window: PeriodWindow, now: Date
         for (const line of edited ?? template?.lines ?? []) {
             const accountId = Number(line.accountId);
             const amount = BigInt(line.amountPaise);
-            // M23: budget items key on the EXPENSE account — the positive (debit) line.
+            // budget items key on the EXPENSE account — the positive (debit) line.
             if (amount <= 0n) continue;
             totals.set(accountId, (totals.get(accountId) ?? 0n) + amount);
         }
@@ -506,7 +506,7 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
                 if (item.percentUsed >= threshold) crossed.add(threshold);
             }
             if (item.spentPaise > item.limitPaise) crossed.add(101);
-            // M24: a parent that already alerted at this threshold covers its children.
+            // a parent that already alerted at this threshold covers its children.
             for (const threshold of [...crossed]) if (parentCrossed.has(threshold)) crossed.delete(threshold);
             for (const threshold of crossed) {
                 candidates.push({
@@ -534,7 +534,7 @@ export async function evaluateBudgetAlerts(userId: string, now: Date = new Date(
     const fresh = candidates.filter((c) => !logged.has(`${c.itemId}:${c.periodStart.getTime()}:${c.threshold}`));
     if (fresh.length === 0) return 0;
 
-    // Claim each alert atomically; notify only rows this run actually inserted (M24).
+    // Claim each alert atomically; notify only rows this run actually inserted.
     const inserted: typeof fresh = [];
     for (const c of fresh) {
         try {
@@ -612,7 +612,7 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
 
     const liquid = liquidAgg._sum.amount ?? 0n;
 
-    // H7: reserve per expense account/tag, taking the MAX across overlapping
+    // reserve per expense account/tag, taking the MAX across overlapping
     // budgets instead of summing the same money twice.
     const reservedByKey = new Map<string, bigint>();
     const flatten = (items: ItemStatus[]): ItemStatus[] => items.flatMap((i) => [i, ...flatten(i.children)]);
@@ -626,7 +626,7 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
     }
     const reserved = [...reservedByKey.values()].reduce((sum, v) => sum + v, 0n);
 
-    // Upcoming bills, minus the part already reserved inside a budget (H7).
+    // Upcoming bills, minus the part already reserved inside a budget.
     const billsByAccount = new Map<number, bigint>();
     for (const occurrence of occurrences) {
         const edited = (occurrence as { lines?: TemplateLine[] | null }).lines;
@@ -642,7 +642,7 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
         bills += bill > covered ? bill - covered : 0n;
     }
 
-    // H7: amortising liabilities reserve the next EMI, never the full principal.
+    // amortising liabilities reserve the next EMI, never the full principal.
     const owedById = new Map(debtRows.map((row: { accountId: number; _sum: { amount: bigint | null } }) => [row.accountId, -(row._sum.amount ?? 0n)]));
     let debts = 0n;
     for (const account of liabilityAccounts) {

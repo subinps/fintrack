@@ -114,7 +114,7 @@ export function isPrivateOrSpecialIp(rawIp: string, options?: { allowLoopback?: 
 
     // NAT64 well-known prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48 embed
     // an IPv4 address in the low 32 bits; a private embedded address is a
-    // private target on networks that route NAT64 (L19).
+    // private target on networks that route NAT64.
     if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 1) return true; // local-use NAT64 /48
     if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups[2] === 0) {
         const a = (groups[6] >> 8) & 0xff;
@@ -276,7 +276,7 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
     const activeFetch = fetchImpl ?? globalThis.fetch;
     if (activeFetch && activeFetch !== NATIVE_FETCH) {
         // The injected-fetch seam skips DNS pinning; it exists for tests and
-        // must never be reachable in production (L19).
+        // must never be reachable in production.
         if (process.env.NODE_ENV === 'production' && fetchImpl) {
             throw new Error('Injected fetch implementations are not permitted in production.');
         }
@@ -376,7 +376,7 @@ export async function safeExternalFetch(rawUrl: string, options: SafeFetchOption
                             outHeaders.set(key, val);
                         }
                     }
-                    // 204/205/304 must not carry a body; the Response constructor throws otherwise (L19).
+                    // 204/205/304 must not carry a body; the Response constructor throws otherwise.
                     const nullBody = status === 204 || status === 205 || status === 304;
                     resolve(
                         new Response(nullBody ? null : Buffer.concat(chunks), {

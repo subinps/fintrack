@@ -65,7 +65,7 @@ const bigIntAmountSchema = z.union([z.string(), z.number().int(), z.bigint()]).t
     }
 });
 
-// H11: the export writes every category type the catalog seeds, so import must accept all five.
+// the export writes every category type the catalog seeds, so import must accept all five.
 const importCategorySchema = z.object({
     id: z.coerce.number().int().optional(),
     name: z.string().trim().min(1).max(120),
@@ -517,7 +517,7 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
         }
         const data = parsed.data;
 
-        // H11: duplicate ids in the file would collapse in the remap maps — reject.
+        // duplicate ids in the file would collapse in the remap maps — reject.
         const accountIds = data.accounts.map((a) => a.id);
         if (new Set(accountIds).size !== accountIds.length) {
             return res.status(400).json({ error: 'Backup contains duplicate account ids.' });

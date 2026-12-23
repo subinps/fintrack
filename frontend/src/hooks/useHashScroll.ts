@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { prefersReducedMotion } from '@/lib/ui-prefs';
 
 /**
- * Scrolls to the URL fragment target after lazy content mounts (H15).
+ * Scrolls to the URL fragment target after lazy content mounts.
  * The browser's native fragment scroll fires before lazy sections exist,
  * so retry until the node appears, then scroll and move focus to its
  * heading. Reduced motion gets an instant jump.

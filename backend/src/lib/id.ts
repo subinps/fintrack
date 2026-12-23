@@ -1,5 +1,5 @@
 /**
- * Shared positive-integer id parsing for route boundaries (L3, L7).
+ * Shared positive-integer id parsing for route boundaries.
  *
  * `parseInt('12abc')` silently yields 12 and `parseInt('abc')` yields NaN,
  * which used to fall through to Prisma and surface as a 500. Every id that
@@ -20,7 +20,7 @@ export function parsePositiveIntId(value: unknown): number | null {
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-/** Parses a bulk id list strictly, preserving per-item rejection (L7). */
+/** Parses a bulk id list strictly, preserving per-item rejection. */
 export function parseBulkIds(values: unknown[]): { valid: number[]; invalid: unknown[] } {
     const valid: number[] = [];
     const invalid: unknown[] = [];
