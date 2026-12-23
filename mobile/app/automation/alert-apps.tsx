@@ -106,7 +106,6 @@ export default function AlertAppsSettingsScreen() {
     }
     showAlert(
       'Optional notification access',
-      'fynd.money only reads notification titles and messages from the apps you turn on below so it can draft transactions for you.\n\n• Unselected apps are ignored.\n• Data stays under your control, is never sold or used for ads, and is sent only to your configured AI provider or synced fynd.money account.\n• You can skip this and use Share to fynd.money or manual entry instead.',
       'fynd.money only reads notification titles and messages from the apps you turn on below so it can draft transactions for you.\n\n• Unselected apps are ignored.\n• Sensitive alerts (OTP, PIN, CVV, passcode, 2FA) are ignored by default before queueing, logging, or sending to AI.\n• Data stays under your control, is never sold or used for ads, and is sent only to your configured AI provider or synced fynd.money account.\n• You can skip this and use Share to fynd.money or manual entry instead.',
       [
         { text: 'Not now', style: 'cancel' },
