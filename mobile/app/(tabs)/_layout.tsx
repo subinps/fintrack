@@ -39,29 +39,33 @@ const TabBarButton = React.memo(function TabBarButton({
   const { colors, reduceMotion, screenWidth, density, textScale } = useTheme();
   const pressScale = useSharedValue(1);
   const iconScale = useSharedValue(focused ? 1.05 : 1);
-  const pillScaleX = useSharedValue(focused ? 1 : 0.45);
+  const iconLift = useSharedValue(focused ? -1 : 0);
+  const pillScaleX = useSharedValue(focused ? 1 : 0.58);
   const pillOpacity = useSharedValue(focused ? 1 : 0);
 
   useEffect(() => {
     if (reduceMotion) {
       iconScale.value = 1;
-      pillScaleX.value = focused ? 1 : 0.45;
+      iconLift.value = 0;
+      pillScaleX.value = focused ? 1 : 0.58;
       pillOpacity.value = focused ? 1 : 0;
       return;
     }
     if (focused) {
-      iconScale.value = withSpring(1.06, motion.navSpring);
+      iconScale.value = withSpring(1.05, motion.navSpring);
+      iconLift.value = withSpring(-1, motion.navSpring);
       pillScaleX.value = withSpring(1, motion.navSpring);
-      pillOpacity.value = withTiming(1, { duration: 170, easing: EASE_OUT });
+      pillOpacity.value = withTiming(1, { duration: 160, easing: EASE_OUT });
     } else {
       iconScale.value = withSpring(1, motion.navSpring);
-      pillScaleX.value = withSpring(0.45, motion.navSpring);
-      pillOpacity.value = withTiming(0, { duration: 120, easing: EASE_OUT });
+      iconLift.value = withSpring(0, motion.navSpring);
+      pillScaleX.value = withSpring(0.58, motion.navSpring);
+      pillOpacity.value = withTiming(0, { duration: 110, easing: EASE_OUT });
     }
-  }, [focused, reduceMotion, iconScale, pillScaleX, pillOpacity]);
+  }, [focused, reduceMotion, iconScale, iconLift, pillScaleX, pillOpacity]);
 
   const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: iconScale.value * pressScale.value }],
+    transform: [{ translateY: iconLift.value }, { scale: iconScale.value * pressScale.value }],
   }));
 
   const pillStyle = useAnimatedStyle(() => ({
@@ -235,21 +239,27 @@ export default function TabLayout() {
               transitionSpec: {
                 animation: 'timing' as const,
                 config: {
-                  duration: 260,
-                  easing: RnEasing.bezier(0.22, 1, 0.36, 1),
+                  duration: 240,
+                  easing: RnEasing.bezier(0.2, 0, 0, 1),
                 },
               },
               sceneStyleInterpolator: ({ current }) => ({
                 sceneStyle: {
                   opacity: current.progress.interpolate({
                     inputRange: [-1, -0.35, 0, 0.35, 1],
-                    outputRange: [0, 0.65, 1, 0.65, 0],
+                    outputRange: [0, 0.8, 1, 0.8, 0],
                   }),
                   transform: [
                     {
                       translateX: current.progress.interpolate({
                         inputRange: [-1, 0, 1],
-                        outputRange: [-28, 0, 28],
+                        outputRange: [-24, 0, 24],
+                      }),
+                    },
+                    {
+                      scale: current.progress.interpolate({
+                        inputRange: [-1, 0, 1],
+                        outputRange: [0.985, 1, 0.985],
                       }),
                     },
                   ],

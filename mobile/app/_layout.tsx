@@ -342,16 +342,16 @@ function Shell() {
       | 'none'
       | 'default'
       | 'slide_from_bottom',
-    animationDuration: 300,
+    animationDuration: 265,
     gestureEnabled: true,
   };
   const fadeOptions = {
     animation: (reduceMotion ? 'none' : 'fade') as 'none' | 'fade',
-    animationDuration: 260,
+    animationDuration: 200,
   };
   const slideUpOptions = {
     animation: (reduceMotion ? 'none' : 'slide_from_bottom') as 'none' | 'slide_from_bottom',
-    animationDuration: 300,
+    animationDuration: 260,
   };
 
   return (
@@ -368,7 +368,7 @@ function Shell() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.background },
             animation: defaultAnimation,
-            animationDuration: 300,
+            animationDuration: 260,
             gestureEnabled: Platform.OS === 'ios',
             fullScreenGestureEnabled: Platform.OS === 'ios',
             navigationBarColor: colors.background,
@@ -426,12 +426,12 @@ function Shell() {
           <Stack.Screen name="connect-ai" />
           <Stack.Screen name="ai-agent" options={slideUpOptions} />
           <Stack.Screen name="design" />
-          <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
-          <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
+          <Stack.Screen name="auth/welcome" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 220 }} />
+          <Stack.Screen name="auth/login" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 220 }} />
           <Stack.Screen name="auth/register" />
           <Stack.Screen name="auth/forgot-password" />
           <Stack.Screen name="auth/local-setup" />
-          <Stack.Screen name="auth/google" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 280 }} />
+          <Stack.Screen name="auth/google" options={{ animation: reduceMotion ? 'none' : 'fade', animationDuration: 220 }} />
           <Stack.Screen name="add-transaction" options={modalOptions} />
           <Stack.Screen name="add-account" options={modalOptions} />
           <Stack.Screen name="add-investment" options={modalOptions} />

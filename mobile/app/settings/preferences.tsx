@@ -1,12 +1,12 @@
 import React from 'react';
-import { Switch, View } from 'react-native';
+import { StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import {
   Card,
   ListItem,
   START_TABS,
   Screen,
-  SectionHeader,
   SegmentedControl,
   SelectField,
   Text,
@@ -15,9 +15,19 @@ import {
   type StartTab,
 } from '../../src/design-system';
 import { CURRENCIES, type CurrencyCode } from '../../src/design-system/ThemeProvider';
-import { alpha, radius, space } from '../../src/design-system/tokens';
+import { space } from '../../src/design-system/tokens';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { selectionHaptic } from '../../src/lib/haptics';
+
+const EASE_OUT = Easing.out(Easing.cubic);
+
+function GroupLabel({ title }: { title: string }) {
+  return (
+    <Text variant="eyebrow" tone="muted" style={styles.groupLabel}>
+      {title.toUpperCase()}
+    </Text>
+  );
+}
 
 export default function PreferencesSettingsScreen() {
   const router = useRouter();
@@ -37,7 +47,11 @@ export default function PreferencesSettingsScreen() {
     togglePrivacy,
     setOverviewCustomiseOpen,
     resetOverviewLayout,
+    reduceMotion,
   } = useTheme();
+
+  const entering = (index: number) =>
+    reduceMotion ? undefined : FadeInDown.duration(240).delay(index * 45).easing(EASE_OUT);
 
   const startTabOptions = START_TABS.map((entry) => ({
     value: entry.id,
@@ -55,14 +69,14 @@ export default function PreferencesSettingsScreen() {
 
   const currencyOptions = CURRENCIES.map((entry) => ({
     value: entry.code,
-    label: `${entry.code} - ${entry.label}`,
+    label: `${entry.code} · ${entry.label}`,
     icon: 'cash-outline' as const,
   }));
 
   return (
-    <Screen title="Preferences" subtitle="Start tab, currency, formatting & touch">
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Region & launch" icon="globe-outline" iconTone={colors.income} />
+    <Screen title="Preferences" subtitle="Currency, formatting & touch">
+      <Animated.View entering={entering(0)} style={styles.groupBlock}>
+        <GroupLabel title="Region & launch" />
         <Card padding={space.lg} style={{ gap: space.lg }}>
           <SelectField<StartTab>
             label="Default start screen"
@@ -83,9 +97,14 @@ export default function PreferencesSettingsScreen() {
           />
 
           <View style={{ gap: space.xs + 2 }}>
-            <Text variant="caption" tone="muted">
-              Number grouping
-            </Text>
+            <View style={styles.previewInline}>
+              <Text variant="caption" tone="muted">
+                Number grouping
+              </Text>
+              <Text variant="caption" weight="600" tabular color={colors.primaryStrong}>
+                {formatPaise(123456789n, { currency, locale, numberSystem })}
+              </Text>
+            </View>
             <SegmentedControl<NumberSystem>
               value={numberSystem}
               onChange={setNumberSystem}
@@ -95,34 +114,16 @@ export default function PreferencesSettingsScreen() {
                 { value: 'millions', label: 'Western (Millions)' },
               ]}
             />
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                paddingHorizontal: space.md,
-                paddingVertical: space.sm + 2,
-                borderRadius: radius.md,
-                backgroundColor: alpha(colors.primary, 0.08),
-              }}
-            >
-              <Text variant="caption" tone="muted">
-                Preview
-              </Text>
-              <Text variant="label" tabular color={colors.primaryStrong}>
-                {formatPaise(123456789n, { currency, locale, numberSystem })}
-              </Text>
-            </View>
           </View>
         </Card>
-      </View>
+      </Animated.View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Touch & privacy" icon="options-outline" iconTone={colors.info} />
+      <Animated.View entering={entering(1)} style={styles.groupBlock}>
+        <GroupLabel title="Touch & privacy" />
         <Card padding={0}>
           <ListItem
             title="Haptic feedback"
-            subtitle="Gentle tap on switches, tabs, and saves"
+            subtitle="Subtle taps on switches and saves"
             icon="radio-button-on-outline"
             iconTone={colors.primary}
             trailing={
@@ -140,7 +141,7 @@ export default function PreferencesSettingsScreen() {
           />
           <ListItem
             title="Privacy mask"
-            subtitle="Hide balances across tabs by default"
+            subtitle="Hide balances by default across tabs"
             icon="eye-off-outline"
             iconTone={colors.warning}
             trailing={
@@ -156,10 +157,10 @@ export default function PreferencesSettingsScreen() {
             }
           />
         </Card>
-      </View>
+      </Animated.View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Home overview cards" icon="grid-outline" iconTone={colors.investments} />
+      <Animated.View entering={entering(2)} style={styles.groupBlock}>
+        <GroupLabel title="Home overview" />
         <Card padding={0}>
           <ListItem
             title="Customise overview cards"
@@ -184,7 +185,23 @@ export default function PreferencesSettingsScreen() {
             }}
           />
         </Card>
-      </View>
+      </Animated.View>
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  groupBlock: {
+    gap: space.xs + 2,
+  },
+  groupLabel: {
+    paddingHorizontal: space.xs,
+    letterSpacing: 0.7,
+  },
+  previewInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+});

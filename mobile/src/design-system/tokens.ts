@@ -558,16 +558,17 @@ export const radius = {
 } as const;
 
 export const motion = {
-  quick: 130,
-  base: 240,
-  layout: 320,
+  quick: 120,
+  base: 220,
+  layout: 280,
   easeOut: [0.22, 1, 0.36, 1] as const,
   easeEmphasized: [0.2, 0, 0, 1] as const,
-  spring: { damping: 20, stiffness: 260, mass: 0.88 },
-  softSpring: { damping: 24, stiffness: 200, mass: 0.92 },
-  pressSpring: { damping: 22, stiffness: 460, mass: 0.65 },
-  navSpring: { damping: 28, stiffness: 360, mass: 0.78 },
-  sheetSpring: { damping: 28, stiffness: 310, mass: 0.85 },
+  spring: { damping: 22, stiffness: 290, mass: 0.85 },
+  softSpring: { damping: 25, stiffness: 210, mass: 0.9 },
+  pressSpring: { damping: 20, stiffness: 520, mass: 0.6 },
+  navSpring: { damping: 29, stiffness: 390, mass: 0.78 },
+  sheetSpring: { damping: 28, stiffness: 330, mass: 0.82 },
+  dialogSpring: { damping: 24, stiffness: 360, mass: 0.8 },
 } as const;
 
 export const hit = {

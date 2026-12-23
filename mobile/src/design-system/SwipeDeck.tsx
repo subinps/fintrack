@@ -187,28 +187,34 @@ export function SubTabScene({
 }) {
   const { reduceMotion } = useTheme();
   const offset = useSharedValue(0);
+  const scale = useSharedValue(1);
   const opacity = useSharedValue(1);
 
   useLayoutEffect(() => {
     if (reduceMotion || direction === 'none') {
       cancelAnimation(offset);
+      cancelAnimation(scale);
       cancelAnimation(opacity);
       offset.value = 0;
+      scale.value = 1;
       opacity.value = 1;
       return;
     }
     const easeOut = Easing.bezier(...motion.easeOut);
     cancelAnimation(offset);
+    cancelAnimation(scale);
     cancelAnimation(opacity);
-    offset.value = direction === 'next' ? 22 : -22;
-    opacity.value = 0.72;
-    offset.value = withTiming(0, { duration: 240, easing: easeOut });
-    opacity.value = withTiming(1, { duration: 220, easing: easeOut });
-  }, [tabKey, direction, reduceMotion, offset, opacity]);
+    offset.value = direction === 'next' ? 26 : -26;
+    scale.value = 0.992;
+    opacity.value = 0.55;
+    offset.value = withSpring(0, motion.navSpring);
+    scale.value = withSpring(1, motion.navSpring);
+    opacity.value = withTiming(1, { duration: 200, easing: easeOut });
+  }, [tabKey, direction, reduceMotion, offset, scale, opacity]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
-    transform: [{ translateX: offset.value }],
+    transform: [{ translateX: offset.value }, { scale: scale.value }],
   }));
 
   return (

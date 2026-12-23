@@ -5,6 +5,7 @@ import Animated, {
   FadeIn,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -57,10 +58,10 @@ export function Dialog({
       opacity.value = 1;
       return;
     }
-    scale.value = 0.95;
+    scale.value = 0.93;
     opacity.value = 0;
-    scale.value = withTiming(1, { duration: 190, easing: EASE_OUT });
-    opacity.value = withTiming(1, { duration: 160, easing: EASE_OUT });
+    scale.value = withSpring(1, motion.dialogSpring);
+    opacity.value = withTiming(1, { duration: 150, easing: EASE_OUT });
   }, [visible, reduceMotion, scale, opacity]);
 
   const cardAnimStyle = useAnimatedStyle(() => ({

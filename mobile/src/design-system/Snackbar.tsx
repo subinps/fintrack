@@ -75,8 +75,8 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
       {children}
       {current ? (
         <Animated.View
-          entering={reduceMotion ? undefined : FadeInDown.springify().damping(22).stiffness(280).mass(0.85)}
-          exiting={reduceMotion ? undefined : FadeOutDown.duration(180).easing(Easing.out(Easing.poly(4)))}
+          entering={reduceMotion ? undefined : FadeInDown.springify().damping(22).stiffness(290).mass(0.85)}
+          exiting={reduceMotion ? undefined : FadeOutDown.duration(160).easing(Easing.out(Easing.poly(4)))}
           style={[
             styles.snack,
             {

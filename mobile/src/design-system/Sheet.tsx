@@ -103,10 +103,10 @@ export function Sheet({
     setAndroidKeyboardLift((prev) => (prev === 0 ? prev : 0));
     setAndroidMaxHeight((prev) => (prev === null ? prev : null));
     if (!mounted) return;
-    const dur = reduceMotion ? 0 : 175;
+    const dur = reduceMotion ? 0 : 160;
     const easeOut = Easing.bezier(...motion.easeOut);
-    translateY.value = withTiming(340, { duration: dur, easing: easeOut });
-    panelScale.value = withTiming(0.97, { duration: dur, easing: easeOut });
+    translateY.value = withTiming(360, { duration: dur, easing: easeOut });
+    panelScale.value = withTiming(0.96, { duration: dur, easing: easeOut });
     scrimOpacity.value = withTiming(0, { duration: dur, easing: easeOut });
     const timer = setTimeout(() => setMounted(false), Math.max(dur, 16));
     return () => clearTimeout(timer);
@@ -118,15 +118,15 @@ export function Sheet({
     if (reduceMotion) {
       translateY.value = 0;
       panelScale.value = 1;
-      scrimOpacity.value = 0.58;
+      scrimOpacity.value = 0.55;
     } else {
       const easeOut = Easing.bezier(...motion.easeOut);
-      translateY.value = 300;
-      panelScale.value = 0.97;
+      translateY.value = 320;
+      panelScale.value = 0.96;
       scrimOpacity.value = 0;
       translateY.value = withSpring(0, motion.sheetSpring);
       panelScale.value = withSpring(1, motion.sheetSpring);
-      scrimOpacity.value = withTiming(0.58, { duration: 220, easing: easeOut });
+      scrimOpacity.value = withTiming(0.55, { duration: 200, easing: easeOut });
     }
   }, [mounted, visible, reduceMotion, translateY, panelScale, scrimOpacity]);
 

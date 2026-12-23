@@ -2,17 +2,16 @@ import React from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, { Easing, FadeInDown, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import {
   ACCENT_PRESETS,
   Button,
   Card,
-  Chip,
-  ChoiceCard,
+  Divider,
   FONT_PRESETS,
   ListItem,
   Money,
   Screen,
-  SectionHeader,
   SegmentedControl,
   SelectField,
   TEXT_SIZE_OPTIONS,
@@ -25,25 +24,91 @@ import {
   type TextSizePreset,
 } from '../../src/design-system';
 import { type ThemeMode } from '../../src/design-system/ThemeProvider';
-import { alpha, space } from '../../src/design-system/tokens';
+import { alpha, motion, radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
+
+const EASE_OUT = Easing.out(Easing.cubic);
 
 const THEME_OPTIONS: readonly {
   id: ThemeMode;
   title: string;
   subtitle: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  canvas: string;
+  card: string;
+  line: string;
 }[] = [
-  { id: 'system', title: 'System', subtitle: 'Match Android', icon: 'phone-portrait-outline' },
-  { id: 'light', title: 'Light', subtitle: 'Crisp daylight', icon: 'sunny-outline' },
-  { id: 'dark', title: 'Dark', subtitle: 'Low glare', icon: 'moon-outline' },
-  { id: 'amoled', title: 'AMOLED', subtitle: 'True black', icon: 'contrast-outline' },
+  { id: 'system', title: 'System', subtitle: 'Follow OS', canvas: '#E8ECF2', card: '#141923', line: '#D96B3A' },
+  { id: 'light', title: 'Light', subtitle: 'Daylight', canvas: '#EEF1F6', card: '#FFFFFF', line: '#C45A28' },
+  { id: 'dark', title: 'Dark', subtitle: 'Low glare', canvas: '#090D14', card: '#131924', line: '#FFA37A' },
+  { id: 'amoled', title: 'AMOLED', subtitle: 'True black', canvas: '#000000', card: '#0D1119', line: '#FFA37A' },
 ];
+
+function AccentSwatch({
+  label,
+  swatch,
+  selected,
+  onPress,
+  reduceMotion,
+}: {
+  label: string;
+  swatch: string;
+  selected: boolean;
+  onPress: () => void;
+  reduceMotion: boolean;
+}) {
+  const { colors } = useTheme();
+  const ringStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: reduceMotion ? 1 : withSpring(selected ? 1.08 : 1, motion.pressSpring),
+      },
+    ],
+  }));
+
+  return (
+    <Animated.View style={ringStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        accessibilityLabel={`${label} accent colour`}
+        android_ripple={{ color: alpha(swatch, 0.24), borderless: true, radius: 24 }}
+        onPress={onPress}
+        style={[
+          styles.swatchRing,
+          {
+            borderColor: selected ? swatch : 'transparent',
+            backgroundColor: selected ? alpha(swatch, 0.16) : colors.surface,
+          },
+        ]}
+      >
+        <View style={[styles.swatchCircle, { backgroundColor: swatch }]}>
+          {selected ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function GroupLabel({ title, trailing }: { title: string; trailing?: string }) {
+  return (
+    <View style={styles.groupHeader}>
+      <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.7 }}>
+        {title.toUpperCase()}
+      </Text>
+      {trailing ? (
+        <Text variant="caption" tone="muted">
+          {trailing}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 export default function AppearanceSettingsScreen() {
   const router = useRouter();
   const {
     colors,
+    dark,
     mode,
     setMode,
     accent,
@@ -56,19 +121,29 @@ export default function AppearanceSettingsScreen() {
     setDensity,
     motionPreference,
     setMotionPreference,
+    reduceMotion,
   } = useTheme();
 
   const fontOptions = FONT_PRESETS.map((entry) => ({
     value: entry.id,
     label: entry.label,
-    subtitle: entry.id === 'poppins' ? 'Default rounded geometric' : entry.id === 'system' ? 'Android Roboto' : 'Clean sans-serif',
+    subtitle:
+      entry.id === 'poppins'
+        ? 'Default rounded geometric'
+        : entry.id === 'system'
+          ? 'Android Roboto'
+          : 'Clean sans-serif',
     icon: 'text-outline' as const,
   }));
+
+  const currentAccent = ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper';
+  const entering = (index: number) =>
+    reduceMotion ? undefined : FadeInDown.duration(240).delay(index * 45).easing(EASE_OUT);
 
   return (
     <Screen
       title="Appearance"
-      subtitle="Theme, accent, typography & comfort"
+      subtitle="Theme, accent & readability"
       right={
         <Button
           label="Wizard"
@@ -79,104 +154,123 @@ export default function AppearanceSettingsScreen() {
         />
       }
     >
-      <Card
-        padding={space.lg}
-        style={{
-          gap: space.sm,
-          borderColor: alpha(colors.primary, 0.28),
-          backgroundColor: colors.card,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text variant="eyebrow" tone="muted">
-            LIVE PREVIEW
-          </Text>
-          <Chip
-            label={`${ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper'} · ${
-              THEME_OPTIONS.find((t) => t.id === mode)?.title ?? 'System'
-            }`}
-            compact
-            tone={colors.primary}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm }}>
-          <View style={{ gap: 2 }}>
-            <Text variant="caption" tone="muted">
-              Sample net worth
-            </Text>
-            <Money value={12458000n} size="title" />
+      <Animated.View entering={entering(0)}>
+        <Card
+          padding={space.lg}
+          style={{
+            gap: space.md,
+            borderColor: alpha(colors.primary, 0.24),
+            backgroundColor: colors.card,
+          }}
+        >
+          <View style={styles.previewTop}>
+            <View style={{ gap: 2 }}>
+              <Text variant="eyebrow" tone="muted">
+                LIVE PREVIEW
+              </Text>
+              <Money value={12458000n} size="h2" />
+            </View>
+            <View style={[styles.deltaPill, { backgroundColor: alpha(colors.income, 0.14) }]}>
+              <Ionicons name="arrow-up" size={12} color={colors.income} />
+              <Text variant="caption" weight="600" color={colors.income}>
+                8.4%
+              </Text>
+            </View>
           </View>
-          <Chip label="+8.4% this month" icon="arrow-up" compact tone={colors.income} />
-        </View>
-      </Card>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Theme surface" icon="color-palette-outline" iconTone={colors.primary} />
-        <View style={styles.grid}>
-          {THEME_OPTIONS.map((opt) => (
-            <ChoiceCard
-              key={opt.id}
-              title={opt.title}
-              subtitle={opt.subtitle}
-              icon={opt.icon}
-              selected={mode === opt.id}
-              compact
-              onPress={() => {
-                void selectionHaptic();
-                setMode(opt.id);
-              }}
-              style={styles.gridItem}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={{ gap: space.sm }}>
-        <SectionHeader
-          title="Accent colour"
-          icon="brush-outline"
-          iconTone={colors.primary}
-          action={
-            <Text variant="caption" tone="muted">
-              {ACCENT_PRESETS.find((p) => p.id === accent)?.label}
-            </Text>
-          }
-        />
-        <Card padding={space.lg}>
-          <View style={styles.swatchRow}>
-            {ACCENT_PRESETS.map((preset) => {
-              const selected = accent === preset.id;
-              return (
-                <Pressable
-                  key={preset.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`${preset.label} accent colour`}
-                  android_ripple={{ color: alpha(preset.swatch, 0.24), borderless: true, radius: 24 }}
-                  onPress={() => {
-                    void selectionHaptic();
-                    setAccent(preset.id as AccentId);
-                  }}
-                  style={[
-                    styles.swatchRing,
-                    {
-                      borderColor: selected ? preset.swatch : 'transparent',
-                      backgroundColor: selected ? alpha(preset.swatch, 0.16) : colors.surface,
-                    },
-                  ]}
-                >
-                  <View style={[styles.swatchCircle, { backgroundColor: preset.swatch }]}>
-                    {selected ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
-                  </View>
-                </Pressable>
-              );
-            })}
+          <Divider />
+          <View style={styles.previewRow}>
+            <View style={[styles.previewIcon, { backgroundColor: alpha(colors.primary, 0.14) }]}>
+              <Ionicons name="cafe-outline" size={16} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text variant="label">Morning coffee</Text>
+              <Text variant="caption" tone="muted">
+                Food & dining · Today
+              </Text>
+            </View>
+            <Money value={-24000n} size="body" color={colors.expense} />
           </View>
         </Card>
-      </View>
+      </Animated.View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Typography & spacing" icon="resize-outline" iconTone={colors.investments} />
+      <Animated.View entering={entering(1)} style={styles.groupBlock}>
+        <GroupLabel title="Theme surface" />
+        <View style={styles.grid}>
+          {THEME_OPTIONS.map((opt) => {
+            const selected = mode === opt.id;
+            return (
+              <Pressable
+                key={opt.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${opt.title} theme`}
+                onPress={() => {
+                  void selectionHaptic();
+                  setMode(opt.id);
+                }}
+                style={[
+                  styles.themeCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: selected ? colors.primary : alpha(colors.foreground, dark ? 0.08 : 0.06),
+                    borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
+                  },
+                ]}
+              >
+                <View style={[styles.miniPhone, { backgroundColor: opt.canvas }]}>
+                  {opt.id === 'system' ? (
+                    <View style={styles.miniSplit}>
+                      <View style={[styles.miniHalf, { backgroundColor: '#EEF1F6' }]} />
+                      <View style={[styles.miniHalf, { backgroundColor: '#0A0E16' }]} />
+                    </View>
+                  ) : null}
+                  <View style={[styles.miniCard, { backgroundColor: opt.card }]}>
+                    <View style={[styles.miniAccentBar, { backgroundColor: colors.primary }]} />
+                    <View style={[styles.miniLine, { backgroundColor: alpha(opt.id === 'light' ? '#000' : '#FFF', 0.22) }]} />
+                  </View>
+                </View>
+                <View style={styles.themeMeta}>
+                  <View style={{ flex: 1 }}>
+                    <Text variant="label" weight={selected ? '700' : '600'}>
+                      {opt.title}
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      {opt.subtitle}
+                    </Text>
+                  </View>
+                  {selected ? (
+                    <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+                  ) : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Animated.View>
+
+      <Animated.View entering={entering(2)} style={styles.groupBlock}>
+        <GroupLabel title="Accent colour" trailing={currentAccent} />
+        <Card padding={space.md + 2}>
+          <View style={styles.swatchRow}>
+            {ACCENT_PRESETS.map((preset) => (
+              <AccentSwatch
+                key={preset.id}
+                label={preset.label}
+                swatch={preset.swatch}
+                selected={accent === preset.id}
+                reduceMotion={reduceMotion}
+                onPress={() => {
+                  void selectionHaptic();
+                  setAccent(preset.id as AccentId);
+                }}
+              />
+            ))}
+          </View>
+        </Card>
+      </Animated.View>
+
+      <Animated.View entering={entering(3)} style={styles.groupBlock}>
+        <GroupLabel title="Typography & layout" />
         <Card padding={space.lg} style={{ gap: space.lg }}>
           <SelectField<FontPreset>
             label="Font family"
@@ -214,10 +308,10 @@ export default function AppearanceSettingsScreen() {
             />
           </View>
         </Card>
-      </View>
+      </Animated.View>
 
-      <View style={{ gap: space.sm }}>
-        <SectionHeader title="Motion" icon="speedometer-outline" iconTone={colors.mutedForeground} />
+      <Animated.View entering={entering(4)} style={styles.groupBlock}>
+        <GroupLabel title="Motion" />
         <Card padding={0}>
           <ListItem
             title="Reduce animations"
@@ -237,25 +331,101 @@ export default function AppearanceSettingsScreen() {
             }
           />
         </Card>
-      </View>
+      </Animated.View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  groupBlock: {
+    gap: space.xs + 2,
+  },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.xs,
+  },
+  previewTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  deltaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: space.sm,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  previewIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
   },
-  gridItem: {
+  themeCard: {
     width: '48.5%',
     flexGrow: 1,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    padding: space.sm,
+    gap: space.sm,
+  },
+  miniPhone: {
+    height: 52,
+    borderRadius: radius.sm + 2,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    padding: 8,
+  },
+  miniSplit: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'row',
+  },
+  miniHalf: {
+    flex: 1,
+  },
+  miniCard: {
+    borderRadius: 6,
+    padding: 7,
+    gap: 5,
+  },
+  miniAccentBar: {
+    width: 24,
+    height: 5,
+    borderRadius: 3,
+  },
+  miniLine: {
+    width: '72%',
+    height: 4,
+    borderRadius: 2,
+  },
+  themeMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 2,
   },
   swatchRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.sm + 2,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
   },
   swatchRing: {
     width: 44,
@@ -266,9 +436,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   swatchCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
