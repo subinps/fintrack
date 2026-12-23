@@ -25,10 +25,13 @@ function addSplits(buildGradle) {
         .collect { it.trim() }
         .findAll { it }
 
+    def isBundleOnly = gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') } &&
+        !gradle.startParameter.taskNames.any { it.toLowerCase().contains('assemble') }
+
     splits {
         abi {
             reset()
-            enable true
+            enable !isBundleOnly
             universalApk abiList.size() > 1
             include(*abiList)
         }

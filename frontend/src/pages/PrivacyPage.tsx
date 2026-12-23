@@ -79,7 +79,7 @@ export function PrivacyPage() {
             <li><strong>Biometrics / Fingerprint / Face ID (optional):</strong> Used solely by the OS to unlock the app locally; biometric data never leaves your device.</li>
             <li><strong>Share sheet (user-initiated):</strong> Lets you share receipt images or payment text into fynd.money with an optional note to draft a transaction.</li>
             <li><strong>Android Auto Backup disabled:</strong> Local database and session files are excluded from unencrypted device cloud backups (<code>allowBackup=&quot;false&quot;</code>).</li>
-            <li><strong>Notification listener (non-Play / opt-in builds only):</strong> Google Play Store builds strip <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> completely. In sideloaded or developer builds where notification capture is enabled and explicitly opted into by the user, only alerts from selected apps matching configured keywords are processed locally into draft transactions.</li>
+            <li><strong>Notification listener (optional, off by default):</strong> If you explicitly opt in on Android, fynd.money reads notification titles and text only from the payment/bank apps you select so it can draft transactions for your review. Unselected apps are ignored, sensitive alerts (such as OTP, PIN, CVV, passcode, and 2FA codes) are blocked by default before queueing, logging, or AI processing, and data is never sold or used for advertising. You can disable this anytime or skip it completely and use Share to fynd.money or manual entry. (Store builds compiled with <code>PLAY_STORE_SAFE=true</code> omit <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> entirely.)</li>
           </ul>
         </DocSection>
 
