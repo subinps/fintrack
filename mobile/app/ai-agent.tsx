@@ -83,6 +83,7 @@ import {
   getActiveAiConfig,
   getAiMemories,
   getCloudProviderPreset,
+  setAiAgentPreferences,
   syncAiSettingsFromServer,
   type AgentImageAttachment,
   type AiEngineConfig,
@@ -166,6 +167,29 @@ interface DraftedTxInfo {
   id: number;
   description: string;
   status: 'DRAFT' | 'COMPLETED';
+  amount?: number;
+  category?: string;
+  paidFrom?: string;
+}
+
+function formatMessageTime(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function shortImageExt(mimeType?: string, name?: string): string {
+  const src = `${name ?? ''} ${mimeType ?? ''}`.toLowerCase();
+  if (src.includes('png')) return 'PNG';
+  if (src.includes('webp')) return 'WEBP';
+  if (src.includes('heic') || src.includes('heif')) return 'HEIC';
+  return 'JPG';
 }
 
 const WRITE_TX_TOOLS = new Set([
@@ -190,6 +214,7 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
       continue;
     }
     const res = tool.result as Record<string, unknown>;
+    const args = (tool.arguments ?? {}) as Record<string, unknown>;
     const createdObj =
       res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
     const txObj =
@@ -203,17 +228,46 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
       res.description ??
         createdObj?.description ??
         txObj?.description ??
-        tool.arguments?.description ??
+        args.description ??
         tool.label ??
         'Draft entry',
     );
+    const rawAmount = Number(args.amount ?? res.amount ?? createdObj?.amount ?? txObj?.amount);
+    const category =
+      typeof args.category === 'string' && args.category.trim() ? args.category.trim() : undefined;
+    const paidFromRaw = args.paid_from ?? args.paidFrom;
+    const paidFrom =
+      typeof paidFromRaw === 'string' && paidFromRaw.trim() ? paidFromRaw.trim() : undefined;
     out.push({
       id: rawId,
       description,
       status: status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT',
+      ...(Number.isFinite(rawAmount) && rawAmount > 0 ? { amount: rawAmount } : {}),
+      ...(category ? { category } : {}),
+      ...(paidFrom ? { paidFrom } : {}),
     });
   }
   return out;
+}
+
+function ledgerIconForTx(description: string, category?: string): React.ComponentProps<typeof Ionicons>['name'] {
+  const hay = `${description} ${category ?? ''}`.toLowerCase();
+  if (/coffee|cafe|food|dining|restaurant|swiggy|zomato|lunch|dinner|breakfast/.test(hay)) {
+    return 'cafe-outline';
+  }
+  if (/uber|ola|fuel|petrol|train|flight|bus|metro|transport|travel/.test(hay)) {
+    return 'car-outline';
+  }
+  if (/grocer|mart|blinkit|zepto|bigbasket/.test(hay)) {
+    return 'cart-outline';
+  }
+  if (/rent|home|electric|bill|utility|wifi|broadband/.test(hay)) {
+    return 'home-outline';
+  }
+  if (/transfer|self/.test(hay)) {
+    return 'swap-horizontal-outline';
+  }
+  return 'receipt-outline';
 }
 
 interface ClassifiedChatError {
@@ -1873,96 +1927,208 @@ export default function AiAgentScreen() {
     return true;
   });
 
+  const handleToggleWriteMode = useCallback(async () => {
+    const currentMode = engineConfig?.writeMode ?? 'DRAFT';
+    const nextMode = currentMode === 'DIRECT' ? 'DRAFT' : 'DIRECT';
+    setEngineConfig((prev) => (prev ? { ...prev, writeMode: nextMode } : prev));
+    await setAiAgentPreferences({ writeMode: nextMode });
+    snackbar.show({
+      message: nextMode === 'DIRECT' ? 'Switched to Direct post' : 'Switched to Draft mode',
+      tone: 'default',
+    });
+  }, [engineConfig?.writeMode, snackbar]);
+
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      <AppBar
-        title="fynd.money AI"
-        subtitle={
-          engineInfo?.ready
-            ? `${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}${isLocalMode ? ' · Local' : ''}`
-            : 'Connect an AI key'
-        }
-        onBack={handleGoBack}
-        actions={
+      <View
+        style={[
+          styles.headerShell,
+          {
+            backgroundColor: colors.background,
+            borderBottomColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+          },
+        ]}
+      >
+        <View style={styles.headerTopRow}>
+          <View style={styles.headerLeftGroup}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              onPress={handleGoBack}
+              style={({ pressed }) => [
+                styles.headerCircleBtn,
+                styles.headerBackBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.12 : 0.1),
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="arrow-back" size={19} color={colors.foreground} />
+            </Pressable>
+            <View style={{ minWidth: 0, flexShrink: 1 }}>
+              <Text variant="title" numberOfLines={1}>
+                fynd.money AI
+              </Text>
+              <Text
+                variant="caption"
+                color={engineInfo?.ready ? colors.primaryStrong : colors.warning}
+                style={{ fontWeight: '600' }}
+                numberOfLines={1}
+              >
+                {engineInfo?.ready
+                  ? `${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}${isLocalMode ? ' · Local' : ''}`
+                  : 'Connect an AI key'}
+              </Text>
+            </View>
+          </View>
+
           <View style={styles.headerActions}>
             {messages.length > 1 ? (
-              <IconButton
-                icon="add-circle-outline"
-                label="New chat"
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="New chat"
                 onPress={handleResetChat}
-              />
+                style={({ pressed }) => [
+                  styles.headerCircleBtn,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: alpha(colors.foreground, dark ? 0.12 : 0.1),
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="add" size={18} color={colors.foreground} />
+              </Pressable>
             ) : null}
-            <IconButton
-              icon="time-outline"
-              label="Chat & share history"
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Chat & share history"
               onPress={() => {
                 void getShareHistory().then(() => getChatThreads().then(setAllThreads));
                 setHistorySheetOpen(true);
               }}
-            />
-            <IconButton
-              icon={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
-              label="Saved memories"
+              style={({ pressed }) => [
+                styles.headerCircleBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.12 : 0.1),
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="time-outline" size={17} color={colors.foreground} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Saved memories"
               onPress={() => router.push('/automation/memories')}
-            />
-            <IconButton
-              icon="options-outline"
-              label="Configure AI engine"
+              style={({ pressed }) => [
+                styles.headerCircleBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.12 : 0.1),
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name={memories.length > 0 ? 'bookmark' : 'bookmark-outline'}
+                size={16}
+                color={memories.length > 0 ? colors.primaryStrong : colors.foreground}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Configure AI engine"
               onPress={() => router.push('/automation/settings')}
-            />
+              style={({ pressed }) => [
+                styles.headerCircleBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.12 : 0.1),
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="options-outline" size={17} color={colors.foreground} />
+            </Pressable>
           </View>
-        }
-      />
+        </View>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Switch AI provider or model"
-        onPress={() => router.push('/automation/engine-cloud')}
-        style={({ pressed }) => [
-          styles.providerStrip,
-          {
-            backgroundColor: pressed ? colors.surfaceStrong : colors.card,
-            borderBottomColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
-          },
-        ]}
-      >
         <View
           style={[
-            styles.providerStatusDot,
-            { backgroundColor: engineInfo?.ready ? colors.income : colors.warning },
-          ]}
-        />
-        <Text variant="caption" style={styles.providerStripText} numberOfLines={1}>
-          {engineInfo?.ready
-            ? engineInfo.label.includes('·')
-              ? engineInfo.label
-              : `${engineInfo.label} · ${activeModelShort}`
-            : 'No AI key connected · Tap to set up'}
-        </Text>
-        <View
-          style={[
-            styles.providerModePill,
+            styles.providerStrip,
             {
-              backgroundColor: engineInfo?.ready
-                ? alpha(colors.primary, 0.12)
-                : alpha(colors.warning, 0.14),
+              backgroundColor: colors.surface,
+              borderTopColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
             },
           ]}
         >
-          <Text
-            variant="caption"
-            color={engineInfo?.ready ? colors.primaryStrong : colors.warning}
-            style={{ fontWeight: '600', fontSize: 11 }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Switch AI provider or model"
+            onPress={() => router.push('/automation/engine-cloud')}
+            style={({ pressed }) => [
+              styles.providerStripLeft,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
           >
-            {engineInfo?.ready
-              ? engineConfig?.writeMode === 'DIRECT'
-                ? 'Direct'
-                : 'Draft'
-              : 'Setup'}
-          </Text>
+            <View
+              style={[
+                styles.providerStatusDot,
+                { backgroundColor: engineInfo?.ready ? colors.income : colors.warning },
+              ]}
+            />
+            <Text variant="caption" tone="muted" style={styles.providerStripText} numberOfLines={1}>
+              {engineInfo?.ready
+                ? engineInfo.label.includes('·')
+                  ? engineInfo.label
+                  : `${engineInfo.label} · ${activeModelShort}`
+                : 'No AI key connected · Tap to set up'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Toggle Draft or Direct post mode"
+            onPress={() => {
+              if (!engineInfo?.ready) {
+                router.push('/automation/engine-cloud');
+                return;
+              }
+              void handleToggleWriteMode();
+            }}
+            style={({ pressed }) => [
+              styles.providerModePill,
+              {
+                backgroundColor: engineInfo?.ready
+                  ? colors.primarySoft
+                  : alpha(colors.warning, 0.16),
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <Text
+              variant="caption"
+              color={engineInfo?.ready ? colors.primaryStrong : colors.warning}
+              style={{ fontWeight: '600', fontSize: 12 }}
+            >
+              {engineInfo?.ready
+                ? engineConfig?.writeMode === 'DIRECT'
+                  ? 'Direct'
+                  : 'Draft'
+                : 'Setup'}
+            </Text>
+            <Ionicons
+              name={engineInfo?.ready ? 'chevron-down' : 'chevron-forward'}
+              size={13}
+              color={engineInfo?.ready ? colors.primaryStrong : colors.warning}
+            />
+          </Pressable>
         </View>
-        <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
-      </Pressable>
+      </View>
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -2125,6 +2291,11 @@ export default function AiAgentScreen() {
           }
           renderItem={({ item: msg }) => {
             const isUser = msg.role === 'user';
+            const timeLabel = formatMessageTime(msg.createdAt);
+            const isErrMsg = !isUser && Boolean(msg.isError || msg.id.startsWith('err_'));
+            const errMeta = isErrMsg ? classifyChatError(msg.content) : null;
+            const errTone = errMeta?.isCancel ? colors.mutedForeground : colors.expense;
+            const draftedTxs = !isUser ? extractDraftTransactions(msg.executedTools) : [];
             return (
               <Animated.View
                 key={msg.id}
@@ -2132,270 +2303,372 @@ export default function AiAgentScreen() {
                 style={[styles.bubbleWrap, isUser ? styles.bubbleRight : styles.bubbleLeft]}
               >
                 {isUser ? (
-                  <View
-                    style={[
-                      styles.userBubbleCard,
-                      {
-                        backgroundColor: colors.surfaceStrong,
-                        borderColor: alpha(colors.foreground, dark ? 0.12 : 0.08),
-                      },
-                    ]}
-                  >
-                    {msg.images && msg.images.length > 0 ? (
-                      <View style={styles.bubbleImageGrid}>
-                        {msg.images.map((img, idx) => (
-                          <Pressable
-                            key={`${msg.id}-img-${idx}`}
-                            accessibilityRole="imagebutton"
-                            accessibilityLabel={`Preview uploaded receipt ${idx + 1}`}
-                            onPress={() =>
-                              setPreviewImage({
-                                uri: img.uri,
-                                title: img.name || `Receipt image ${idx + 1}`,
-                              })
-                            }
-                            style={({ pressed }) => [
-                              styles.bubbleImageWrap,
-                              {
-                                borderColor: colors.borderStrong,
-                                opacity: pressed ? 0.85 : 1,
-                              },
-                            ]}
-                          >
-                            {failedThumbUris[img.uri] ? (
-                              <View
-                                style={[
-                                  styles.bubbleImageThumb,
-                                  { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, gap: 2 },
-                                ]}
-                              >
-                                <Ionicons name="image-outline" size={20} color={colors.mutedForeground} />
-                                <Text variant="caption" tone="muted" numberOfLines={1}>
-                                  Receipt
-                                </Text>
-                              </View>
-                            ) : (
-                              <>
-                                <Image
-                                  source={{ uri: img.uri }}
-                                  style={styles.bubbleImageThumb}
-                                  resizeMode="cover"
-                                  onError={() =>
-                                    setFailedThumbUris((prev) => ({ ...prev, [img.uri]: true }))
-                                  }
-                                />
-                                {imageByteSize(img) > 0 ? (
-                                  <View style={styles.bubbleSizePill}>
-                                    <Text variant="caption" style={styles.bubbleSizeText}>
-                                      {formatFileBytes(imageByteSize(img))}
-                                    </Text>
-                                  </View>
-                                ) : null}
-                                <View style={styles.bubbleImageBadge}>
-                                  <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
+                  <View style={styles.userColumn}>
+                    <View
+                      style={[
+                        styles.userBubbleCard,
+                        {
+                          backgroundColor: colors.primarySoft,
+                          borderColor: alpha(colors.primary, dark ? 0.24 : 0.16),
+                        },
+                      ]}
+                    >
+                      {msg.images && msg.images.length > 0 ? (
+                        <View style={styles.bubbleImageGrid}>
+                          {msg.images.map((img, idx) => (
+                            <Pressable
+                              key={`${msg.id}-img-${idx}`}
+                              accessibilityRole="imagebutton"
+                              accessibilityLabel={`Preview uploaded receipt ${idx + 1}`}
+                              onPress={() =>
+                                setPreviewImage({
+                                  uri: img.uri,
+                                  title: img.name || `Receipt image ${idx + 1}`,
+                                })
+                              }
+                              style={({ pressed }) => [
+                                styles.bubbleImageWrap,
+                                {
+                                  borderColor: alpha(colors.foreground, 0.12),
+                                  backgroundColor: colors.card,
+                                  opacity: pressed ? 0.85 : 1,
+                                },
+                              ]}
+                            >
+                              {failedThumbUris[img.uri] ? (
+                                <View
+                                  style={[
+                                    styles.bubbleImageThumb,
+                                    { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, gap: 2 },
+                                  ]}
+                                >
+                                  <Ionicons name="image-outline" size={20} color={colors.mutedForeground} />
+                                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                                    Receipt
+                                  </Text>
                                 </View>
-                              </>
-                            )}
-                          </Pressable>
-                        ))}
-                      </View>
+                              ) : (
+                                <>
+                                  <Image
+                                    source={{ uri: img.uri }}
+                                    style={styles.bubbleImageThumb}
+                                    resizeMode="cover"
+                                    onError={() =>
+                                      setFailedThumbUris((prev) => ({ ...prev, [img.uri]: true }))
+                                    }
+                                  />
+                                  {imageByteSize(img) > 0 ? (
+                                    <View style={styles.bubbleSizePill}>
+                                      <Text variant="caption" style={styles.bubbleSizeText}>
+                                        {formatFileBytes(imageByteSize(img))} · {shortImageExt(img.mimeType, img.name)}
+                                      </Text>
+                                    </View>
+                                  ) : null}
+                                  <View style={styles.bubbleImageBadge}>
+                                    <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
+                                  </View>
+                                </>
+                              )}
+                            </Pressable>
+                          ))}
+                        </View>
+                      ) : null}
+                      <ChatMarkdown content={msg.content} />
+                    </View>
+                    {timeLabel ? (
+                      <Text variant="caption" tone="muted" style={styles.msgTimestampRight}>
+                        {timeLabel}
+                      </Text>
                     ) : null}
-                    <ChatMarkdown content={msg.content} />
                   </View>
                 ) : (
                   <View style={styles.assistantTurn}>
-                    {(() => {
-                      const isErrMsg = Boolean(msg.isError || msg.id.startsWith('err_'));
-                      const errMeta = isErrMsg ? classifyChatError(msg.content) : null;
-                      const errTone = errMeta?.isCancel ? colors.mutedForeground : colors.expense;
-                      return (
-                        <>
-                          <View style={styles.assistantMeta}>
-                            <View
-                              style={[
-                                styles.assistantDot,
-                                {
-                                  backgroundColor: isErrMsg
-                                    ? alpha(errTone, 0.14)
-                                    : alpha(colors.primary, 0.14),
-                                  borderColor: isErrMsg
-                                    ? alpha(errTone, 0.3)
-                                    : alpha(colors.primary, 0.25),
-                                },
-                              ]}
-                            >
-                              {isErrMsg && errMeta ? (
-                                <Ionicons name={errMeta.icon} size={13} color={errTone} />
-                              ) : (
-                                <AiMark size={13} color={colors.primaryStrong} />
-                              )}
-                            </View>
-                            <Text
-                              variant="caption"
-                              color={isErrMsg ? errTone : colors.mutedForeground}
-                              style={{ fontWeight: '600' }}
-                            >
-                              {isErrMsg && errMeta
-                                ? `fynd.money AI · ${errMeta.badge}`
-                                : 'fynd.money AI'}
-                            </Text>
-                          </View>
-                          {isErrMsg && errMeta ? (
-                            <View
-                              style={[
-                                styles.errorBubbleBox,
-                                {
-                                  backgroundColor: alpha(errTone, errMeta.isCancel ? 0.06 : 0.08),
-                                  borderColor: alpha(errTone, errMeta.isCancel ? 0.2 : 0.28),
-                                },
-                              ]}
-                            >
-                              <Text variant="body" color={errMeta.isCancel ? colors.mutedForeground : colors.foreground}>
-                                {msg.content}
-                              </Text>
-                              <View style={styles.pendingButtons}>
-                                <Button
-                                  label="Retry"
-                                  icon="refresh-outline"
-                                  size="sm"
-                                  variant="tonal"
-                                  disabled={sending}
-                                  onPress={() => void retryFromChat(msg)}
-                                />
-                                {errMeta.showSettings ? (
-                                  <Button
-                                    label="Switch model"
-                                    icon="options-outline"
-                                    size="sm"
-                                    variant="outline"
-                                    onPress={() => router.push('/automation/engine-cloud')}
-                                  />
-                                ) : null}
-                              </View>
-                            </View>
-                          ) : (
-                            <ChatMarkdown content={msg.content} />
-                          )}
-                        </>
-                      );
-                    })()}
-
-                  {msg.executedTools && msg.executedTools.length > 0 ? (
-                    <View style={styles.toolChips}>
-                      {msg.executedTools.map((tool, index) => (
-                        <Chip
-                          key={`${tool.id}-${index}`}
-                          label={
-                            tool.label ||
-                            describeMobileToolActivity(tool.tool, tool.arguments, true)
-                          }
-                          icon={tool.isError ? 'alert-circle-outline' : 'checkmark-circle-outline'}
-                          compact
-                          tone={tool.isError ? colors.expense : colors.income}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-
-                  {extractDraftTransactions(msg.executedTools).map((draftTx) => {
-                    const posted =
-                      draftTx.status === 'COMPLETED' ||
-                      Boolean(msg.postedDraftIds?.includes(draftTx.id));
-                    return (
-                      <Pressable
-                        key={`draft-${draftTx.id}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Edit ${draftTx.description}`}
-                        onPress={() => router.push(`/edit-transaction/${draftTx.id}`)}
-                        android_ripple={{ color: alpha(colors.primary, 0.14) }}
-                        style={({ pressed }) => [
-                          styles.draftBanner,
+                    <View style={styles.assistantMeta}>
+                      <View
+                        style={[
+                          styles.assistantDot,
                           {
-                            backgroundColor: alpha(colors.primary, 0.08),
-                            borderColor: alpha(colors.primary, 0.28),
-                            opacity: pressed ? 0.85 : 1,
+                            backgroundColor: isErrMsg
+                              ? alpha(errTone, 0.16)
+                              : colors.primarySoft,
+                            borderColor: isErrMsg
+                              ? alpha(errTone, 0.35)
+                              : alpha(colors.primary, 0.28),
                           },
                         ]}
                       >
-                        <View style={styles.flex}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Text variant="label" numberOfLines={1} style={{ flexShrink: 1 }}>
-                              {draftTx.description}
-                            </Text>
-                            <Ionicons name="chevron-forward" size={14} color={colors.primaryStrong} />
-                          </View>
-                          <Text variant="caption" tone="muted">
-                            {posted
-                              ? 'Posted to ledger · Tap to review'
-                              : 'Saved in Drafts · Tap to edit & post'}
-                          </Text>
-                        </View>
-                        {posted ? (
-                          <Chip
-                            label="Posted"
-                            icon="checkmark-circle"
-                            compact
-                            selected
-                            onPress={() => router.push(`/edit-transaction/${draftTx.id}`)}
-                          />
+                        {isErrMsg && errMeta ? (
+                          <Ionicons name={errMeta.icon} size={13} color={errTone} />
                         ) : (
-                          <Button
-                            label="Post"
-                            size="sm"
-                            icon="checkmark"
-                            loading={postingDraftId === draftTx.id}
-                            disabled={postingDraftId !== null}
-                            onPress={() => void handlePostDraft(msg.id, draftTx.id)}
-                          />
+                          <AiMark size={13} color={colors.primaryStrong} />
                         )}
-                      </Pressable>
-                    );
-                  })}
+                      </View>
+                      <Text
+                        variant="caption"
+                        color={isErrMsg ? errTone : colors.mutedForeground}
+                        style={{ fontWeight: '600' }}
+                      >
+                        {isErrMsg && errMeta
+                          ? `fynd.money AI · ${errMeta.badge}`
+                          : 'fynd.money AI'}
+                      </Text>
+                    </View>
 
-                  {msg.pendingActions?.map((action) =>
-                    action.tool === 'suggest_create_account' ? (
-                      <MobileSuggestedAccountsCard
-                        key={action.id}
-                        action={action}
-                        existingAccountNames={existingAccountNames}
-                        dynamicCategories={dynamicCategories}
-                        writeMode={engineConfig?.writeMode ?? 'DRAFT'}
-                        done={Boolean(msg.resolvedActionIds?.includes(action.id))}
-                        skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
-                        loading={runningActionId === action.id}
-                        disabled={Boolean(runningActionId)}
-                        paymentAccounts={paymentAccounts}
-                        expenseAccounts={expenseAccounts}
-                        onCreateCategory={handleCreateCategory}
-                        onCreateAccount={handleCreateSuggestedAccount}
-                        onRunFollowUp={(followUp, finalAction, rememberAccountName) =>
-                          void handleApproveAction(
-                            msg.id,
-                            { ...action, tool: followUp.tool, arguments: finalAction.arguments },
-                            rememberAccountName,
-                          )
-                        }
-                        onSkip={() => handleSkipAction(msg.id, action.id)}
-                      />
+                    {isErrMsg && errMeta ? (
+                      <View
+                        style={[
+                          styles.errorBubbleBox,
+                          {
+                            backgroundColor: alpha(errTone, errMeta.isCancel ? 0.08 : 0.12),
+                            borderColor: alpha(errTone, errMeta.isCancel ? 0.24 : 0.45),
+                          },
+                        ]}
+                      >
+                        <View style={styles.errorHeaderRow}>
+                          <Ionicons name={errMeta.icon} size={18} color={errTone} />
+                          <View style={{ flex: 1, gap: 3 }}>
+                            <Text variant="label" color={errMeta.isCancel ? colors.foreground : errTone}>
+                              {errMeta.isCancel ? 'Request cancelled' : "Couldn't complete request"}
+                            </Text>
+                            <Text variant="caption" color={colors.foreground} style={{ lineHeight: 18 }}>
+                              {msg.content}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.errorFooterRow}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={sending}
+                            onPress={() => void retryFromChat(msg)}
+                            style={({ pressed }) => [
+                              styles.errorPrimaryPill,
+                              {
+                                backgroundColor: errMeta.isCancel ? colors.primarySolid : errTone,
+                                opacity: sending ? 0.5 : pressed ? 0.85 : 1,
+                              },
+                            ]}
+                          >
+                            <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                            <Text variant="caption" color="#FFFFFF" style={{ fontWeight: '600' }}>
+                              Retry
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => router.push('/add-transaction')}
+                            style={({ pressed }) => [
+                              styles.errorSecondaryPill,
+                              {
+                                backgroundColor: colors.card,
+                                borderColor: alpha(colors.foreground, dark ? 0.16 : 0.12),
+                                opacity: pressed ? 0.8 : 1,
+                              },
+                            ]}
+                          >
+                            <Text variant="caption" color={colors.foreground} style={{ fontWeight: '600' }}>
+                              Log manually
+                            </Text>
+                          </Pressable>
+                          {errMeta.showSettings ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => router.push('/automation/engine-cloud')}
+                              style={({ pressed }) => [
+                                styles.errorSecondaryPill,
+                                {
+                                  backgroundColor: colors.card,
+                                  borderColor: alpha(colors.foreground, dark ? 0.16 : 0.12),
+                                  opacity: pressed ? 0.8 : 1,
+                                },
+                              ]}
+                            >
+                              <Text variant="caption" color={colors.foreground} style={{ fontWeight: '600' }}>
+                                Switch model
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </View>
                     ) : (
-                      <MobileActionCard
-                        key={action.id}
-                        action={action}
-                        writeMode={engineConfig?.writeMode ?? 'DRAFT'}
-                        done={Boolean(msg.resolvedActionIds?.includes(action.id))}
-                        skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
-                        loading={runningActionId === action.id}
-                        disabled={Boolean(runningActionId)}
-                        paymentAccounts={paymentAccounts}
-                        expenseAccounts={expenseAccounts}
-                        onQuickCreateAccount={handleCreateSuggestedAccount}
-                        onApprove={(updatedAction, rememberAccountName) =>
-                          void handleApproveAction(msg.id, updatedAction, rememberAccountName)
-                        }
-                        onSkip={() => handleSkipAction(msg.id, action.id)}
-                      />
-                    ),
-                  )}
+                      <View
+                        style={[
+                          styles.assistantCard,
+                          {
+                            backgroundColor: colors.card,
+                            borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+                          },
+                        ]}
+                      >
+                        <ChatMarkdown content={msg.content} />
+
+                        {msg.executedTools && msg.executedTools.length > 0 ? (
+                          <View style={styles.toolChips}>
+                            {msg.executedTools.map((tool, index) => (
+                              <View
+                                key={`${tool.id}-${index}`}
+                                style={[
+                                  styles.tracePill,
+                                  {
+                                    backgroundColor: colors.surface,
+                                    borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+                                  },
+                                ]}
+                              >
+                                <Ionicons
+                                  name={tool.isError ? 'alert-circle' : 'checkmark-circle'}
+                                  size={14}
+                                  color={tool.isError ? colors.expense : colors.income}
+                                />
+                                <Text variant="caption" tone="muted" numberOfLines={1}>
+                                  {tool.label || describeMobileToolActivity(tool.tool, tool.arguments, true)}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+
+                        {draftedTxs.map((draftTx) => {
+                          const posted =
+                            draftTx.status === 'COMPLETED' ||
+                            Boolean(msg.postedDraftIds?.includes(draftTx.id));
+                          const metaSub = [draftTx.category, draftTx.paidFrom].filter(Boolean).join(' · ');
+                          return (
+                            <Pressable
+                              key={`draft-${draftTx.id}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Edit ${draftTx.description}`}
+                              onPress={() => router.push(`/edit-transaction/${draftTx.id}`)}
+                              android_ripple={{ color: alpha(colors.primary, 0.14) }}
+                              style={({ pressed }) => [
+                                styles.ledgerCard,
+                                {
+                                  backgroundColor: colors.surfaceStrong,
+                                  borderColor: alpha(colors.foreground, dark ? 0.12 : 0.08),
+                                  opacity: pressed ? 0.85 : 1,
+                                },
+                              ]}
+                            >
+                              <View
+                                style={[
+                                  styles.ledgerIconBox,
+                                  { backgroundColor: colors.card },
+                                ]}
+                              >
+                                <Ionicons
+                                  name={ledgerIconForTx(draftTx.description, draftTx.category)}
+                                  size={19}
+                                  color={colors.primaryStrong}
+                                />
+                              </View>
+                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                <View style={styles.ledgerTitleRow}>
+                                  <Text variant="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+                                    {draftTx.description}
+                                  </Text>
+                                  <View
+                                    style={[
+                                      styles.ledgerStatusPill,
+                                      {
+                                        backgroundColor: posted
+                                          ? colors.primarySolid
+                                          : colors.primarySoft,
+                                      },
+                                    ]}
+                                  >
+                                    <Ionicons
+                                      name={posted ? 'checkmark-circle' : 'time-outline'}
+                                      size={11}
+                                      color={posted ? colors.onPrimary : colors.primaryStrong}
+                                    />
+                                    <Text
+                                      variant="caption"
+                                      color={posted ? colors.onPrimary : colors.primaryStrong}
+                                      style={{ fontSize: 10.5, fontWeight: '700' }}
+                                    >
+                                      {posted ? 'Posted' : 'Draft'}
+                                    </Text>
+                                  </View>
+                                </View>
+                                <Text variant="caption" tone="muted" numberOfLines={1}>
+                                  {metaSub || (posted ? 'Posted to ledger' : 'Tap to edit & post')}
+                                </Text>
+                              </View>
+
+                              {posted ? (
+                                <View style={styles.ledgerRightMeta}>
+                                  {draftTx.amount ? (
+                                    <Text variant="label" style={{ fontVariant: ['tabular-nums'] }}>
+                                      ₹{draftTx.amount.toLocaleString('en-IN')}
+                                    </Text>
+                                  ) : null}
+                                  <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                                </View>
+                              ) : (
+                                <Button
+                                  label="Post"
+                                  size="sm"
+                                  icon="checkmark"
+                                  loading={postingDraftId === draftTx.id}
+                                  disabled={postingDraftId !== null}
+                                  onPress={() => void handlePostDraft(msg.id, draftTx.id)}
+                                />
+                              )}
+                            </Pressable>
+                          );
+                        })}
+
+                        {msg.pendingActions?.map((action) =>
+                          action.tool === 'suggest_create_account' ? (
+                            <MobileSuggestedAccountsCard
+                              key={action.id}
+                              action={action}
+                              existingAccountNames={existingAccountNames}
+                              dynamicCategories={dynamicCategories}
+                              writeMode={engineConfig?.writeMode ?? 'DRAFT'}
+                              done={Boolean(msg.resolvedActionIds?.includes(action.id))}
+                              skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
+                              loading={runningActionId === action.id}
+                              disabled={Boolean(runningActionId)}
+                              paymentAccounts={paymentAccounts}
+                              expenseAccounts={expenseAccounts}
+                              onCreateCategory={handleCreateCategory}
+                              onCreateAccount={handleCreateSuggestedAccount}
+                              onRunFollowUp={(followUp, finalAction, rememberAccountName) =>
+                                void handleApproveAction(
+                                  msg.id,
+                                  { ...action, tool: followUp.tool, arguments: finalAction.arguments },
+                                  rememberAccountName,
+                                )
+                              }
+                              onSkip={() => handleSkipAction(msg.id, action.id)}
+                            />
+                          ) : (
+                            <MobileActionCard
+                              key={action.id}
+                              action={action}
+                              writeMode={engineConfig?.writeMode ?? 'DRAFT'}
+                              done={Boolean(msg.resolvedActionIds?.includes(action.id))}
+                              skipped={Boolean(msg.skippedActionIds?.includes(action.id))}
+                              loading={runningActionId === action.id}
+                              disabled={Boolean(runningActionId)}
+                              paymentAccounts={paymentAccounts}
+                              expenseAccounts={expenseAccounts}
+                              onQuickCreateAccount={handleCreateSuggestedAccount}
+                              onApprove={(updatedAction, rememberAccountName) =>
+                                void handleApproveAction(msg.id, updatedAction, rememberAccountName)
+                              }
+                              onSkip={() => handleSkipAction(msg.id, action.id)}
+                            />
+                          ),
+                        )}
+                      </View>
+                    )}
+
+                    {timeLabel ? (
+                      <Text variant="caption" tone="muted" style={styles.msgTimestampLeft}>
+                        {timeLabel}
+                      </Text>
+                    ) : null}
                   </View>
                 )}
               </Animated.View>
@@ -2517,19 +2790,7 @@ export default function AiAgentScreen() {
             </View>
           ) : null}
 
-          <View
-            style={[
-              styles.inputPill,
-              {
-                backgroundColor: colors.card,
-                borderColor:
-                  pendingImages.length > 0
-                    ? alpha(colors.primary, 0.35)
-                    : alpha(colors.foreground, dark ? 0.14 : 0.08),
-              },
-              shadow(1),
-            ]}
-          >
+          <View style={styles.composerDockRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Take receipt photo"
@@ -2537,9 +2798,10 @@ export default function AiAgentScreen() {
               onPress={() => void handleTakePhoto()}
               hitSlop={4}
               style={({ pressed }) => [
-                styles.attachIconBtn,
+                styles.dockIconBtn,
                 {
-                  backgroundColor: colors.surfaceStrong,
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.14 : 0.1),
                   opacity:
                     sending || attachingImage || pendingImages.length >= MAX_CHAT_IMAGES
                       ? 0.4
@@ -2549,7 +2811,7 @@ export default function AiAgentScreen() {
                 },
               ]}
             >
-              <Ionicons name="camera-outline" size={18} color={colors.foreground} />
+              <Ionicons name="camera-outline" size={19} color={colors.foreground} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -2558,9 +2820,10 @@ export default function AiAgentScreen() {
               onPress={() => void handlePickGallery()}
               hitSlop={4}
               style={({ pressed }) => [
-                styles.attachIconBtn,
+                styles.dockIconBtn,
                 {
-                  backgroundColor: colors.surfaceStrong,
+                  backgroundColor: colors.card,
+                  borderColor: alpha(colors.foreground, dark ? 0.14 : 0.1),
                   opacity:
                     sending || attachingImage || pendingImages.length >= MAX_CHAT_IMAGES
                       ? 0.4
@@ -2570,41 +2833,56 @@ export default function AiAgentScreen() {
                 },
               ]}
             >
-              <Ionicons name="image-outline" size={18} color={colors.foreground} />
+              <Ionicons name="image-outline" size={19} color={colors.foreground} />
             </Pressable>
-            <TextInput
-              ref={composerInputRef}
-              value={draft}
-              onChangeText={setDraft}
-              placeholder={
-                pendingImages.length > 0
-                  ? 'Add a note about this receipt (optional)…'
-                  : 'Ask anything, log expense, or upload receipt…'
-              }
-              placeholderTextColor={colors.mutedForeground}
-              multiline
+
+            <View
               style={[
-                styles.input,
+                styles.dockInputPill,
                 {
-                  color: colors.foreground,
-                  fontSize: inputMetrics.fontSize,
-                  ...(fonts.regular ? { fontFamily: fonts.regular } : null),
+                  backgroundColor: colors.surfaceStrong,
+                  borderColor:
+                    pendingImages.length > 0
+                      ? alpha(colors.primary, 0.38)
+                      : alpha(colors.foreground, dark ? 0.14 : 0.1),
                 },
               ]}
-              returnKeyType="send"
-              onSubmitEditing={() => void handleSend()}
-            />
-            {draft.length > 0 && !sending ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear message draft"
-                onPress={() => setDraft('')}
-                hitSlop={6}
-                style={styles.clearDraftBtn}
-              >
-                <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
-              </Pressable>
-            ) : null}
+            >
+              <TextInput
+                ref={composerInputRef}
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={
+                  pendingImages.length > 0
+                    ? 'Add a note (optional)…'
+                    : 'Ask or log an expense…'
+                }
+                placeholderTextColor={colors.mutedForeground}
+                multiline
+                style={[
+                  styles.input,
+                  {
+                    color: colors.foreground,
+                    fontSize: inputMetrics.fontSize,
+                    ...(fonts.regular ? { fontFamily: fonts.regular } : null),
+                  },
+                ]}
+                returnKeyType="send"
+                onSubmitEditing={() => void handleSend()}
+              />
+              {draft.length > 0 && !sending ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear message draft"
+                  onPress={() => setDraft('')}
+                  hitSlop={6}
+                  style={styles.clearDraftBtn}
+                >
+                  <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+                </Pressable>
+              ) : null}
+            </View>
+
             {sending ? (
               <Pressable
                 accessibilityRole="button"
@@ -2613,7 +2891,7 @@ export default function AiAgentScreen() {
                 pressRetentionOffset={8}
                 onPress={() => cancelActiveChatTurn()}
                 style={({ pressed }) => [
-                  styles.sendBtn,
+                  styles.dockSendBtn,
                   {
                     backgroundColor: pressed ? alpha(colors.expense, 0.85) : alpha(colors.expense, 0.16),
                     borderWidth: 1,
@@ -2632,7 +2910,7 @@ export default function AiAgentScreen() {
                 disabled={!draft.trim() && pendingImages.length === 0}
                 onPress={() => void handleSend()}
                 style={({ pressed }) => [
-                  styles.sendBtn,
+                  styles.dockSendBtn,
                   {
                     backgroundColor:
                       !draft.trim() && pendingImages.length === 0
@@ -2645,7 +2923,7 @@ export default function AiAgentScreen() {
               >
                 <Ionicons
                   name="arrow-up"
-                  size={18}
+                  size={19}
                   color={
                     !draft.trim() && pendingImages.length === 0
                       ? colors.mutedForeground
@@ -2829,23 +3107,63 @@ export default function AiAgentScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   flex: { flex: 1 },
+  headerShell: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+  },
+  headerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm + 2,
+    flex: 1,
+    minWidth: 0,
+  },
+  headerCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 6,
   },
   providerStrip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 3,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  providerStripLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.xs + 2,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xs + 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    flex: 1,
+    minWidth: 0,
   },
   providerStatusDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
+    flexShrink: 0,
   },
   providerStripText: {
     flex: 1,
@@ -2853,9 +3171,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   providerModePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: space.sm + 3,
+    paddingVertical: 4,
   },
   chatContent: {
     paddingHorizontal: space.lg,
@@ -3119,12 +3440,16 @@ const styles = StyleSheet.create({
   bubbleRight: {
     justifyContent: 'flex-end',
   },
+  userColumn: {
+    maxWidth: '84%',
+    alignItems: 'flex-end',
+    gap: 4,
+  },
   userBubbleCard: {
-    maxWidth: '82%',
-    borderRadius: 20,
-    borderBottomRightRadius: 6,
+    borderRadius: 18,
+    borderTopRightRadius: 6,
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     paddingHorizontal: space.md + 2,
     paddingVertical: space.sm + 4,
     gap: space.xs + 2,
@@ -3132,7 +3457,129 @@ const styles = StyleSheet.create({
   assistantTurn: {
     width: '100%',
     gap: space.xs + 2,
+  },
+  assistantCard: {
+    width: '100%',
+    borderRadius: 18,
+    borderTopLeftRadius: 6,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    padding: space.md + 2,
+    gap: space.sm + 2,
+  },
+  msgTimestampRight: {
+    fontSize: 11,
+    paddingHorizontal: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  msgTimestampLeft: {
+    fontSize: 11,
+    paddingHorizontal: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  tracePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 5,
+  },
+  ledgerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm + 2,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    padding: space.sm + 4,
+  },
+  ledgerIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  ledgerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+  },
+  ledgerStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 999,
+    paddingHorizontal: 7,
     paddingVertical: 2,
+    flexShrink: 0,
+  },
+  ledgerRightMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  errorHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.sm + 2,
+  },
+  errorFooterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.xs + 2,
+  },
+  errorPrimaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: space.md + 2,
+    paddingVertical: 8,
+  },
+  errorSecondaryPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: space.md,
+    paddingVertical: 8,
+  },
+  composerDockRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: space.xs + 2,
+  },
+  dockIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  dockInputPill: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingLeft: space.md,
+    paddingRight: space.xs,
+    minHeight: 40,
+  },
+  dockSendBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   assistantMeta: {
     flexDirection: 'row',
@@ -3250,9 +3697,10 @@ const styles = StyleSheet.create({
   },
   errorBubbleBox: {
     borderWidth: 1,
-    borderRadius: radius.md,
-    padding: space.sm + 2,
-    gap: space.xs,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    padding: space.md,
+    gap: space.md,
   },
   historyRowCard: {
     gap: 4,
