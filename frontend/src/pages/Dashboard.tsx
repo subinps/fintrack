@@ -1061,8 +1061,8 @@ export function Dashboard() {
             </div>
           </main>
 
-          <footer className="border-t border-border px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
-            <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 sm:flex-row sm:gap-2">
+          <footer className="border-t border-border px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
+            <div className="mx-auto flex max-w-[1200px] flex-col flex-wrap items-center justify-between gap-2.5 text-center sm:flex-row sm:gap-2 sm:text-left">
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
                 fynd.money · Private personal finance
               </span>

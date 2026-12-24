@@ -106,8 +106,8 @@ export function AppearanceSettings() {
                     <span className="h-1.5 w-1.5 rounded-full bg-chart-3" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-small font-medium text-foreground">{option.label}</span>
-                    <span className="block truncate text-caption text-muted-foreground">{option.hint}</span>
+                    <span className="block text-small font-medium leading-snug text-foreground">{option.label}</span>
+                    <span className="block text-caption leading-snug text-muted-foreground">{option.hint}</span>
                   </span>
                 </button>
               );
