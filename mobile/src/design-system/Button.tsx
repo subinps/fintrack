@@ -81,6 +81,10 @@ export function Button({
     ghost: { bg: 'transparent', fg: colors.foreground, border: 'transparent', ripple: colors.borderStrong },
     danger: { bg: colors.expense, fg: colors.onExpense, border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
   }[variant];
+  const disabledFill = variant === 'filled' || variant === 'danger';
+  const effectiveBg = isDisabled && disabledFill ? colors.surfaceStrong : palette.bg;
+  const effectiveFg = isDisabled && disabledFill ? colors.mutedForeground : palette.fg;
+  const effectiveBorder = isDisabled && disabledFill ? colors.borderStrong : palette.border;
 
   const flatStyle = (StyleSheet.flatten(style) ?? {}) as ViewStyle;
   const resolvedAlignSelf = fullWidth ? 'stretch' : (flatStyle.alignSelf ?? 'flex-start');
@@ -117,19 +121,19 @@ export function Button({
           {
             minHeight,
             paddingVertical: size === 'sm' ? space.xs + 2 : space.sm,
-            backgroundColor: palette.bg,
+            backgroundColor: effectiveBg,
             borderColor:
-              variant === 'filled' || variant === 'danger'
+              !isDisabled && (variant === 'filled' || variant === 'danger')
                 ? 'rgba(255,255,255,0.16)'
-                : palette.border,
+                : effectiveBorder,
             borderWidth:
-              variant === 'outline' || variant === 'tonal'
+              variant === 'outline' || variant === 'tonal' || (isDisabled && disabledFill)
                 ? 1
                 : variant === 'filled' || variant === 'danger'
                   ? StyleSheet.hairlineWidth
                   : 0,
             paddingHorizontal: padX,
-            opacity: isDisabled ? 0.45 : pressed ? 0.92 : 1,
+            opacity: isDisabled ? (disabledFill ? 1 : 0.6) : pressed ? 0.92 : 1,
             alignSelf: resolvedAlignSelf,
             maxWidth: '100%',
           },
@@ -138,14 +142,14 @@ export function Button({
         {...rest}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={palette.fg} />
+          <ActivityIndicator size="small" color={effectiveFg} />
         ) : (
           <View style={styles.row}>
-            {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={palette.fg} /> : null}
+            {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={effectiveFg} /> : null}
             <Text
               variant={labelVariant[size]}
               weight="600"
-              color={palette.fg}
+              color={effectiveFg}
               numberOfLines={2}
               adjustsFontSizeToFit
               minimumFontScale={0.75}
@@ -154,7 +158,7 @@ export function Button({
               {label}
             </Text>
             {iconRight ? (
-              <Ionicons name={iconRight} size={size === 'sm' ? 16 : 18} color={palette.fg} />
+              <Ionicons name={iconRight} size={size === 'sm' ? 16 : 18} color={effectiveFg} />
             ) : null}
           </View>
         )}
