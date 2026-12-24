@@ -56,6 +56,7 @@ import {
   useUpdateMcpSettings,
   useUpdateMcpToken,
   type McpOAuthClientCreated,
+  type McpToolMode,
   type McpWriteMode,
   type McpToken,
   type McpTokenCreated,
@@ -174,6 +175,7 @@ function KeyEditorDialog({
   onCreated: (created: McpTokenCreated) => void;
 }) {
   const { data: accounts } = useGetAccounts();
+  const { data: setup } = useMcpSetup();
   const create = useCreateMcpToken();
   const update = useUpdateMcpToken();
   const stepUp = useUserStepUp();
@@ -182,6 +184,8 @@ function KeyEditorDialog({
   const [name, setName] = useState('');
   const [expiry, setExpiry] = useState('90');
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
+  const [toolMode, setToolMode] = useState<McpToolMode>('COMPACT');
+  const [toolPacks, setToolPacks] = useState<string[]>([]);
   const [canWrite, setCanWrite] = useState(true);
   const [allowList, setAllowList] = useState<number[]>([]);
 
@@ -191,12 +195,16 @@ function KeyEditorDialog({
       setName(editing.name);
       setExpiry('keep');
       setWriteMode(editing.writeMode);
+      setToolMode(editing.toolMode === 'FULL' ? 'FULL' : 'COMPACT');
+      setToolPacks(editing.toolPacks ?? []);
       setCanWrite(editing.scopes.includes('write:transactions'));
       setAllowList(editing.accountAllowList ?? []);
     } else {
       setName('');
       setExpiry('90');
       setWriteMode('DRAFT');
+      setToolMode('COMPACT');
+      setToolPacks([]);
       setCanWrite(true);
       setAllowList([]);
     }
@@ -219,6 +227,8 @@ function KeyEditorDialog({
             name: name.trim(),
             scopes: [...scopes],
             writeMode,
+            toolMode,
+            toolPacks,
             accountAllowList: allowList,
             ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
             ...(grant ? { stepUp: grant } : {}),
@@ -234,6 +244,8 @@ function KeyEditorDialog({
           name: name.trim(),
           scopes: [...scopes],
           writeMode,
+          toolMode,
+          toolPacks,
           expiresInDays: expiry === 'never' ? null : Number(expiry),
           accountAllowList: allowList,
           ...(grant ? { stepUp: grant } : {}),
@@ -330,6 +342,53 @@ function KeyEditorDialog({
                 </span>
               </span>
             </button>
+            <div className="space-y-1.5">
+              <Label>Tool mode</Label>
+              <Select value={toolMode} onValueChange={(value) => setToolMode(value as McpToolMode)}>
+                <SelectTrigger aria-label="Tool mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="COMPACT">Compact (recommended — ~2.5K tokens via find_tools + call_tool)</SelectItem>
+                  <SelectItem value="FULL">Full (all 165 tools upfront — higher token use)</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Compact mode keeps every feature reachable while saving ~90% of input tokens on Claude, Cursor, ChatGPT &amp; Muse.
+              </p>
+            </div>
+            {setup?.toolPacks?.length ? (
+              <div className="space-y-2">
+                <Label>Limit to feature packs (optional)</Label>
+                <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border p-2">
+                  {setup.toolPacks.map((pack) => {
+                    const on = toolPacks.includes(pack.id);
+                    return (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        aria-pressed={on}
+                        title={pack.description}
+                        onClick={() =>
+                          setToolPacks((prev) =>
+                            prev.includes(pack.id) ? prev.filter((id) => id !== pack.id) : [...prev, pack.id]
+                          )
+                        }
+                        className={cn(
+                          'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
+                          on
+                            ? 'border-primary/50 bg-primary/15 text-foreground'
+                            : 'border-border text-muted-foreground hover:border-primary/30'
+                        )}
+                      >
+                        {pack.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground">Leave empty to allow every feature pack.</p>
+              </div>
+            ) : null}
             {accounts?.length ? (
               <div className="space-y-2">
                 <Label>Limit to accounts (optional)</Label>
@@ -433,6 +492,16 @@ function KeyCard({
           <span>Used {relative(token.lastUsedAt)}</span>
           <span aria-hidden="true">·</span>
           <span>{token.expiresAt ? `Expires ${dateTime(token.expiresAt)}` : 'No expiry'}</span>
+          <span aria-hidden="true">·</span>
+          <span>{token.toolMode === 'FULL' ? 'Full tools' : 'Compact tools'}</span>
+          {token.toolPacks?.length ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                {token.toolPacks.length} pack{token.toolPacks.length === 1 ? '' : 's'}
+              </span>
+            </>
+          ) : null}
           {token.accountAllowList.length ? (
             <>
               <span aria-hidden="true">·</span>

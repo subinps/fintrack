@@ -53,6 +53,7 @@ import insightRoutes from './routes/insights';
 import catalogRoutes from './routes/catalog';
 import aiRoutes from './routes/ai';
 import { buildMcpServer } from './mcp/server';
+import { normalizeToolMode, parseToolPacksQuery } from './mcp/tool-packs';
 import { authenticatePersonalToken } from './services/tokens';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { logger } from './lib/logger';
@@ -160,7 +161,9 @@ app.post('/mcp', mcpLimiter, mcpCors, async (req, res) => {
         return;
     }
 
-    const server = buildMcpServer(token, req.ip);
+    const modeParam = typeof req.query.mode === 'string' && req.query.mode.trim() ? normalizeToolMode(req.query.mode) : undefined;
+    const packsParam = parseToolPacksQuery(req.query.packs);
+    const server = buildMcpServer(token, req.ip, undefined, { mode: modeParam, packs: packsParam });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
         transport.close().catch(() => undefined);

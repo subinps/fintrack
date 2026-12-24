@@ -10,6 +10,7 @@ import { requireUserStepUp } from '../middleware/stepup';
 import { createNotification } from '../services/notifications';
 import { resolveApiOrigin, resolveRequestOrigin } from '../lib/request-origin';
 import { mcpToolCatalog } from '../mcp/server';
+import { normalizeToolPacks, publicToolPacksCatalog, VALID_MCP_TOOL_PACK_IDS } from '../mcp/tool-packs';
 import { isSafeDcrRedirectUri } from './mcp-oauth';
 
 const router = createAsyncRouter();
@@ -18,10 +19,17 @@ router.use(authenticateToken);
 
 const scopesSchema = z.array(z.enum(['read', 'write:transactions'])).min(1).max(2);
 
+const toolModeSchema = z.enum(['COMPACT', 'FULL']);
+const toolPacksSchema = z
+    .array(z.string().trim().toLowerCase().refine((id) => VALID_MCP_TOOL_PACK_IDS.has(id), { message: 'Unknown tool pack' }))
+    .max(20);
+
 const createTokenSchema = z.object({
     name: z.string().trim().min(1).max(60),
     scopes: scopesSchema.default(['read']),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
+    toolMode: toolModeSchema.default('COMPACT'),
+    toolPacks: toolPacksSchema.optional(),
     accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
     expiresInDays: z.union([z.coerce.number().int().min(1).max(365), z.null()]).optional(),
 });
@@ -31,6 +39,8 @@ const updateTokenSchema = z
         name: z.string().trim().min(1).max(60).optional(),
         scopes: scopesSchema.optional(),
         writeMode: z.enum(['DRAFT', 'DIRECT']).optional(),
+        toolMode: toolModeSchema.optional(),
+        toolPacks: toolPacksSchema.optional(),
         accountAllowList: z.array(z.coerce.number().int().positive()).max(50).optional(),
         expiresInDays: z.union([z.coerce.number().int().min(1).max(365), z.null()]).optional(),
     })
@@ -57,6 +67,8 @@ const tokenSelect = {
     prefix: true,
     scopes: true,
     writeMode: true,
+    toolMode: true,
+    toolPacks: true,
     accountAllowList: true,
     expiresAt: true,
     revokedAt: true,
@@ -103,6 +115,7 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     const allowList = parsed.data.accountAllowList ? [...new Set(parsed.data.accountAllowList)] : [];
+    const toolPacks = normalizeToolPacks(parsed.data.toolPacks ?? []);
     if (!(await allAccountsOwnedBy(req.user!.id, allowList))) {
         return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
     }
@@ -118,6 +131,8 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
             tokenHash: issued.tokenHash,
             scopes: parsed.data.scopes,
             writeMode: parsed.data.writeMode,
+            toolMode: parsed.data.toolMode,
+            toolPacks,
             accountAllowList: allowList,
             expiresAt,
         },
@@ -141,6 +156,8 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
             prefix: created.prefix,
             scopes: created.scopes,
             writeMode: created.writeMode,
+            toolMode: created.toolMode,
+            toolPacks: created.toolPacks,
             accountAllowList: created.accountAllowList,
             expiresAt: created.expiresAt,
             token: issued.token,
@@ -171,10 +188,16 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
         (nextExpiry === null
             ? token.expiresAt !== null
             : token.expiresAt !== null && nextExpiry.getTime() > token.expiresAt.getTime());
+    const packsWidened =
+        parsed.data.toolPacks !== undefined &&
+        token.toolPacks.length > 0 &&
+        (parsed.data.toolPacks.length === 0 ||
+            parsed.data.toolPacks.some((pack) => !token.toolPacks.includes(pack)));
     const escalates =
         (parsed.data.scopes !== undefined && scopeRank(parsed.data.scopes) > scopeRank(token.scopes)) ||
         (parsed.data.writeMode === 'DIRECT' && token.writeMode !== 'DIRECT') ||
         allowWidened ||
+        packsWidened ||
         expiryExtended;
     if (escalates) {
         return requireUserStepUp('mcp.token_escalate', () => token.id)(req, res, next);
@@ -198,6 +221,8 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
     if (parsed.data.name !== undefined) data.name = parsed.data.name;
     if (parsed.data.scopes !== undefined) data.scopes = parsed.data.scopes;
     if (parsed.data.writeMode !== undefined) data.writeMode = parsed.data.writeMode;
+    if (parsed.data.toolMode !== undefined) data.toolMode = parsed.data.toolMode;
+    if (parsed.data.toolPacks !== undefined) data.toolPacks = normalizeToolPacks(parsed.data.toolPacks);
     if (allowList !== undefined) data.accountAllowList = allowList;
     if (parsed.data.expiresInDays !== undefined) {
         data.expiresAt = tokenExpiryFrom(parsed.data.expiresInDays);
@@ -319,6 +344,12 @@ router.get('/setup', readLimiter, async (req: AuthRequest, res) => {
                 resourceMetadataUrl: `${origin}/.well-known/oauth-protected-resource/mcp`,
             },
             tools: mcpToolCatalog(),
+            toolPacks: publicToolPacksCatalog(),
+            modes: {
+                COMPACT: 'Default: ~16 core tools + find_tools/call_tool (~2.5K tokens)',
+                FULL: 'All tools exposed upfront (higher token use; >128 tools may hit OpenAI caps)',
+                queryOverrides: '?mode=compact|full&packs=core,splits (packs can only narrow token access)',
+            },
         },
     });
 });

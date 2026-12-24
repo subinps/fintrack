@@ -34,6 +34,7 @@ import {
   type McpScope,
   type McpToken,
   type McpTokenCreated,
+  type McpToolMode,
   type McpWriteMode,
 } from '../src/hooks/useMcp';
 import { useGetAccounts } from '../src/hooks/useQueries';
@@ -58,8 +59,11 @@ function describeTokenAccess(token: McpToken): string {
       : 'Direct writes'
     : 'Read only';
   const allowCount = token.accountAllowList?.length ?? 0;
+  const packCount = token.toolPacks?.length ?? 0;
+  const toolModePart = token.toolMode === 'FULL' ? ' · Full' : ' · Compact';
   const scopePart = allowCount > 0 ? ` · ${allowCount} acct` : '';
-  return `${token.prefix}… · ${mode}${scopePart}`;
+  const packPart = packCount > 0 ? ` · ${packCount} packs` : '';
+  return `${token.prefix}… · ${mode}${toolModePart}${packPart}${scopePart}`;
 }
 
 export default function ConnectAiScreen() {
@@ -86,6 +90,17 @@ export default function ConnectAiScreen() {
     [accounts.data],
   );
 
+  const packOptions = useMemo<SelectOption[]>(
+    () =>
+      (setup.data?.toolPacks ?? []).map((pack) => ({
+        value: pack.id,
+        label: pack.label,
+        subtitle: pack.description,
+        icon: 'apps-outline' as const,
+      })),
+    [setup.data?.toolPacks],
+  );
+
   const createToken = useCreateMcpToken();
   const updateToken = useUpdateMcpToken();
   const revokeToken = useRevokeMcpToken();
@@ -97,6 +112,8 @@ export default function ConnectAiScreen() {
   const [name, setName] = useState('Claude Desktop');
   const [scope, setScope] = useState<McpScope>('read');
   const [writeMode, setWriteMode] = useState<McpWriteMode>('DRAFT');
+  const [toolMode, setToolMode] = useState<McpToolMode>('COMPACT');
+  const [toolPacks, setToolPacks] = useState<string[]>([]);
   const [expiry, setExpiry] = useState<ExpiryChoice>('90');
   const [allowList, setAllowList] = useState<number[]>([]);
   const [created, setCreated] = useState<McpTokenCreated | null>(null);
@@ -182,6 +199,8 @@ export default function ConnectAiScreen() {
     setName('Claude Desktop');
     setScope('read');
     setWriteMode('DRAFT');
+    setToolMode('COMPACT');
+    setToolPacks([]);
     setExpiry('90');
     setAllowList([]);
     setShowForm(true);
@@ -193,6 +212,8 @@ export default function ConnectAiScreen() {
     setName(token.name);
     setScope(token.scopes.includes('write:transactions') ? 'write:transactions' : 'read');
     setWriteMode(token.writeMode);
+    setToolMode(token.toolMode === 'FULL' ? 'FULL' : 'COMPACT');
+    setToolPacks(token.toolPacks ?? []);
     setExpiry('keep');
     setAllowList(token.accountAllowList ?? []);
     setShowForm(true);
@@ -207,6 +228,8 @@ export default function ConnectAiScreen() {
           name: name.trim() || editing.name,
           scopes,
           writeMode,
+          toolMode,
+          toolPacks,
           accountAllowList: allowList,
           ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
           ...(stepUp ? { stepUp } : {}),
@@ -219,6 +242,8 @@ export default function ConnectAiScreen() {
           name: name.trim() || 'MCP client',
           scopes,
           writeMode,
+          toolMode,
+          toolPacks,
           accountAllowList: allowList,
           ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
           ...(stepUp ? { stepUp } : {}),
@@ -589,6 +614,34 @@ export default function ConnectAiScreen() {
               <Chip label="Never" compact selected={expiry === 'never'} onPress={() => setExpiry('never')} />
             </ScrollView>
           </View>
+          <View style={{ gap: space.xs }}>
+            <Text variant="caption" tone="muted">
+              Tool mode
+            </Text>
+            <SegmentedControl<McpToolMode>
+              value={toolMode}
+              onChange={setToolMode}
+              dense
+              accessibilityLabel="Tool exposure mode"
+              options={[
+                { value: 'COMPACT', label: 'Compact (Recommended)' },
+                { value: 'FULL', label: 'Full (165 tools)' },
+              ]}
+            />
+          </View>
+          {packOptions.length > 0 ? (
+            <MultiSelectField
+              label="Limit to feature packs"
+              values={toolPacks}
+              options={packOptions}
+              onChange={setToolPacks}
+              placeholder="All feature packs"
+              icon="apps-outline"
+              sheetTitle="Allowed feature packs"
+              sheetDescription="Leave empty to allow every feature pack."
+              emptyApplyLabel="All packs"
+            />
+          ) : null}
           {accountOptions.length > 0 ? (
             <MultiSelectField
               label="Limit to accounts"

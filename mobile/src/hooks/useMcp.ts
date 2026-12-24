@@ -5,6 +5,13 @@ import type { Transaction } from './useQueries';
 
 export type McpScope = 'read' | 'write:transactions';
 export type McpWriteMode = 'DRAFT' | 'DIRECT';
+export type McpToolMode = 'COMPACT' | 'FULL';
+
+export interface McpToolPack {
+  id: string;
+  label: string;
+  description: string;
+}
 
 export interface McpToken {
   id: string;
@@ -12,6 +19,8 @@ export interface McpToken {
   prefix: string;
   scopes: McpScope[];
   writeMode: McpWriteMode;
+  toolMode?: McpToolMode;
+  toolPacks?: string[];
   accountAllowList: number[];
   expiresAt: string | null;
   revokedAt: string | null;
@@ -44,13 +53,16 @@ export interface McpSetup {
   url: string;
   transport: string;
   auth: string;
-  tools: { name: string; access: McpScope }[];
+  tools: { name: string; access: McpScope; pack?: string }[];
+  toolPacks?: McpToolPack[];
 }
 
 export interface CreateTokenPayload {
   name: string;
   scopes: McpScope[];
   writeMode: McpWriteMode;
+  toolMode?: McpToolMode;
+  toolPacks?: string[];
   expiresInDays?: number | null;
   accountAllowList?: number[];
   stepUp?: StepUpGrant;
@@ -61,6 +73,8 @@ export interface UpdateTokenPayload {
   name?: string;
   scopes?: McpScope[];
   writeMode?: McpWriteMode;
+  toolMode?: McpToolMode;
+  toolPacks?: string[];
   expiresInDays?: number | null;
   accountAllowList?: number[];
   stepUp?: StepUpGrant;

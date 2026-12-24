@@ -128,6 +128,10 @@ model PersonalAccessToken {
   scopes           String[]      @default(["read"])
   /// DRAFT (writes create drafts to approve) | DIRECT
   writeMode        String        @default("DRAFT")
+  /// COMPACT (core + find_tools/call_tool) | FULL (all tools)
+  toolMode         String        @default("COMPACT")
+  /// Empty = all feature packs enabled; otherwise restrict exposed tools to these pack IDs
+  toolPacks        String[]      @default([])
   accountAllowList Int[]         @default([])
   expiresAt        DateTime?
   revokedAt        DateTime?

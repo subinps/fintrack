@@ -22,6 +22,91 @@ import {
   LOCAL_TOOL_DEFINITIONS,
 } from './localAiTools';
 
+const CORE_MOBILE_TOOLS = new Set([
+  'list_accounts',
+  'get_account_balance',
+  'get_account',
+  'get_net_worth',
+  'search_transactions',
+  'list_transactions',
+  'get_transaction',
+  'list_drafts',
+  'quick_add_expense',
+  'create_transaction',
+  'post_transaction',
+  'update_transaction',
+  'delete_transaction',
+  'approve_draft',
+  'transfer_between_accounts',
+  'list_categories',
+  'create_category',
+  'create_account',
+  'spending_by_category',
+  'budget_status',
+  'safe_to_spend',
+  'monthly_summary',
+  'search',
+  'upload_attachment',
+  'ask_account_choice',
+  'suggest_create_account',
+  'save_memory',
+  'delete_memory',
+]);
+
+const AUTONOMOUS_MOBILE_TOOLS = new Set([
+  'list_accounts',
+  'list_drafts',
+  'search_transactions',
+  'list_transactions',
+  'list_categories',
+  'quick_add_expense',
+  'create_transaction',
+  'post_transaction',
+  'transfer_between_accounts',
+  'get_account_balance',
+  'create_account',
+  'suggest_create_account',
+]);
+
+const MOBILE_DOMAIN_RULES: Array<{ test: RegExp; matchTool: RegExp }> = [
+  { test: /\b(budget|limit|envelope|rollover|allowance|plan)\b/i, matchTool: /budget/i },
+  { test: /\b(goal|saving|target|milestone|contribute)\b/i, matchTool: /goal/i },
+  { test: /\b(invest|stock|mutual|etf|crypto|sip|share|trade|price|portfolio|dividend)\b/i, matchTool: /(investment|market_price|market_symbol)/i },
+  { test: /\b(loan|emi|debt|credit card|card|liability|interest)\b/i, matchTool: /(debt|credit_card|loan|liability_cycle)/i },
+  { test: /\b(split|group|friend|settle|owe|shared|invite|member)\b/i, matchTool: /(shared_|split_|cross_net_settlement)/i },
+  { test: /\b(recurring|subscription|autopay|schedule|monthly bill|rent|salary|forecast)\b/i, matchTool: /recurring/i },
+  { test: /\b(report|analytics|cash ?flow|profit|loss|balance sheet|timeline|snapshot|insight|digest|overview|net worth)\b/i, matchTool: /(cash_flow|profit_loss|balance_sheet|trial_balance|net_worth|analytics|insights|digest)/i },
+  { test: /\b(tax|capital gain|ltcg|stcg|itr|fy)\b/i, matchTool: /(tax|capital_gains)/i },
+  { test: /\b(receipt|invoice|attachment|file|storage|drive|telegram|profile|preference|currency|timezone)\b/i, matchTool: /(profile|preferences|storage|attachment)/i },
+  { test: /\b(reconcil|statement|import|csv|xlsx|ofx|rule|saved view)\b/i, matchTool: /(reconciliation|statement_import|import_rule|saved_view|import_accounts_file)/i },
+  { test: /\b(automati|finscript|script|trigger|webhook)\b/i, matchTool: /(automation|finscript)/i },
+  { test: /\b(notif|alert|unread|bell|remind|push)\b/i, matchTool: /notification/i },
+  { test: /\b(archive|restore|tag|source|history|audit|edit|update|delete|rename)\b/i, matchTool: /(restore_|transaction_history|transaction_tags|transaction_sources|posting_days|archive_account|update_account|account_ledger|update_category|delete_category|account_history)/i },
+];
+
+function selectMobileTools<T extends { name: string }>(
+  allTools: T[],
+  messages: Array<{ role: string; content: string }>,
+  autonomous: boolean,
+): T[] {
+  if (autonomous) {
+    const picked = allTools.filter((t) => AUTONOMOUS_MOBILE_TOOLS.has(t.name));
+    return picked.length > 0 ? picked : allTools.slice(0, 40);
+  }
+  const text = messages.map((m) => m.content || '').join(' ');
+  const matched = MOBILE_DOMAIN_RULES.filter((r) => r.test.test(text));
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const add = (t: T) => {
+    if (seen.has(t.name) || out.length >= 100) return;
+    seen.add(t.name);
+    out.push(t);
+  };
+  for (const t of allTools) if (CORE_MOBILE_TOOLS.has(t.name)) add(t);
+  for (const r of matched) for (const t of allTools) if (r.matchTool.test(t.name)) add(t);
+  return out.length > 0 ? out : allTools.slice(0, 100);
+}
+
 export interface MobileExecutedTool {
   id: string;
   tool: string;
@@ -582,7 +667,7 @@ async function runDirectCloudLoop(params: {
         model: resolvedModel,
         baseUrl: activeBaseUrl,
         messages: thread,
-        tools: allTools,
+        tools: selectMobileTools(allTools, params.messages, Boolean(params.autonomous)),
         autonomous: params.autonomous,
         signal: params.signal,
       });

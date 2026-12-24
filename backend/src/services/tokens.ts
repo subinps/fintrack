@@ -27,6 +27,8 @@ export interface AuthenticatedToken {
     name: string;
     scopes: string[];
     writeMode: WriteMode;
+    toolMode?: 'COMPACT' | 'FULL';
+    toolPacks?: string[];
     accountAllowList: number[];
     auditEnabled: boolean;
 }
@@ -53,6 +55,8 @@ export async function authenticatePersonalToken(raw: string): Promise<Authentica
         name: record.name,
         scopes: record.scopes,
         writeMode: record.writeMode as WriteMode,
+        toolMode: record.toolMode === 'FULL' ? 'FULL' : 'COMPACT',
+        toolPacks: record.toolPacks ?? [],
         accountAllowList: record.accountAllowList,
         auditEnabled: record.user.mcpAuditEnabled,
     };

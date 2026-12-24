@@ -482,6 +482,18 @@ export function GuidePage() {
             Sign in to the web app (or mobile app) and open <strong>Connect AI</strong>. Your MCP endpoint is{' '}
             <code>https://fynd.money/mcp</code> (or <code>https://your-domain.com/mcp</code> if you self-host).
           </Callout>
+          <Callout icon={Zap} title="Compact mode saves ~90% of AI tokens (default)">
+            <p>
+              Tokens default to <strong>Compact mode</strong>, which loads the <strong>16 core daily tools</strong> plus{' '}
+              <code>find_tools</code> and <code>call_tool</code> (~2.5K tokens instead of ~25K). Every single one of the
+              165 features remains reachable on demand with the exact same Draft/Direct and account-limit guards.
+            </p>
+            <p className="mt-1.5">
+              You can also limit a token to specific <strong>feature packs</strong> (e.g. only <code>core</code> and{' '}
+              <code>splits</code>), switch a token to <strong>Full mode</strong>, or narrow per connection with query
+              params like <code>/mcp?mode=compact&amp;packs=core,budgets</code> or <code>/mcp?mode=full</code>.
+            </p>
+          </Callout>
         </DocSection>
 
         {/* ── 10. Connect Claude & Cursor ───────────────────────────────── */}

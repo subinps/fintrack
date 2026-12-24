@@ -3,6 +3,11 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { prisma } from '../lib/prisma';
 import { DEFAULT_USER_TIMEZONE, normalizeTimeZone, zonedDayKey } from '../lib/dates';
 import { buildMcpServer, type McpToolEntry } from '../mcp/server';
+import {
+    CORE_MCP_TOOLS,
+    IN_HOUSE_EXTRA_CORE_TOOLS,
+    MCP_TOOL_PACKS,
+} from '../mcp/tool-packs';
 import type { AuthenticatedToken, WriteMode } from './tokens';
 import {
     callProviderTurn,
@@ -231,12 +236,14 @@ async function withUserMcpClient<T>(
         name: 'fynd.money AI Agent',
         scopes: ['read', 'write:transactions'],
         writeMode: params.writeMode ?? 'DRAFT',
+        toolMode: 'FULL',
+        toolPacks: [],
         accountAllowList: [],
         auditEnabled: user?.mcpAuditEnabled ?? true,
     };
 
     const catalog: McpToolEntry[] = [];
-    const server = buildMcpServer(syntheticToken, params.ip, catalog);
+    const server = buildMcpServer(syntheticToken, params.ip, catalog, { mode: 'FULL' });
     const client = new Client({ name: 'fynd-inhouse-agent', version: '1.0.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
@@ -433,6 +440,51 @@ function buildSuggestCreateAction(
     return { pendingAction, summary: namesSummary, question };
 }
 
+const AUTONOMOUS_AGENT_TOOLS = new Set([
+    'list_accounts',
+    'list_drafts',
+    'search_transactions',
+    'list_categories',
+    'quick_add_expense',
+    'create_transaction',
+    'post_transaction',
+    'transfer_between_accounts',
+    'get_account_balance',
+    'create_account',
+    'suggest_create_account',
+]);
+
+const MAX_TOOLS_PER_TURN = 110;
+
+export function selectToolsForConversation<T extends { name: string }>(
+    allTools: T[],
+    messages: Array<{ role: string; content: string }>,
+    autonomous = false,
+): T[] {
+    if (autonomous) {
+        const picked = allTools.filter((tool) => AUTONOMOUS_AGENT_TOOLS.has(tool.name));
+        return picked.length > 0 ? picked : allTools.slice(0, MAX_TOOLS_PER_TURN);
+    }
+    const text = messages.map((m) => m.content || '').join(' ');
+    const matchedPacks = MCP_TOOL_PACKS.filter((pack) => pack.intentPattern && pack.matchTool && pack.intentPattern.test(text));
+    const selected: T[] = [];
+    const seen = new Set<string>();
+    const add = (tool: T) => {
+        if (seen.has(tool.name) || selected.length >= MAX_TOOLS_PER_TURN) return;
+        seen.add(tool.name);
+        selected.push(tool);
+    };
+    for (const tool of allTools) {
+        if (CORE_MCP_TOOLS.has(tool.name) || IN_HOUSE_EXTRA_CORE_TOOLS.has(tool.name)) add(tool);
+    }
+    for (const pack of matchedPacks) {
+        for (const tool of allTools) {
+            if (pack.matchTool!.test(tool.name)) add(tool);
+        }
+    }
+    return selected.length > 0 ? selected : allTools.slice(0, MAX_TOOLS_PER_TURN);
+}
+
 export async function runInHouseAgentTurn(params: {
     userId: string;
     config: LlmProviderConfig;
@@ -461,14 +513,18 @@ export async function runInHouseAgentTurn(params: {
     return withUserMcpClient(
         { userId: params.userId, writeMode, ip: params.ip },
         async ({ client, tools }) => {
-            const activeTools = autonomous
-                ? tools.filter(
-                      (tool) =>
-                          tool.name !== 'ask_account_choice' &&
-                          tool.name !== 'save_memory' &&
-                          tool.name !== 'delete_memory',
-                  )
-                : tools;
+            const activeTools = selectToolsForConversation(
+                autonomous
+                    ? tools.filter(
+                          (tool) =>
+                              tool.name !== 'ask_account_choice' &&
+                              tool.name !== 'save_memory' &&
+                              tool.name !== 'delete_memory',
+                      )
+                    : tools,
+                params.messages,
+                autonomous,
+            );
             const accessByName = new Map(activeTools.map((tool) => [tool.name, tool.access]));
             const descByName = new Map(activeTools.map((tool) => [tool.name, tool.description]));
             const autonomousPendingActions: PendingWriteAction[] = [];
