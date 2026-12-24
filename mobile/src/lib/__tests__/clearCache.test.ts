@@ -55,6 +55,19 @@ jest.mock('../api', () => ({
   setSessionExpiredHandler: jest.fn(),
 }));
 
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: { eas: { projectId: 'test-project' } } } },
+}));
+
+jest.mock('expo-notifications', () => ({
+  AndroidImportance: { LOW: 2, DEFAULT: 3, HIGH: 4 },
+  AndroidNotificationPriority: { LOW: 'low', DEFAULT: 'default' },
+  setNotificationChannelAsync: jest.fn(async () => undefined),
+  scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
+  dismissNotificationAsync: jest.fn(async () => undefined),
+}));
+
 jest.mock('../../services/local/store', () => ({
   wipeLocalStore: jest.fn(async () => undefined),
 }));

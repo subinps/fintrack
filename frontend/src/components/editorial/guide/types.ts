@@ -1,15 +1,9 @@
 export type GuidePlatform = 'web' | 'mobile';
 
-export type GuideLink = {
-  label: string;
-  id: string;
-};
-
 export type GuideStep = {
   title: string;
   detail?: string;
   see?: string;
-  links?: GuideLink[];
 };
 
 export type GuidePlatformGuide = {
@@ -83,7 +77,6 @@ export type GuideFeature = {
   figure?: GuideFigure;
   troubleshooting?: GuideIssue[];
   faq?: GuideFaq[];
-  related?: GuideLink[];
   developer?: GuideDeveloper;
   keywords?: string[];
 };

@@ -7,7 +7,7 @@ export const MONEY_FEATURES: GuideFeature[] = [
     group: 'Everyday money',
     eyebrow: 'Spending limits that watch themselves',
     intro: [
-      'A budget is a limit you set for a category over a period, usually a month — for example ₹12,000 for Food. As you record transactions, Fynd.Money fills a bar, tells you how much is left and warns you as you approach the limit.',
+      'A budget is a limit you set for a category or specific accounts over a period, usually a month — for example ₹12,000 for Food. When you select a category, tracking is dynamic: any new account added under that category is tracked automatically.',
       'Unlike a note in a diary, a budget updates itself from your transactions. It also knows whether you are spending faster than the month is passing: by the 15th of a 30-day month you should be near half, not 90%.',
       'Budgets can roll over unused money to the next period, warn you at a chosen percentage, and appear as alerts in the notification bell and by email.',
     ],

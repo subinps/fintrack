@@ -2,8 +2,8 @@ import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
 export type CloudProviderId =
-  | 'openrouter'
   | 'gemini'
+  | 'openrouter'
   | 'nvidia'
   | 'openai'
   | 'anthropic'
@@ -30,6 +30,24 @@ export interface CloudProviderPreset {
 
 export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
   {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    defaultVisionModel: 'gemini-3.8-flash',
+    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get free Gemini key',
+    howToGetKey: [
+      'Open Google AI Studio and sign in with Google.',
+      'Tap "Create API key" (free tier works great for personal finance).',
+      'Copy the key starting with AIza… and paste it below.',
+    ],
+    hint: 'Recommended: fast, generous free tier via Google AI Studio.',
+  },
+  {
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
@@ -54,25 +72,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
       'Copy the key starting with sk-or-v1-… right away (shown once) and paste it below.',
       'Keep openrouter/free selected to automatically route both chat and receipts to available free models — no Base URL needed.',
     ],
-    hint: 'Recommended: Free Router (text & vision) + live model catalog with one key.',
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    shortLabel: 'Gemini',
-    defaultModel: 'gemini-3.8-flash',
-    defaultVisionModel: 'gemini-3.8-flash',
-    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
-    requiresApiKey: true,
-    supportsBaseUrl: false,
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyPortalLabel: 'Get free Gemini key',
-    howToGetKey: [
-      'Open Google AI Studio and sign in with Google.',
-      'Tap "Create API key" (free tier works great for personal finance).',
-      'Copy the key starting with AIza… and paste it below.',
-    ],
-    hint: 'Fast, generous free tier via Google AI Studio.',
+    hint: 'Free Router (text & vision) + live model catalog with one key.',
   },
   {
     id: 'nvidia',
@@ -208,6 +208,8 @@ export interface AgentToolCallItem {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Gemini 3.x thought signature returned alongside functionCall parts; must be echoed verbatim. */
+  thoughtSignature?: string;
 }
 
 export interface AgentImageAttachment {
@@ -477,7 +479,7 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   ) {
     return candidate;
   }
-  return 'openrouter';
+  return 'gemini';
 }
 
 export async function setActiveAiEngine(
@@ -1017,83 +1019,127 @@ function safeHostFromUrl(url: string): string {
   }
 }
 
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return;
+  }
+  if (signal.aborted) {
+    const cancelErr = new Error('Request cancelled.');
+    cancelErr.name = 'AbortError';
+    throw cancelErr;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      const cancelErr = new Error('Request cancelled.');
+      cancelErr.name = 'AbortError';
+      reject(cancelErr);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = TEXT_TIMEOUT_MS,
   context?: { label?: string; payloadBytes?: number },
 ): Promise<Response> {
-  const controller = new AbortController();
   const externalSignal = init.signal ?? undefined;
-  let timedOut = false;
+  const { signal: _ignored, ...restInit } = init;
+  const maxAttempts = 2;
 
-  const onExternalAbort = () => {
-    controller.abort();
-  };
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
 
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      const err = new Error('Request cancelled.');
-      err.name = 'AbortError';
-      throw err;
-    }
-    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-  }
+    const onExternalAbort = () => {
+      controller.abort();
+    };
 
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  try {
-    // Do NOT set `redirect: 'error'` on React Native Android (OkHttp/Hermes
-    // throws opaque `TypeError: Network request failed` across providers).
-    const { signal: _ignored, ...restInit } = init;
-    return await fetch(url, {
-      ...restInit,
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (externalSignal?.aborted) {
-      const cancelErr = new Error('Request cancelled.');
-      cancelErr.name = 'AbortError';
-      throw cancelErr;
-    }
-    const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-    const isAbort =
-      timedOut ||
-      (err instanceof Error && err.name === 'AbortError') ||
-      /\babort(ed)?\b/i.test(rawMsg);
-    const label = context?.label || safeHostFromUrl(url);
-    const secs = Math.round(timeoutMs / 1000);
-    if (isAbort) {
-      const sizeHint =
-        context?.payloadBytes && context.payloadBytes >= 1_500_000
-          ? ` (payload ${formatMb(context.payloadBytes)})`
-          : '';
-      throw new Error(
-        `Request timed out after ${secs}s waiting for ${label}${sizeHint}. Vision models can be slow on large receipts — retry, crop the photo, or switch to a faster model like Gemini 2.5 Flash.`,
-      );
-    }
-    if (
-      err instanceof TypeError ||
-      /network request failed|failed to fetch|network error|connection reset|econnreset|etimedout/i.test(rawMsg)
-    ) {
-      const sizeHint =
-        context?.payloadBytes && context.payloadBytes >= 1_500_000
-          ? ` (image payload is ${formatMb(context.payloadBytes)} — try a smaller or cropped photo)`
-          : '';
-      throw new Error(
-        `Network request failed while reaching ${label}${sizeHint}. Check your internet connection and try again.`,
-      );
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
     if (externalSignal) {
-      externalSignal.removeEventListener('abort', onExternalAbort);
+      if (externalSignal.aborted) {
+        const err = new Error('Request cancelled.');
+        err.name = 'AbortError';
+        throw err;
+      }
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      // Do NOT set `redirect: 'error'` on React Native Android (OkHttp/Hermes
+      // throws opaque `TypeError: Network request failed` across providers).
+      return await fetch(url, {
+        ...restInit,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (externalSignal?.aborted) {
+        const cancelErr = new Error('Request cancelled.');
+        cancelErr.name = 'AbortError';
+        throw cancelErr;
+      }
+      const errName = err instanceof Error && err.name ? err.name : 'Error';
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const rawCause = rawMsg ? `${errName}: ${rawMsg}` : errName;
+      const isAbort =
+        timedOut ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        /\babort(ed)?\b/i.test(rawMsg);
+      const label = context?.label || safeHostFromUrl(url);
+      const secs = Math.round(timeoutMs / 1000);
+      if (isAbort) {
+        const sizeHint =
+          context?.payloadBytes && context.payloadBytes >= 1_500_000
+            ? ` (payload ${formatMb(context.payloadBytes)})`
+            : '';
+        const wrapped = new Error(
+          `Request timed out after ${secs}s waiting for ${label}${sizeHint}. Vision models can be slow on large receipts — retry, crop the photo, or switch to a faster model like Gemini 3.8 Flash.`,
+        ) as Error & { rawCause?: string };
+        wrapped.rawCause = rawCause;
+        throw wrapped;
+      }
+      const isTransientNetwork =
+        err instanceof TypeError ||
+        /network request failed|failed to fetch|network error|connection reset|econnreset|etimedout/i.test(rawMsg);
+      if (isTransientNetwork) {
+        if (attempt + 1 < maxAttempts) {
+          clearTimeout(timer);
+          if (externalSignal) {
+            externalSignal.removeEventListener('abort', onExternalAbort);
+          }
+          await sleepWithAbort(800, externalSignal);
+          continue;
+        }
+        const sizeHint =
+          context?.payloadBytes && context.payloadBytes >= 1_500_000
+            ? ` (image payload is ${formatMb(context.payloadBytes)} — try a smaller or cropped photo)`
+            : '';
+        const wrapped = new Error(
+          `Network request failed while reaching ${label}${sizeHint}. Check your internet connection and try again.`,
+        ) as Error & { rawCause?: string };
+        wrapped.rawCause = rawCause;
+        throw wrapped;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
+  throw new Error('Network request failed.');
 }
 
 export function validateMobileProviderBaseUrl(rawUrl: string): string {
@@ -1327,7 +1373,10 @@ export async function callCloudProviderDirect(params: {
         const parts: Array<Record<string, unknown>> = [];
         if (msg.content) parts.push({ text: msg.content });
         for (const call of msg.toolCalls ?? []) {
-          parts.push({ functionCall: { name: call.name, args: call.arguments } });
+          parts.push({
+            functionCall: { name: call.name, args: call.arguments },
+            ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+          });
         }
         if (parts.length > 0) contents.push({ role: 'model', parts });
       } else if (msg.role === 'tool') {
@@ -1337,20 +1386,21 @@ export async function callCloudProviderDirect(params: {
         } catch {
           parsedResp = { result: msg.content };
         }
-        contents.push({
-          role: 'user',
-          parts: [
-            {
-              functionResponse: {
-                name: msg.toolName || 'tool',
-                response:
-                  typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
-                    ? parsedResp
-                    : { result: parsedResp },
-              },
-            },
-          ],
-        });
+        const responsePart: Record<string, unknown> = {
+          functionResponse: {
+            name: msg.toolName || 'tool',
+            response:
+              typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
+                ? parsedResp
+                : { result: parsedResp },
+          },
+        };
+        const prev = contents[contents.length - 1];
+        if (prev && prev.role === 'user' && prev.parts.every((p) => 'functionResponse' in p)) {
+          prev.parts.push(responsePart);
+        } else {
+          contents.push({ role: 'user', parts: [responsePart] });
+        }
       }
     }
 
@@ -1386,7 +1436,11 @@ export async function callCloudProviderDirect(params: {
     const payload = (await res.json()) as {
       candidates?: Array<{
         content?: {
-          parts?: Array<{ text?: string; functionCall?: { name?: string; args?: Record<string, unknown> } }>;
+          parts?: Array<{
+            text?: string;
+            thoughtSignature?: string;
+            functionCall?: { name?: string; args?: Record<string, unknown> };
+          }>;
         };
       }>;
     };
@@ -1400,6 +1454,9 @@ export async function callCloudProviderDirect(params: {
           id: `gem_${Date.now()}_${idx}`,
           name: part.functionCall.name,
           arguments: safeParseArgs(part.functionCall.args),
+          ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature
+            ? { thoughtSignature: part.thoughtSignature }
+            : {}),
         });
       }
     });

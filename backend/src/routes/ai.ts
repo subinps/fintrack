@@ -227,18 +227,18 @@ function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSche
 }
 
 const syncedAiSettingsSchema = z.object({
-    provider: providerEnum.default('openrouter'),
+    provider: providerEnum.default('gemini'),
     activeCustomProviderId: z.string().trim().max(80).nullable().optional(),
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('AUTO'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     entries: z.object({
+        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-3.8-flash', visionModel: 'gemini-3.8-flash', baseUrl: '' }),
         openrouter: providerEntrySchema.default({
             apiKey: '',
             model: 'openrouter/free',
             visionModel: 'openrouter/free',
             baseUrl: 'https://openrouter.ai/api/v1',
         }),
-        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-3.8-flash', visionModel: 'gemini-3.8-flash', baseUrl: '' }),
         nvidia: providerEntrySchema.default({
             apiKey: '',
             model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',

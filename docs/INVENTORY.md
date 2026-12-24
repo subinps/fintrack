@@ -18,7 +18,7 @@ Source reviewed on 2026-12-24 from `frontend/`, `backend/` and `mobile/`. Status
 | Transactions, split lines, transfers, refunds and recurring links | Yes | Yes | `frontend/src/components/TransactionsTab.tsx`, `frontend/src/components/TransactionModal.tsx`, `backend/src/routes/transactions.ts`, `mobile/src/components/TransactionForm*.tsx` | None | Documented in /guide |
 | Draft approval queue, edit history and trash/restore | Yes | Yes | `frontend/src/components/TransactionsTab.tsx`, `frontend/src/components/Trash*.tsx`, `backend/src/routes/transactions.ts`, `mobile/app/trash.tsx` | None | Documented in /guide |
 | Receipts and attachments (photos/PDF, storage providers, quotas) | Yes | Yes; native local receipts on mobile | `frontend/src/components/StorageConnectionsCard.tsx`, `backend/src/routes/attachments.ts`, `mobile/app/receipts.tsx` | Server `ENCRYPTION_KEY`; optional Google Drive or Telegram storage | Documented in /guide |
-| Budget targets and safe-to-spend | Yes | Yes | `frontend/src/components/BudgetsTab.tsx`, `backend/src/routes/budgets.ts`, `mobile/src/services/local/budgets.ts` | None | Documented in /guide |
+| Budget targets and safe-to-spend (dynamic category or account lines) | Yes | Yes | `frontend/src/components/BudgetsTab.tsx`, `backend/src/routes/budgets.ts`, `mobile/src/services/local/budgets.ts` | None | Documented in /guide |
 | Budget plans (income-, percent- and week-based) with warning states | Yes | Yes | `frontend/src/components/BudgetsTab.tsx`, `backend/src/services/budget-plans.ts`, `backend/src/routes/budget-plans.ts` | None | Documented in /guide |
 | Savings goals and contributions | Yes | Yes | `frontend/src/components/GoalsTab.tsx`, `backend/src/services/goals.ts`, `backend/src/routes/goals.ts` | None | Documented in /guide |
 | Recurring bills, income and 30-day forecast | Yes | Yes | `frontend/src/components/RecurringTab.tsx`, `backend/src/services/recurring.ts`, `backend/src/routes/recurring.ts`, `mobile/app/recurring.tsx` | None | Documented in /guide |
@@ -33,9 +33,9 @@ Source reviewed on 2026-12-24 from `frontend/`, `backend/` and `mobile/`. Status
 | FinScript automations (schedules, webhooks, ledger events, history) | Yes | View/run local automations; server-only screens marked | `frontend/src/components/AutomationsTab.tsx`, `frontend/src/components/automations/`, `backend/src/services/automation.ts`, `backend/src/routes/automations.ts`, `mobile/app/automations.tsx` | Server for `SCHEDULE`/`EVENT`/`WEBHOOK`; none for local manual rules | Documented in /guide |
 | AI assistant chat, tools and receipt scanning | Yes | Yes | `frontend/src/components/AiAgentTab.tsx`, `backend/src/services/ai-agent.ts`, `mobile/app/ai-agent.tsx` | AI provider key or server-managed AI; optional `/api/ai` proxy | Documented in /guide |
 | AI provider settings (BYOK / local LLM) | Yes | Yes | `frontend/src/components/ConnectAiTab.tsx`, `mobile/app/automation/engine-cloud.tsx`, `mobile/app/automation/settings.tsx` | Provider API key, or a local LLM endpoint on the device/LAN | Documented in /guide |
-| MCP server, OAuth 2.1, access tokens, tool packs, drafts and audit log | Yes (`/connect-ai`) | Server-only message | `frontend/src/components/ConnectAiTab.tsx`, `backend/src/mcp/`, `backend/src/routes/mcp.ts`, `backend/src/routes/mcp-oauth.ts` | Public HTTPS server; account step-up code | Documented in /guide |
+| MCP server, OAuth 2.1, access tokens, tool packs, drafts and audit log | Yes (`/connect-ai`) | Yes (`/connect-ai`, cloud mode) | `frontend/src/components/ConnectAiTab.tsx`, `mobile/app/connect-ai.tsx`, `backend/src/mcp/`, `backend/src/routes/mcp.ts`, `backend/src/routes/mcp-oauth.ts` | Public HTTPS server; account step-up password or email OTP | Documented in /guide |
 | In-app notifications, push preferences and test push | Yes | Yes | `backend/src/routes/notifications.ts`, `backend/src/services/push.ts`, `mobile/src/services/pushNotifications.ts` | Expo push token; Android notification permission | Documented in /guide |
-| Android bank-notification capture and share-to-Fynd.Money | No | Yes, Android only | `mobile/src/services/notificationFilter.ts`, `mobile/src/services/shareIntent.ts`, `mobile/plugins/withAndroidNotificationListener.js`, `mobile/plugins/withAndroidShareIntent.js` | Notification access permission; AI provider for natural-language messages | Documented in /guide |
+| Android bank-notification capture and share-to-Fynd.Money (silent live status) | No | Yes, Android only | `mobile/src/services/notificationFilter.ts`, `mobile/src/services/shareIntent.ts`, `mobile/src/services/headlessShareTask.ts`, `mobile/src/services/shareStatusNotifications.ts`, `mobile/plugins/withAndroidNotificationListener.js`, `mobile/plugins/withAndroidShareIntent.js` | Notification access permission; AI provider for natural-language messages | Documented in /guide |
 | Home-screen widgets | No | Android widgets | `mobile/src/services/widgets.ts`, `mobile/app/widgets.tsx` | Android launcher widget support | Documented in /guide |
 | Local mode and server trash, backups and JSON export/import | Yes (cloud export/reset) | Yes (cloud or encrypted local export/wipe) | `frontend/src/components/ProfileTab.tsx`, `backend/src/routes/user_data.ts`, `mobile/app/settings/backups.tsx`, `mobile/src/services/local/extra.ts` | Account for cloud; device password for local reset | Documented in /guide |
 | Appearance, accent, font size, density, haptics, tab and hub layouts | Yes (theme/accent) | Yes | `frontend/src/components/Theme*.tsx`, `mobile/app/settings/appearance.tsx`, `mobile/app/settings/preferences.tsx`, `mobile/src/lib/navigationLayout.ts` | None | Documented in /guide |
@@ -63,7 +63,7 @@ Source reviewed on 2026-12-24 from `frontend/`, `backend/` and `mobile/`. Status
 | Reports and analytics | 18 | Yes | MCP client external |
 | Shared splits | 25 | Yes | MCP client external |
 
-Tool definitions live in `backend/src/mcp/server.ts` and `backend/src/mcp/tools/*.ts`.
+Tool definitions live in `backend/src/mcp/server.ts` and `backend/src/mcp/tools/*.ts`. `backend/src/mcp/tool-packs.ts` groups all tools into **14 feature packs**; Compact mode exposes **16 core tools plus `find_tools` and `call_tool` (18 total, ~2.5K tokens)**.
 
 ## Third-party services and keys
 
@@ -75,7 +75,7 @@ Tool definitions live in `backend/src/mcp/server.ts` and `backend/src/mcp/tools/
 | Google Drive | Optional receipt/attachment storage | Same Google OAuth credentials with Drive scope; server `ENCRYPTION_KEY` | In-app `Storage` settings | setup-google-drive |
 | Telegram Bot API | Optional receipt/attachment storage | Bot token and chat id entered in-app | In-app `Storage` settings | setup-telegram |
 | Yahoo Finance | Investment quote search and refresh | None in code; public endpoints | Backend network access | setup-market-prices |
-| AI providers | Chat, receipt parsing and automations | In-app key: OpenRouter, Gemini, NVIDIA NIM, OpenAI, Anthropic, or OpenAI-compatible; optional server proxy | In-app AI settings / server `ENCRYPTION_KEY` | setup-ai-providers |
+| AI providers | Chat, receipt parsing and automations | In-app key: Google Gemini (default), OpenRouter, NVIDIA NIM, OpenAI, Anthropic, or multiple named OpenAI-compatible providers; optional server proxy | In-app AI settings / server `ENCRYPTION_KEY` | setup-ai-providers |
 | Expo / EAS | Mobile push and Android builds/updates | `EXPO_PUBLIC_API_URL`, EAS project and push credentials | `mobile/app.json`, `mobile/eas.json`, EAS | setup-mobile-build |
 | MCP client | Claude, Claude Code, Cursor, ChatGPT connectors or compatible client | User-created Fynd.Money token or OAuth | In-app `Connect AI` | mcp-server |
 

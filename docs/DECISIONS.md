@@ -32,6 +32,14 @@
 - The hero is a full-bleed editorial band using the existing `ed-*` tokens and the `guide-hero-grid` pattern, with three reading-path cards (first time, find a feature, AI/self-hosting) and the total section/group counts derived from the content array.
 - `/guide` is lazy-loaded as before. The hash-scroll effect waits for the lazily loaded content and handles links such as `/guide#mcp` from other pages.
 
+## Post-PR #16 alignment with `main` (2026-12-24)
+
+- Merged PR #16's modular guide architecture (`GuidePage.tsx` → `GuideShell` + `content/*.ts`) and `docs/{INVENTORY,GAPS,DECISIONS}.md` while reconciling content with commits that landed on `main` after PR #16 branched:
+  - Google Gemini (`gemini-3.8-flash` / `gemini-3.5-flash-lite`) is documented first as the recommended default, followed by OpenRouter (`openrouter/free`), plus multiple named custom OpenAI-compatible providers.
+  - Mobile MCP management (`mobile/app/connect-ai.tsx`) is documented as supported in cloud mode (Compact/Full mode, 14 feature packs, Never expires, step-up verification).
+  - Compact MCP mode counts (`16` core tools + `find_tools`/`call_tool` = `18` tools, ~2.5K tokens) match `backend/src/mcp/tool-packs.ts`.
+  - Dynamic category vs specific-account budget lines and Android silent live receipt-share progress notifications are reflected in `/guide` and `docs/INVENTORY.md`.
+
 ## Verification approach
 
 - Baseline before changes: `npm test` in `frontend/` passed 22 files / 158 tests.

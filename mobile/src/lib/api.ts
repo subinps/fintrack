@@ -203,10 +203,13 @@ export function getClientDeviceName(): string | null {
         hardware = `${rawManufacturer} ${hardware}`;
     }
 
+    const sanitizeHeaderAscii = (value: string): string =>
+        value.replace(/[^\x20-\x7E]/g, '-').replace(/\s+/g, ' ').trim();
+
     if (hardware && !/sdk_gphone|generic|unknown/i.test(hardware)) {
-        return `${hardware} · ${osLabel} (fynd.money App)`.slice(0, 80);
+        return sanitizeHeaderAscii(`${hardware} - ${osLabel} (fynd.money App)`).slice(0, 80);
     }
-    return `${osLabel} (fynd.money App)`.slice(0, 80);
+    return sanitizeHeaderAscii(`${osLabel} (fynd.money App)`).slice(0, 80);
 }
 
 export const setTokens = async (accessToken: string, refreshToken: string) => {

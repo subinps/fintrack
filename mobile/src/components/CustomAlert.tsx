@@ -186,6 +186,6 @@ const styles = StyleSheet.create({
   },
   actions: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   actionsStacked: { flexDirection: 'column' },
-  action: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.md },
+  action: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.md },
   actionStacked: { flex: 0, width: '100%' },
 });

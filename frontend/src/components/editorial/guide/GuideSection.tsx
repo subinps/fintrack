@@ -1,7 +1,6 @@
 import { useId, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Camera,
   Check,
   ChevronDown,
@@ -27,13 +26,12 @@ function PlatformTabs({
   feature,
   platform,
   onChange,
-  baseId,
 }: {
   feature: GuideFeature;
   platform: GuidePlatform;
   onChange: (next: GuidePlatform) => void;
-  baseId: string;
 }) {
+  const baseId = useId();
   return (
     <div
       role="tablist"
@@ -51,7 +49,7 @@ function PlatformTabs({
             type="button"
             role="tab"
             aria-selected={selected}
-            aria-controls={selected ? `${baseId}-panel-${item.id}` : undefined}
+            aria-controls={`${baseId}-panel-${item.id}`}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => {
@@ -100,20 +98,6 @@ function StepList({ steps }: { steps: GuideStep[] }) {
                 </span>
               </p>
             ) : null}
-            {step.links?.length ? (
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                {step.links.map((link) => (
-                  <a
-                    key={link.id}
-                    href={`#${link.id}`}
-                    className="inline-flex min-h-[32px] items-center gap-1 text-[12.5px] font-medium text-[hsl(var(--ed-accent))] underline decoration-[hsl(var(--ed-accent)/0.4)] underline-offset-4 hover:decoration-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
-                  >
-                    {link.label}
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                ))}
-              </div>
-            ) : null}
           </div>
         </li>
       ))}
@@ -139,7 +123,7 @@ function SetupBlock({ feature }: { feature: GuideFeature }) {
             {feature.setupHeading ?? `Set up ${feature.title.toLowerCase()}`}
           </h3>
         </div>
-        <PlatformTabs feature={feature} platform={platform} onChange={setPlatform} baseId={baseId} />
+        <PlatformTabs feature={feature} platform={platform} onChange={setPlatform} />
       </div>
 
       <div
@@ -455,22 +439,6 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
             </Collapsible>
           ) : null}
         </div>
-      ) : null}
-
-      {feature.related?.length ? (
-        <nav aria-label="Related sections" className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[hsl(var(--ed-rule))] pt-4">
-          <span className="ed-label">Read next</span>
-          {feature.related.map((link) => (
-            <a
-              key={link.id}
-              href={`#${link.id}`}
-              className="inline-flex min-h-[36px] items-center gap-1 text-[13px] font-medium text-[hsl(var(--ed-accent))] underline decoration-[hsl(var(--ed-accent)/0.4)] underline-offset-4 hover:decoration-[hsl(var(--ed-accent))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
-            >
-              {link.label}
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          ))}
-        </nav>
       ) : null}
     </article>
   );

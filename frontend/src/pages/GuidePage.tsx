@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+﻿import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Bot, Compass, Search, Server } from 'lucide-react';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { GuideShell } from '@/components/editorial/guide/GuideShell';

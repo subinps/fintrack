@@ -198,10 +198,13 @@ export function routeFromNotificationData(data: Record<string, unknown> | undefi
   return '/notifications';
 }
 
+let channelsInitPromise: Promise<void> | null = null;
+
 export async function ensureNotificationChannelsAsync(): Promise<void> {
   if (Platform.OS !== 'android') return;
+  if (channelsInitPromise) return channelsInitPromise;
 
-  await Promise.all([
+  channelsInitPromise = Promise.all([
     Notifications.setNotificationChannelAsync('splits', {
       name: 'Shared Splits',
       description: 'New shared expenses, approvals, and settlements',
@@ -229,7 +232,22 @@ export async function ensureNotificationChannelsAsync(): Promise<void> {
       description: 'Daily summaries, sync status, and test alerts',
       importance: Notifications.AndroidImportance.DEFAULT,
     }),
-  ]);
+    Notifications.setNotificationChannelAsync('share-progress', {
+      name: 'Receipt Sharing Status',
+      description: 'Silent live status while shared receipts are being read and drafted',
+      importance: Notifications.AndroidImportance.LOW,
+      sound: null,
+      enableVibrate: false,
+      showBadge: false,
+    }),
+  ]).then(
+    () => undefined,
+    (err) => {
+      channelsInitPromise = null;
+      throw err;
+    },
+  );
+  return channelsInitPromise;
 }
 
 export async function getPushPermissionStatus(): Promise<boolean> {
@@ -370,9 +388,8 @@ export async function triggerLocalTestNotification(): Promise<void> {
       body: 'You will be notified for upcoming bills, recurring payments, and split activity.',
       sound: 'default',
       data: { type: 'TEST_PUSH', route: '/notifications' },
-      ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
     },
-    trigger: null,
+    trigger: Platform.OS === 'android' ? { channelId: 'general' } : null,
   });
 }
 
@@ -442,11 +459,11 @@ export async function syncLocalBillReminders(
           ruleId: rule.id,
           route: '/recurring',
         },
-        ...(Platform.OS === 'android' ? { channelId: 'bills' } : {}),
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: triggerDate,
+        ...(Platform.OS === 'android' ? { channelId: 'bills' } : {}),
       },
     });
     scheduledCount += 1;
@@ -472,12 +489,12 @@ export async function toggleDailySpendReminder(enable: boolean): Promise<boolean
       body: 'Take a moment to log today’s cash or card expenses in fynd.money.',
       sound: 'default',
       data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
-      ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour: 20,
       minute: 0,
+      ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
     },
   });
   return true;
