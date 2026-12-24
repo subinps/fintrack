@@ -1,0 +1,54 @@
+.guide-hero-grid {
+  background-image:
+    linear-gradient(to right, hsl(var(--ed-grid-line)) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--ed-grid-line)) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: linear-gradient(to bottom, black, transparent 94%);
+}
+
+.guide-details > summary {
+  list-style: none;
+}
+
+.guide-details:not([open]) > :not(summary) {
+  display: none;
+}
+
+.guide-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-details[open] .guide-chevron {
+  transform: rotate(180deg);
+}
+
+.guide-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 36px;
+  bottom: -18px;
+  width: 1px;
+  background: hsl(var(--ed-rule-strong));
+}
+
+.guide-tab-panel {
+  animation: guide-panel-in 180ms var(--ease-out) both;
+}
+
+@keyframes guide-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-tab-panel {
+    animation: none;
+  }
+}
