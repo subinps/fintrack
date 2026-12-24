@@ -1006,7 +1006,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                     {fieldErrors.amount && (
                       <p id="tx-amount-error" role="alert" className="text-center text-xs text-destructive sm:text-left">{fieldErrors.amount}</p>
                     )}
-                    <div className="scrollbar-hide flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
+                    <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                       {QUICK_AMOUNTS.map((value) => (
                         <button
                           key={value}

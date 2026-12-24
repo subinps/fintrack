@@ -161,26 +161,28 @@ export function InstallAppBanner() {
 
   return (
     <>
-      <div className="mb-4 flex items-center gap-3 rounded-panel border border-primary/25 bg-card/95 px-3.5 py-2.5 shadow-panel">
+      <div className="mb-4 flex flex-wrap items-center gap-2.5 rounded-panel border border-primary/25 bg-card/95 px-3 py-2.5 shadow-panel sm:flex-nowrap sm:gap-3 sm:px-3.5">
         <img src="/apple-touch-icon.png" alt="" className="h-9 w-9 shrink-0 rounded-[9px] border border-border/60" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold text-foreground">Install fynd.money on this device</p>
-          <p className="truncate text-[11px] text-muted-foreground">
+        <div className="min-w-0 flex-1 basis-[10rem]">
+          <p className="text-[13px] font-semibold leading-snug text-foreground">Install fynd.money on this device</p>
+          <p className="text-[11px] leading-snug text-muted-foreground">
             {isIos ? 'Add to Home Screen for full-screen app mode' : 'Launch faster with an app icon'}
           </p>
         </div>
-        <Button type="button" size="sm" variant="cta" className="h-8 shrink-0 gap-1.5 px-3 text-xs" onClick={() => void triggerInstall()}>
-          {isIos ? <Smartphone className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-          {isIos ? 'How to add' : 'Install'}
-        </Button>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss install prompt"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-strong hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Button type="button" size="sm" variant="cta" className="h-8 shrink-0 gap-1.5 px-3 text-xs" onClick={() => void triggerInstall()}>
+            {isIos ? <Smartphone className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+            {isIos ? 'How to add' : 'Install'}
+          </Button>
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Dismiss install prompt"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-strong hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
       <IosInstallGuideDialog open={guideOpen} onOpenChange={setGuideOpen} platform={platform} />
     </>

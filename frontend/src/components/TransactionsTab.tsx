@@ -545,20 +545,20 @@ export function TransactionsTab({
                 const amountSign = kindLabel === 'expense' ? '−' : kindLabel === 'income' ? '+' : '';
 
                 return (
-                  <div key={t.id} className="group flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface">
+                  <div key={t.id} className="group flex items-center justify-between gap-2 px-3 py-3 transition-colors hover:bg-surface sm:gap-3 sm:px-4">
                     <button
                       type="button"
                       onClick={() => setDetailId(t.id)}
-                      className="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-control text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:gap-3"
                       aria-label={`Open ${t.description || 'entry'} in the detail panel`}
                     >
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control border border-border bg-surface">
                         {hasIncome ? <Plus className="h-4 w-4 text-success" /> : hasExpense ? <ArrowRight className="h-4 w-4 text-destructive" /> : <ChevronsUpDown className="h-4 w-4 text-primary" />}
                       </div>
                       <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="flex items-center gap-1.5">
-                          <p className="line-clamp-2 text-[13px] font-medium text-foreground sm:line-clamp-1">{t.description}</p>
-                          {t.source && t.source !== 'MANUAL' ? <SourceBadge source={t.source} /> : null}
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                          <p className="min-w-0 line-clamp-2 text-[13px] font-medium leading-snug text-foreground sm:line-clamp-1">{t.description}</p>
+                          {t.source && t.source !== 'MANUAL' ? <span className="shrink-0"><SourceBadge source={t.source} /></span> : null}
                         </div>
                         <div className="mt-1 flex min-w-0 flex-wrap gap-1.5 text-[11px] text-muted-foreground">
                           {t.splits.slice(0, 2).map((s: any, i: number) => (
