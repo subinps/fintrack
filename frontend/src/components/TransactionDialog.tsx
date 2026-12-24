@@ -1440,7 +1440,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                     <>{pendingConfirm.accountName ? <><strong>{pendingConfirm.accountName}</strong> would go to <strong>{formatINR(pendingConfirm.balanceAfterPaise ?? -pendingConfirm.amountPaise)}</strong>. </> : null}This spends more than the account holds. Record it anyway?</>
                   )}
                 </p>
-                <span className="flex gap-2">
+                <span className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" autoFocus onClick={confirmPending}>
                     {pendingConfirm.kind === 'large' ? `Yes, record ${formatINR(pendingConfirm.amountPaise)}` : 'Yes, record anyway'}
                   </Button>

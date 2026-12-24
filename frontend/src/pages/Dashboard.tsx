@@ -679,8 +679,8 @@ export function Dashboard() {
 
         <div className="flex min-h-[100dvh] min-w-0 flex-col pt-[env(safe-area-inset-top)]">
           {/* Floating Frosted Top Bar */}
-          <header className="ft-topbar sticky top-[max(0.625rem,env(safe-area-inset-top))] z-40 mx-3 mt-2.5 sm:mx-5 lg:mx-6">
-            <div className="flex h-14 items-center gap-2.5 px-3 sm:px-4">
+          <header className="ft-topbar sticky top-[max(0.625rem,env(safe-area-inset-top))] z-40 mx-2 mt-2.5 sm:mx-5 lg:mx-6">
+            <div className="flex h-14 items-center gap-1 px-2 sm:gap-2.5 sm:px-4">
               <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <SheetTrigger asChild>
                   <Button variant="ghost" size="icon-sm" className="rounded-full lg:hidden" aria-label="Open navigation">
@@ -735,8 +735,8 @@ export function Dashboard() {
                 <span className="hidden sm:inline-flex"><Brand /></span>
                 {!mobileNavOpen && (
                   <>
-                    <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-strong" />
-                    <span className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <span aria-hidden="true" className="hidden h-3 w-px shrink-0 bg-border-strong sm:block" />
+                    <span className="hidden truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:inline">
                       {activeItem.label}
                     </span>
                   </>
@@ -804,7 +804,7 @@ export function Dashboard() {
                 )}
               </div>
 
-              <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+              <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
                 <Button
                   type="button"
                   variant="ghost"

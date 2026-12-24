@@ -66,9 +66,9 @@ export function EditorialShell({
       </a>
 
       <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className={cn('flex min-h-[4rem] items-center justify-between gap-2 py-2.5 sm:min-h-[4.5rem] sm:gap-4 sm:py-3.5', wide ? 'ed-shell' : 'ed-shell-narrow')}>
-          <div className="min-w-0 shrink">
-            <Wordmark />
+        <div className={cn('flex min-h-[4rem] items-center justify-between gap-1.5 py-2.5 sm:min-h-[4.5rem] sm:gap-4 sm:py-3.5', wide ? 'ed-shell' : 'ed-shell-narrow')}>
+          <div className="min-w-0 shrink overflow-hidden">
+            <Wordmark className="gap-2 sm:gap-2.5" />
           </div>
 
           <nav className={cn('hidden shrink-0 items-center gap-1 lg:flex', open && 'lg:hidden')} aria-label="Primary">
@@ -104,11 +104,11 @@ export function EditorialShell({
             </a>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle compact />
             <Link
               to={user ? '/' : '/login'}
-              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[8px] bg-primary-solid px-3 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[8px] bg-primary-solid px-2.5 text-[12.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4 sm:text-[13px]"
             >
               {user ? (
                 <>

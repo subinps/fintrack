@@ -1210,7 +1210,7 @@ export function RuleEditorDialog({
         {largeConfirm !== null && (
           <div role="alertdialog" aria-label="Confirm large recurring amount" className="mt-3 space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
             <p>This rule will post <strong>{formatINR(largeConfirm)}</strong> every run — at or above ₹10,00,000. Save it exactly as shown?</p>
-            <span className="flex gap-2">
+            <span className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
