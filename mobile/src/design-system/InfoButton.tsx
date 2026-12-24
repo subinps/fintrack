@@ -34,7 +34,7 @@ export function InfoButton({ topic, size = 'sm', label }: InfoButtonProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label ?? `About ${help.title}`}
-        hitSlop={10}
+        hitSlop={size === 'xs' ? 13 : 11}
         onPress={() => {
           void selectionHaptic();
           setOpen(true);

@@ -483,7 +483,7 @@ export function LoginPage() {
                                         {isLogin && (
                                             <Link
                                                 to="/forgot-password"
-                                                className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                                                className="inline-flex min-h-[28px] items-center px-1 text-xs font-medium text-primary transition-colors hover:text-primary/80"
                                             >
                                                 Forgot password?
                                             </Link>
