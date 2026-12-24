@@ -1866,14 +1866,6 @@ export function EntryScreen({
               </Card>
             ) : null}
 
-            {errorText ? (
-              <View style={styles.errorRow}>
-                <Ionicons name="alert-circle" size={16} color={colors.expense} />
-                <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite" style={styles.flex}>
-                  {errorText}
-                </Text>
-              </View>
-            ) : null}
           </>
         )}
       </ScrollView>
@@ -1882,7 +1874,7 @@ export function EntryScreen({
 
       <View
         style={[
-          styles.footer,
+          styles.footerWrap,
           {
             borderTopColor: colors.border,
             backgroundColor: colors.surface,
@@ -1890,6 +1882,15 @@ export function EntryScreen({
           },
         ]}
       >
+        {errorText ? (
+          <View style={styles.footerErrorRow}>
+            <Ionicons name="alert-circle" size={16} color={colors.expense} />
+            <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite" style={styles.flex}>
+              {errorText}
+            </Text>
+          </View>
+        ) : null}
+        <View style={styles.footerButtons}>
         {mode === 'create' ? (
           <Button
             label="Save & another"
@@ -1930,6 +1931,7 @@ export function EntryScreen({
             style={styles.flex}
           />
         ) : null}
+        </View>
       </View>
 
       <AccountPickerSheet
@@ -2266,6 +2268,22 @@ const styles = StyleSheet.create({
   tagSection: { gap: space.sm },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  footerWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
+    gap: space.xs + 2,
+  },
+  footerErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  footerButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

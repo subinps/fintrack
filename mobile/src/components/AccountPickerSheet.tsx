@@ -176,6 +176,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   const [newType, setNewType] = useState<string>(types?.[0] ?? 'EXPENSE');
   const [newSubType, setNewSubType] = useState<string>('Food');
   const [catQuery, setCatQuery] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const accountsRef = useRef(accounts);
@@ -279,20 +280,35 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   const openCreate = (seed = '') => {
     Keyboard.dismiss();
     setNewName(seed);
+    setCreateError(null);
     setStep('create');
   };
 
   const submitCreate = async () => {
     if (!newName.trim() || busy) return;
     Keyboard.dismiss();
+    setCreateError(null);
     setBusy(true);
-    const created = await onCreate({
-      name: newName.trim(),
-      type: newType,
-      subType: newSubType || 'category',
-    });
-    setBusy(false);
-    if (created) onPick(created);
+    try {
+      const created = await onCreate({
+        name: newName.trim(),
+        type: newType,
+        subType: newSubType || 'category',
+      });
+      if (created) {
+        onPick(created);
+      } else {
+        setCreateError('Could not create that ledger. Check the name and try again.');
+      }
+    } catch (err) {
+      setCreateError(
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not create that ledger. Please try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -393,7 +409,11 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
               label="Name"
               placeholder="e.g. Groceries, HDFC Savings"
               value={newName}
-              onChangeText={setNewName}
+              onChangeText={(next) => {
+                setNewName(next);
+                if (createError) setCreateError(null);
+              }}
+              error={createError ?? undefined}
               autoFocus
             />
             <View style={{ gap: space.xs }}>
@@ -522,8 +542,19 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
             {sections.length === 0 && recents.length === 0 ? (
               <View style={styles.empty}>
                 <Text variant="body" tone="muted" style={{ textAlign: 'center' }}>
-                  {query ? `No account matches “${query}”.` : 'No accounts in this filter.'}
+                  {query
+                    ? `No ledger matches “${query}”.`
+                    : scoped.length === 0
+                      ? 'No ledgers yet. Create one below to record your entry.'
+                      : 'No ledgers in this filter.'}
                 </Text>
+                <Button
+                  label={query.trim() ? `Create “${query.trim()}”` : 'Create ledger'}
+                  icon="add"
+                  size="sm"
+                  onPress={() => openCreate(query.trim())}
+                  style={{ marginTop: space.md }}
+                />
               </View>
             ) : (
               sections.map((section) => (
@@ -561,6 +592,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
             variant="outline"
             icon="add"
             fullWidth
+            style={{ flexShrink: 0 }}
             onPress={() => openCreate(query.trim())}
           />
         </View>
