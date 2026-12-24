@@ -42,10 +42,11 @@ const updateSettingsSchema = z.object({
     auditEnabled: z.boolean(),
 });
 
-/** Tokens always expire: 90 days by default, 365 at most. */
+/** Default 90 days, max 365 days, or null for tokens that never expire. */
 export const TOKEN_DEFAULT_EXPIRY_DAYS = 90;
 export const TOKEN_MAX_EXPIRY_DAYS = 365;
-export function tokenExpiryFrom(days: number | null | undefined, now = Date.now()): Date {
+export function tokenExpiryFrom(days: number | null | undefined, now = Date.now()): Date | null {
+    if (days === null) return null;
     const effective = Math.min(TOKEN_MAX_EXPIRY_DAYS, Math.max(1, days ?? TOKEN_DEFAULT_EXPIRY_DAYS));
     return new Date(now + effective * 86_400_000);
 }
@@ -127,7 +128,7 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
         userId: req.user!.id,
         type: 'security',
         title: 'New AI access token created',
-        body: `A token "${created.name}" (${created.writeMode}, scopes: ${created.scopes.join(', ')}) was created and expires ${expiresAt.toISOString().slice(0, 10)}. Revoke it in Settings if this was not you.`,
+        body: `A token "${created.name}" (${created.writeMode}, scopes: ${created.scopes.join(', ')}) was created and ${expiresAt ? `expires ${expiresAt.toISOString().slice(0, 10)}` : 'does not expire'}. Revoke it in Settings if this was not you.`,
         href: '/?tab=connect-ai',
         email: true,
     }).catch(() => undefined);
@@ -164,9 +165,12 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
         (parsed.data.accountAllowList.length === 0
             ? token.accountAllowList.length > 0
             : parsed.data.accountAllowList.some((id) => !token.accountAllowList.includes(id)));
+    const nextExpiry = parsed.data.expiresInDays !== undefined ? tokenExpiryFrom(parsed.data.expiresInDays) : undefined;
     const expiryExtended =
-        parsed.data.expiresInDays !== undefined &&
-        tokenExpiryFrom(parsed.data.expiresInDays).getTime() > (token.expiresAt?.getTime() ?? 0);
+        nextExpiry !== undefined &&
+        (nextExpiry === null
+            ? token.expiresAt !== null
+            : token.expiresAt !== null && nextExpiry.getTime() > token.expiresAt.getTime());
     const escalates =
         (parsed.data.scopes !== undefined && scopeRank(parsed.data.scopes) > scopeRank(token.scopes)) ||
         (parsed.data.writeMode === 'DIRECT' && token.writeMode !== 'DIRECT') ||
@@ -196,7 +200,6 @@ router.patch('/tokens/:id', writeLimiter, async (req: AuthRequest, res, next) =>
     if (parsed.data.writeMode !== undefined) data.writeMode = parsed.data.writeMode;
     if (allowList !== undefined) data.accountAllowList = allowList;
     if (parsed.data.expiresInDays !== undefined) {
-        // Expiry can move but never disappear.
         data.expiresAt = tokenExpiryFrom(parsed.data.expiresInDays);
     }
 

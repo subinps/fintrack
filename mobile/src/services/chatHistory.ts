@@ -29,6 +29,7 @@ export interface PersistedChatBubble {
   skippedActionIds?: string[];
   postedDraftIds?: number[];
   isError?: boolean;
+  errorDetails?: string;
   retryShareId?: string;
 }
 

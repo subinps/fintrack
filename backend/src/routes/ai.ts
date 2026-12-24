@@ -5,7 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { parseBody, readLimiter, writeLimiter } from '../lib/validation';
 import { prisma } from '../lib/prisma';
 import { decryptSecretsAny, encryptSecrets } from '../services/automation';
-import { callProviderTurn, classifyChatModel, listAvailableProviderModels, normalizeNvidiaModel, probeProviderHealth, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
+import { callProviderTurn, classifyChatModel, listAvailableProviderModels, normalizeGeminiModel, normalizeNvidiaModel, probeProviderHealth, PROVIDER_PRESETS, validateProviderBaseUrl } from '../services/llm-providers';
 import {
     executeUserMcpTool,
     listUserMcpTools,
@@ -115,6 +115,11 @@ async function loadDecryptedAiSettings(userId: string): Promise<z.infer<typeof s
     const parsed = syncedAiSettingsSchema.safeParse(raw);
     if (!parsed.success) return null;
     const data = parsed.data;
+    data.entries.gemini = {
+        ...data.entries.gemini,
+        model: normalizeGeminiModel(data.entries.gemini.model),
+        visionModel: normalizeGeminiModel(data.entries.gemini.visionModel),
+    };
     data.entries.nvidia = {
         ...data.entries.nvidia,
         model: normalizeNvidiaModel(data.entries.nvidia.model),
@@ -222,18 +227,18 @@ function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSche
 }
 
 const syncedAiSettingsSchema = z.object({
-    provider: providerEnum.default('gemini'),
+    provider: providerEnum.default('openrouter'),
     activeCustomProviderId: z.string().trim().max(80).nullable().optional(),
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('AUTO'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     entries: z.object({
-        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-2.5-flash', visionModel: 'gemini-2.5-flash', baseUrl: '' }),
         openrouter: providerEntrySchema.default({
             apiKey: '',
             model: 'openrouter/free',
             visionModel: 'openrouter/free',
             baseUrl: 'https://openrouter.ai/api/v1',
         }),
+        gemini: providerEntrySchema.default({ apiKey: '', model: 'gemini-3.8-flash', visionModel: 'gemini-3.8-flash', baseUrl: '' }),
         nvidia: providerEntrySchema.default({
             apiKey: '',
             model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',

@@ -440,8 +440,8 @@ describe('Mobile AI agent & BYOK providers', () => {
       expect(activeCfg.writeMode).toBe('DRAFT');
       expect(await getProviderCredentials('gemini')).toEqual({
         apiKey: 'gm-synced-key',
-        model: 'gemini-2.5-flash',
-        visionModel: 'gemini-2.5-flash',
+        model: 'gemini-3.8-flash',
+        visionModel: 'gemini-3.8-flash',
         baseUrl: '',
       });
       expect(await getAiMemories()).toEqual(['Use HDFC Savings for UPI']);
@@ -454,7 +454,7 @@ describe('Mobile AI agent & BYOK providers', () => {
 
   it('pushes existing local AI settings when server has none yet and skips sync in offline local ledger mode', async () => {
     mockStoreMap.set('accessToken', 'jwt-token-2');
-    await saveProviderCredentials('gemini', { apiKey: 'gm-local-only', model: 'gemini-2.5-flash' }, { skipSync: true });
+    await saveProviderCredentials('gemini', { apiKey: 'gm-local-only', model: 'gemini-3.8-flash' }, { skipSync: true });
     await setActiveAiEngine('gemini', { skipSync: true });
 
     const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { data: null } } as never);
@@ -470,8 +470,8 @@ describe('Mobile AI agent & BYOK providers', () => {
           entries: expect.objectContaining({
             gemini: {
               apiKey: 'gm-local-only',
-              model: 'gemini-2.5-flash',
-              visionModel: 'gemini-2.5-flash',
+              model: 'gemini-3.8-flash',
+              visionModel: 'gemini-3.8-flash',
               baseUrl: '',
             },
           }),
@@ -677,7 +677,7 @@ describe('Mobile AI agent & BYOK providers', () => {
         apiKey: 'gem-key',
       });
       expect(fallbackRes.source).toBe('preset');
-      expect(fallbackRes.models.some((m) => m.id === 'gemini-2.5-flash')).toBe(true);
+      expect(fallbackRes.models.some((m) => m.id === 'gemini-3.8-flash')).toBe(true);
     } finally {
       global.fetch = originalFetch;
     }

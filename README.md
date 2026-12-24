@@ -240,7 +240,8 @@ Every MCP token has a **write mode**:
 
 - **Claude Desktop / Cursor**: Generate a `ft_pat_` key in **Connect AI**, paste the JSON snippet above into your MCP config (or run the generated `claude mcp add` command for Claude Code).
 - **ChatGPT (OAuth 2.1)**: In ChatGPT → *Apps & Connectors (Developer Mode)* → *Create connector*, paste `https://fynd.money/mcp` (or your self-hosted HTTPS URL) and pick **OAuth**. If registration fails behind a proxy, use **Generate ChatGPT OAuth Client** in **Connect AI**.
-- **Muse AI & Email-to-Draft workflow**: Add `https://fynd.money/mcp` as a remote HTTP MCP server in Muse AI (Bearer token or OAuth). Optionally connect your email inbox to Muse AI and ask: *"Check my bank and UPI alert emails from today, skip OTPs and promos, check for duplicates in fynd.money, and draft every new transaction."*
+- **Muse AI**: Connect it just like Claude or Cursor — send the generated JSON config straight to Muse AI and ask it to add fynd.money as a connector. Because Muse AI runs as a live 24×7 agent, you can also ask it to watch your transaction emails and draft/record expenses automatically.
+- **Any email-enabled AI agent**: Connect your email inbox + fynd.money MCP (in `DRAFT` mode) to scan incoming bank/UPI alerts, ignore OTPs and promos, check for duplicates, and draft new entries for one-tap approval.
 
 See the complete plain-English walkthrough at **[https://fynd.money/guide](https://fynd.money/guide)** (also accessible at `/docs` and `/faq`).
 

@@ -51,6 +51,8 @@ const SECTIONS: DocSectionHeading[] = [
   { id: 'finscript', label: 'finScript automations', group: 'Features' },
   { id: 'imports-reconcile', label: 'Import & reconcile', group: 'Features' },
   { id: 'reports-tax', label: 'Reports, insights & tax', group: 'Features' },
+  { id: 'shortcuts-ui', label: 'Shortcuts & customization', group: 'Everyday tips' },
+  { id: 'mobile-extras', label: 'Mobile app extras', group: 'Everyday tips' },
   { id: 'storage-privacy', label: 'Storage, privacy & backups', group: 'Trust' },
   { id: 'self-host', label: 'Open-source & self-hosting', group: 'Trust' },
   { id: 'faq', label: 'Frequently asked questions', group: 'Help' },
@@ -336,11 +338,11 @@ export function GuidePage() {
               provider (including free tiers). Supported providers:
             </p>
             <ul className="list-disc space-y-1 pl-5">
-              <li><strong>Google Gemini</strong> (great free tier &amp; fast receipt scanning)</li>
-              <li><strong>OpenRouter</strong> (access dozens of free &amp; paid vision/chat models)</li>
+              <li><strong>OpenRouter (Recommended)</strong> — one key for free &amp; paid chat + receipt-reading models (defaults to <code>openrouter/free</code>)</li>
+              <li><strong>Google Gemini</strong> — fast receipt scanning &amp; tool calling via Google AI Studio (<code>gemini-3.8-flash</code>)</li>
+              <li><strong>NVIDIA NIM</strong> — hosted Nemotron, Qwen &amp; Gemma models</li>
               <li><strong>OpenAI</strong> &amp; <strong>Anthropic Claude</strong></li>
-              <li><strong>NVIDIA NIM</strong></li>
-              <li><strong>Multiple custom OpenAI-compatible providers</strong> (name each one — Groq, DeepSeek, Together, Ollama, etc.)</li>
+              <li><strong>Multiple custom OpenAI-compatible providers</strong> — name each one (Groq, DeepSeek, Together, Ollama, etc.)</li>
             </ul>
             <p>
               Keys are encrypted with <strong>AES-256-GCM</strong> and synced across your web and mobile apps so you only
@@ -349,6 +351,66 @@ export function GuidePage() {
               account: Slice CC&rdquo;), attach receipt images, and revisit full chat history anytime.
             </p>
           </div>
+          <Callout icon={Sparkles} title="How to get a free OpenRouter API key (recommended — takes 1 minute)">
+            <StepList
+              steps={[
+                {
+                  title: 'Create a free OpenRouter account',
+                  detail: (
+                    <>
+                      Go to{' '}
+                      <a href="https://openrouter.ai" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        openrouter.ai
+                      </a>{' '}
+                      and click <strong>Sign in</strong> (Google, GitHub, or email works — no credit card required for free models).
+                    </>
+                  ),
+                },
+                {
+                  title: 'Open API Keys & create a new key',
+                  detail: (
+                    <>
+                      Open{' '}
+                      <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        openrouter.ai/keys
+                      </a>{' '}
+                      and click <strong>Create Key</strong>. Name it <code>fynd.money</code>. Optional: set a credit limit or leave it at{' '}
+                      <strong>$0</strong> if you only want to use free models.
+                    </>
+                  ),
+                },
+                {
+                  title: 'Copy your sk-or-v1-… key immediately',
+                  detail: 'OpenRouter only shows the full secret once. Copy it straight to your clipboard.',
+                },
+                {
+                  title: 'Paste it into fynd.money',
+                  detail: (
+                    <>
+                      Open <strong>Settings → AI Assistant</strong> (web) or <strong>Hub → AI Provider &amp; Models</strong> (mobile),
+                      pick <strong>OpenRouter</strong>, paste the key, and tap <strong>Save</strong>. Keep{' '}
+                      <code>openrouter/free</code> selected — it automatically picks a working free model for both chat and receipt
+                      screenshots (no Base URL needed).
+                    </>
+                  ),
+                },
+                {
+                  title: 'Optional: browse live models or tighten privacy',
+                  detail: (
+                    <>
+                      Tap <strong>Fetch models</strong> to switch to any model on OpenRouter (for example{' '}
+                      <code>openai/gpt-4.1-mini</code> or <code>anthropic/claude-sonnet-4</code> for paid accuracy). You can also
+                      configure data-retention preferences in{' '}
+                      <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        OpenRouter Privacy Settings
+                      </a>
+                      .
+                    </>
+                  ),
+                },
+              ]}
+            />
+          </Callout>
         </DocSection>
 
         {/* ── 7. Notification capture ───────────────────────────────────── */}
@@ -371,23 +433,23 @@ export function GuidePage() {
         <DocSection id="email-agent" title="Turn transaction emails into drafts via AI agents" kicker="Easy capture">
           <div className="ed-prose">
             <p>
-              One of the easiest ways to never miss an entry is combining your <strong>email inbox</strong> with{' '}
-              <strong>fynd.money MCP</strong> inside an AI assistant that supports both — such as{' '}
-              <strong>Muse AI</strong>, Claude, or ChatGPT with email connectors.
+              If you already use an AI agent with access to your email inbox (for example, any MCP-compatible assistant
+              with Gmail/Outlook access), you can combine it with <strong>fynd.money MCP</strong> so you never miss a
+              card swipe, UPI debit, or refund email.
             </p>
           </div>
           <StepList
             steps={[
               {
-                title: 'Connect your email to your AI agent (e.g., Muse AI)',
-                detail: 'Give your AI agent read access to your bank/UPI alert emails (Gmail, Outlook, etc.).',
+                title: 'Connect your email to your AI agent',
+                detail: 'Give your preferred AI agent read access to your bank, card, and UPI alert emails (Gmail, Outlook, etc.).',
               },
               {
-                title: 'Connect fynd.money MCP in DRAFT mode',
+                title: 'Connect fynd.money MCP in Drafts mode',
                 detail: 'Use a Draft-only key or OAuth connection so the agent can read your accounts and create draft entries — never silently altering posted balances.',
               },
               {
-                title: 'Ask it to check recent transaction emails',
+                title: 'Ask it to scan recent transaction emails',
                 detail: (
                   <>
                     Try: <em>&ldquo;Check my bank and UPI transaction emails from today, skip OTPs and marketing, check for duplicates in fynd.money, and draft every new payment or refund.&rdquo;</em>
@@ -396,7 +458,7 @@ export function GuidePage() {
               },
               {
                 title: 'Approve drafts in one tap',
-                detail: 'Open Transactions → Drafts in fynd.money on web or mobile, verify the details (or edit), and approve them into your ledger.',
+                detail: 'Open Transactions → Drafts in fynd.money on web or mobile, verify or edit any detail, and approve them into your ledger.',
               },
             ]}
           />
@@ -474,39 +536,46 @@ export function GuidePage() {
         <DocSection id="connect-muse" title="How to connect Muse AI via MCP" kicker="Connect AI">
           <div className="ed-prose">
             <p>
-              Connecting <strong>Muse AI</strong> to fynd.money lets you manage finances through natural conversation —
-              including combining Muse AI&rsquo;s email/calendar integrations with fynd.money to automatically find
-              transaction emails and draft entries.
+              You connect <strong>Muse AI</strong> to fynd.money just like Claude or Cursor — no complicated setup.
+              Create an MCP key in fynd.money, send the JSON config straight to Muse AI, and ask it to add fynd.money as
+              a connector.
+            </p>
+            <p>
+              Because Muse AI is a live agent running <strong>24×7</strong>, once connected you can go beyond one-off
+              questions — for example, you can additionally ask it to watch your transaction emails and automatically
+              draft or record expenses in your tracker while you go about your day.
             </p>
           </div>
           <StepList
             steps={[
               {
-                title: 'Open Connect AI in fynd.money',
-                detail: 'Copy your MCP endpoint URL (https://fynd.money/mcp, or your self-hosted URL). Create a Personal Access Token (ft_pat_...) with Read + write set to Drafts if Muse uses Bearer token auth, or choose OAuth if Muse supports OAuth MCP servers.',
+                title: 'Create a key in Connect AI',
+                detail: 'Open Connect AI → New token in fynd.money. Choose Read + write, keep “Writes land as” on Drafts (recommended), optionally limit to specific accounts, and copy the generated JSON config.',
               },
               {
-                title: 'Add fynd.money as an MCP server in Muse AI',
-                detail: 'In Muse AI’s MCP / Integrations / Tools settings, add a new remote HTTP MCP server using the URL above and attach your Authorization: Bearer ft_pat_... header (or complete the OAuth sign-in popup).',
-              },
-              {
-                title: 'Optionally connect your email account to Muse AI',
-                detail: 'With email read access enabled in Muse AI, Muse can search recent bank/UPI/card alert emails, match them against your existing fynd.money transactions to prevent duplicates, and propose clean drafts.',
-              },
-              {
-                title: 'Start with a safe prompt',
+                title: 'Send the JSON config to Muse AI',
                 detail: (
                   <>
-                    <em>&ldquo;List my accounts in fynd.money, check my bank debit emails from the last 24 hours, ignore OTPs and promos, and draft any missing transactions.&rdquo;</em>
+                    Paste the JSON config right into chat with Muse AI and say:{' '}
+                    <em>&ldquo;Please add fynd.money as an MCP connector using this config.&rdquo;</em>
+                  </>
+                ),
+              },
+              {
+                title: 'Start using it anytime',
+                detail: (
+                  <>
+                    Ask questions (<em>&ldquo;What is my net worth?&rdquo;</em>, <em>&ldquo;How much did I spend on food this week?&rdquo;</em>), log entries (<em>&ldquo;Draft ₹240 coffee from Slice CC&rdquo;</em>), or — if your email is also connected — ask Muse AI to check incoming transaction emails and draft them in fynd.money.
                   </>
                 ),
               },
             ]}
           />
-          <Callout icon={Bot} title="Tip: Set your preferred mode">
-            Leave your Muse AI key in <strong>Drafts</strong> mode so every entry waits for your quick approval in
-            fynd.money. You can edit key permissions, restrict accounts, or revoke access anytime in{' '}
-            <strong>Connect AI</strong>.
+          <CodeBlock label="JSON config to send to Muse AI" code={MCP_JSON} />
+          <Callout icon={Bot} title="Keep it safe with Draft mode">
+            Leave your key in <strong>Drafts</strong> mode so automated or 24×7 agent entries wait cleanly inside{' '}
+            <strong>Transactions → Drafts</strong> for your quick review. You can edit permissions or revoke the key
+            anytime in <strong>Connect AI</strong>.
           </Callout>
         </DocSection>
 
@@ -536,69 +605,160 @@ export function GuidePage() {
           <div className="ed-prose">
             <ul className="list-disc space-y-1.5 pl-5">
               <li><strong>Five clear account groups:</strong> Assets (banks, cash, wallets, investments, receivables), Liabilities (credit cards, loans), Income, Expenses, and Equity (opening balances).</li>
-              <li><strong>Quick Entry &amp; Multi-split:</strong> Record simple 2-account movements (not just expenses — investments, loan repayments, and transfers too) or multi-line balanced splits.</li>
-              <li><strong>Change history:</strong> Click <strong>History</strong> on any transaction (web or mobile) to see who changed what and when.</li>
-              <li><strong>Tags, search &amp; bulk actions:</strong> Filter by date, account, source (Manual, AI, MCP, Import, Share), or tag, and edit/delete in bulk.</li>
+              <li><strong>Quick Entry &amp; Multi-split:</strong> Record simple 2-account movements (not just expenses — investments, loan repayments, and transfers too) or multi-line balanced splits. Includes quick-amount chips (₹100 / ₹500 / ₹1,000 / ₹5,000), a one-tap account swap button, remembered recent accounts, inline <em>+ New account</em> creation, natural-language dates (<em>today</em>, <em>yesterday</em>, <em>friday</em>, <em>last friday</em>, <em>15 nov</em>, <em>15/11</em>), <strong>Save &amp; add another</strong>, and <strong>Duplicate</strong>.</li>
+              <li><strong>Mistake-proof guardrails:</strong> Built-in confirmation prompt on large amounts (₹10,00,000+) and overdraft warnings when an entry would push an account below zero.</li>
+              <li><strong>Change history &amp; source badges:</strong> Click <strong>History</strong> on any transaction (web or mobile) to see who changed what and when. Badges show whether an entry came from Manual, AI, MCP, Import, Share, or Recurring.</li>
+              <li><strong>Tags, search, receipts &amp; bulk actions:</strong> Filter by date, account, source, or tag, attach/preview/link unlinked receipts anytime, and edit/delete in bulk.</li>
               <li><strong>Trash &amp; restore:</strong> Deleted entries stay safely in Trash until you restore or permanently clear them.</li>
             </ul>
           </div>
         </DocSection>
 
         {/* ── 15. Budgets & goals ───────────────────────────────────────── */}
-        <DocSection id="budgets-goals" title="Budgets & savings goals" kicker="Features">
+        <DocSection id="budgets-goals" title="Budgets & savings goals (setup & daily use)" kicker="Features">
           <div className="grid gap-3 sm:grid-cols-2">
             <Callout icon={PieChart} title="Dynamic budgets">
-              Build budget lines using either specific <strong>accounts</strong> or entire <strong>categories</strong>.
-              When you track a category, any new expense account you add under it automatically counts toward that
-              budget without manual updates. Includes pace indicators, safe-to-spend, and threshold alerts.
+              Track either individual <strong>accounts</strong> or entire <strong>categories</strong>. When you track a
+              category, any new expense account added under it automatically rolls into that budget — no manual editing.
             </Callout>
             <Callout icon={Target} title="Linked savings goals">
-              Tie goals (emergency fund, vacation, gadget, down payment) directly to real savings accounts. See your
-              live progress percentage and projected completion date based on your actual balance and contributions.
+              Link every goal directly to a real savings account so progress reflects real money you actually hold —
+              never a fake number disconnected from your bank balance.
             </Callout>
           </div>
+          <div className="ed-prose">
+            <p><strong>How to set up Budgets:</strong></p>
+          </div>
+          <StepList
+            steps={[
+              {
+                title: 'Open Budgets and pick or create a plan',
+                detail: 'Start from scratch or use a built-in template. Choose your cycle (monthly or weekly) and whether unspent amounts roll over to the next period.',
+              },
+              {
+                title: 'Add budget lines (Category or Account)',
+                detail: 'Pick an entire Category (e.g., Food & Dining — automatically tracks Swiggy, Groceries, Cafes, and any future account added under it) or pick a specific Account.',
+              },
+              {
+                title: 'Set your limit & watch your pace',
+                detail: 'fynd.money calculates spent vs limit, today’s pace marker (are you spending faster than the month is passing?), safe-to-spend balance, and threshold alerts before you overspend.',
+              },
+            ]}
+          />
+          <div className="ed-prose mt-2">
+            <p><strong>How to set up &amp; use Savings Goals:</strong></p>
+          </div>
+          <StepList
+            steps={[
+              {
+                title: 'Create a goal & pick its target',
+                detail: 'Open Goals → New goal. Enter a name (e.g., Emergency Fund, Japan Trip, New Laptop), your target amount, and an optional target date.',
+              },
+              {
+                title: 'Link a real savings account (optional)',
+                detail: 'Attach the goal to the bank/liquid/investment account holding that money so your goal progress stays synced with reality.',
+              },
+              {
+                title: 'Contribute manually or on a schedule',
+                detail: 'Record transfers from your main checking account into your goal’s linked account (or set up a recurring rule). fynd.money shows your progress percentage, monthly amount needed, and projected finish date.',
+              },
+            ]}
+          />
         </DocSection>
 
         {/* ── 16. Investments & loans ───────────────────────────────────── */}
-        <DocSection id="investments-loans" title="Investments, debts & loans" kicker="Features">
+        <DocSection id="investments-loans" title="Investments, debts & loans (setup & daily use)" kicker="Features">
           <div className="ed-prose">
+            <p>
+              Because fynd.money is double-entry, buying investments or paying off debt never distorts your monthly
+              expenses.
+            </p>
+            <p><strong>How to set up Investments:</strong></p>
+          </div>
+          <StepList
+            steps={[
+              {
+                title: 'Add an investment account',
+                detail: 'Open Investments → Add investment. Pick the type (mutual fund, stock, ETF, gold, bond, crypto), enter its ticker symbol (for live quotes), and optionally set your opening holdings.',
+              },
+              {
+                title: 'Enter Amount + Quantity (purchase price is auto-computed)',
+                detail: 'Always enter the total amount invested and the number of units bought. fynd.money calculates the exact purchase price automatically (amount ÷ quantity) — and each time you buy more, it updates your weighted average buy price.',
+              },
+              {
+                title: 'Buy, sell & refresh prices',
+                detail: 'Record buys as transfers from your bank account to the investment account (and sales back to bank). Tap Refresh prices to see live market value, allocation mix, and true unrealised/realised gains.',
+              },
+            ]}
+          />
+          <div className="ed-prose mt-2">
+            <p><strong>How to set up Debts, Credit Cards &amp; Loans:</strong></p>
             <ul className="list-disc space-y-1.5 pl-5">
-              <li><strong>Computed average buy price:</strong> Whenever you add an investment or buy more units, enter the <strong>amount</strong> and <strong>quantity</strong> — fynd.money automatically calculates the purchase price and updates your weighted average buy price over time.</li>
-              <li><strong>Live portfolio tracking:</strong> Track stocks, mutual funds, ETFs, gold, bonds, and crypto with live/cached quotes, allocation charts, and true gains vs invested capital.</li>
-              <li><strong>Loans &amp; credit cards:</strong> Track principal, current amount still owed, interest rates, due dates, amortisation schedules, and extra-payment payoff scenarios.</li>
+              <li><strong>Add a liability or receivable:</strong> Open Debts &amp; Loans → Add. Clearly separate the <em>Original loan amount</em> from the <em>Current amount still owed</em> (leave blank if the full amount is still owed).</li>
+              <li><strong>Credit cards:</strong> Record purchases from your card liability account to your expense category. When you pay the monthly bill, record a transfer from Bank → Credit Card — zero double-counting.</li>
+              <li><strong>Amortisation &amp; payoff scenarios:</strong> Add interest rate and tenure to inspect your repayment schedule and test how extra payments cut interest and finish sooner.</li>
+              <li><strong>Safe deletion:</strong> An investment account with linked buy/sell entries cannot be silently deleted — handle or reassign those linked entries first so historical balances stay accurate.</li>
             </ul>
           </div>
         </DocSection>
 
         {/* ── 17. Shared splits ─────────────────────────────────────────── */}
-        <DocSection id="shared-splits" title="Shared bills, trips & groups" kicker="Features">
+        <DocSection id="shared-splits" title="Shared bills, trips & groups (setup & daily use)" kicker="Features">
           <div className="ed-prose">
             <p>
-              Split rent, trips, groceries, or dinners with friends and family without losing accuracy in your personal
-              finances:
+              Split rent, trips, groceries, or dinners with friends and family without messing up your personal budgets.
+              (Note: inviting registered people requires Server Mode.)
             </p>
-            <ul className="list-disc space-y-1.5 pl-5">
-              <li><strong>Equal or custom splits:</strong> Track who paid and each person&rsquo;s exact share (with receipt attachments).</li>
-              <li><strong>Simplify debts (cross-net):</strong> Turns messy chains (A owes B, B owes C) into the fewest direct payments possible.</li>
-              <li><strong>Approve-first or auto modes:</strong> Choose whether members manually pick which expense category to book their share into (&ldquo;Add to my books&rdquo;) so everyone&rsquo;s personal categories stay clean.</li>
-              <li><strong>Online &amp; offline people:</strong> Add registered fynd.money users or track non-app friends in standard groups.</li>
-            </ul>
           </div>
+          <StepList
+            steps={[
+              {
+                title: 'Create a group & choose posting mode',
+                detail: 'Open Shared → New group (e.g., “Goa Trip” or “Flatmates”). Pick Approve-first (members confirm & pick their own expense category before posting) or Auto mode, and optionally turn on Simplify debts (cross-net).',
+              },
+              {
+                title: 'Add members',
+                detail: 'Invite friends by their fynd.money account, or add offline/unregistered friends directly in standard groups to track IOUs.',
+              },
+              {
+                title: 'Set your default account (“My default account”)',
+                detail: 'Inside group settings, choose which bank/card account you usually pay from so settling and booking stays fast.',
+              },
+              {
+                title: 'Add shared expenses & receipts',
+                detail: 'Enter total amount, who paid, attach the bill photo, and choose Equal or Custom shares. Your personal spending reflects only your share — the rest sits cleanly as receivable/payable.',
+              },
+              {
+                title: 'Add to my books & settle up',
+                detail: 'When another member adds an expense, tap “Add to my books” to choose which personal category it belongs in (explicit-category control). At trip end, use Simplify debts to turn chains (A owes B, B owes C) into the fewest direct payments, then tap Settle up.',
+              },
+            ]}
+          />
         </DocSection>
 
         {/* ── 18. Recurring bills ───────────────────────────────────────── */}
-        <DocSection id="recurring" title="Recurring bills & scheduled income" kicker="Features">
+        <DocSection id="recurring" title="Recurring bills & scheduled income (setup & use)" kicker="Features">
           <div className="ed-prose">
             <p>
-              Manage rent, EMIs, SIPs, salary, and subscriptions in one place:
+              Automate rent, EMIs, SIPs, salary, and subscriptions so you don&rsquo;t have to re-enter them every month:
             </p>
-            <ul className="list-disc space-y-1.5 pl-5">
-              <li><strong>Flexible schedules:</strong> Weekly, bi-weekly, monthly, quarterly, or yearly rules.</li>
-              <li><strong>Ask first or auto-post:</strong> Choose whether due entries wait for confirmation or post automatically.</li>
-              <li><strong>Full controls:</strong> Pause/resume, skip the next occurrence only, run now before the due date, inspect history, or promote any existing transaction directly into a recurring rule.</li>
-              <li><strong>30-day forecast &amp; detection:</strong> See upcoming cash flow dips and auto-detected steady monthly bills.</li>
-            </ul>
           </div>
+          <StepList
+            steps={[
+              {
+                title: 'Create a rule (or promote an existing transaction)',
+                detail: 'Open Recurring → New rule, or open any past transaction in Transactions and tap Make recurring to copy its accounts and amount automatically.',
+              },
+              {
+                title: 'Choose schedule & due behavior',
+                detail: 'Pick Weekly, Every 2 weeks, Monthly, Quarterly, or Yearly, and choose “Ask me first” (creates a draft/confirmation) or “Post automatically.”',
+              },
+              {
+                title: 'Manage day-to-day effortlessly',
+                detail: 'Pause or resume anytime, Skip next (skips one occurrence only), Run now (posts early), edit a single occurrence, retry failed runs, inspect full run history, and check the 30-day cash forecast & auto-detected suggestions.',
+              },
+            ]}
+          />
         </DocSection>
 
         {/* ── 19. finScript ─────────────────────────────────────────────── */}
@@ -628,33 +788,101 @@ export function GuidePage() {
         </DocSection>
 
         {/* ── 20. Import & reconcile ────────────────────────────────────── */}
-        <DocSection id="imports-reconcile" title="Statement import & reconciliation" kicker="Features">
-          <div className="ed-prose">
-            <ul className="list-disc space-y-1.5 pl-5">
-              <li><strong>Statement import:</strong> Upload bank CSV, XLSX, or OFX files with column auto-detection, preview step, duplicate detection, and reusable rules (contains / equals / regex pattern).</li>
-              <li><strong>Reconcile:</strong> Match your ledger side-by-side against your real bank statement closing balance. If anything is off, post a single adjustment entry (or undo cleanly later).</li>
-            </ul>
-          </div>
+        <DocSection id="imports-reconcile" title="Statement import & reconciliation (step by step)" kicker="Features">
+          <StepList
+            steps={[
+              {
+                title: 'Upload your bank statement (CSV, XLSX, or OFX)',
+                detail: 'Open Reconcile / Import statement and drop in your downloaded bank export. fynd.money auto-detects date, description, and debit/credit columns.',
+              },
+              {
+                title: 'Preview, auto-categorise & skip duplicates',
+                detail: 'Review detected rows before saving. Duplicates are flagged automatically, and you can create reusable rules (Contains, Equals, or Pattern/regex) so merchants like Swiggy or Salary map to the right account automatically next time.',
+              },
+              {
+                title: 'Reconcile against closing balance',
+                detail: 'Enter your bank statement closing balance and check off matching lines. If a small fee or missed entry creates a difference, post a single adjustment entry — and undo it cleanly anytime.',
+              },
+            ]}
+          />
         </DocSection>
 
         {/* ── 21. Reports, insights & tax ───────────────────────────────── */}
         <DocSection id="reports-tax" title="Reports, insights & tax helper" kicker="Features">
           <div className="ed-prose">
             <ul className="list-disc space-y-1.5 pl-5">
-              <li><strong>Insights:</strong> Monthly recap, savings rate, spending trends, top categories, and unusual charge alerts.</li>
-              <li><strong>Financial reports:</strong> Profit &amp; Loss, Balance Sheet, Cash Flow, and Trial Balance with flexible date presets and one-click CSV, XLSX, or PDF export.</li>
-              <li><strong>India-focused tax helper:</strong> Fiscal-year summaries, old vs new regime comparison, deduction tracking, and FIFO lot-wise capital gains from investment sales (when units are tracked).</li>
+              <li><strong>Insights:</strong> Monthly recap of money in, money out, net savings, savings rate, top spending categories, and unusual charges.</li>
+              <li><strong>Financial reports:</strong> Pick any date range preset (or custom range) to view <strong>Profit &amp; Loss</strong>, <strong>Balance Sheet</strong>, <strong>Cash Flow</strong>, and <strong>Trial Balance</strong>. Export cleanly to CSV, XLSX, or PDF in one click.</li>
+              <li><strong>India-focused tax helper:</strong> Automatically detects the Indian financial year, compares old vs new tax regimes, tracks deductions (e.g., 80C/80D), and computes <strong>FIFO lot-wise capital gains</strong> (STCG &amp; LTCG) from investment sales whenever unit counts are recorded.</li>
             </ul>
           </div>
         </DocSection>
 
-        {/* ── 22. Storage, privacy & backups ────────────────────────────── */}
+        {/* ── 22. Shortcuts & customization ─────────────────────────────── */}
+        <DocSection id="shortcuts-ui" title="Keyboard shortcuts, privacy mode & customization" kicker="Everyday tips">
+          <p className="ed-prose">
+            Small details that make daily use noticeably faster on desktop and mobile web:
+          </p>
+          <div className="overflow-x-auto rounded-[12px] border border-[hsl(var(--ed-rule))]">
+            <table className="w-full text-left text-[13px]">
+              <thead className="border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))]">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold text-foreground">Shortcut</th>
+                  <th className="px-4 py-2.5 font-semibold text-foreground">What it does</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[hsl(var(--ed-rule))]">
+                {[
+                  ['Ctrl / ⌘ + K', 'Open Command Palette to jump anywhere or toggle actions'],
+                  ['Ctrl / ⌘ + /', 'Open full keyboard shortcut cheat sheet'],
+                  ['?', 'Open quick help for the page you are currently viewing'],
+                  ['N or C', 'Open New transaction dialog from anywhere'],
+                  ['/', 'Focus search'],
+                  ['Ctrl / ⌘ + Enter', 'Save transaction (and start another when adding)'],
+                  ['Shift + ← / →', 'Switch between Quick Entry and Multi-split inside the entry dialog'],
+                  ['G then letter', 'Fast jump: O Overview, T Transactions, B Budgets, L Goals, I Investments, A Bank & Cash, V Insights, K Reconcile, C Recurring, M Automations, H Categories, X Trash, D Debts, S Shared, R Reports, Y Tax, W Connect AI, P Settings'],
+                ].map(([keys, desc]) => (
+                  <tr key={keys}>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] font-medium text-foreground">{keys}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{desc}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="ed-prose">
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li><strong>Privacy mode:</strong> Toggle the eye icon in the header or Settings to blur every rupee figure on screen (hover to peek) — ideal in public or while screen-sharing.</li>
+              <li><strong>Customize your workspace:</strong> Hide sidebar modules you don&rsquo;t use, rearrange Overview cards, toggle the floating AI button, and pick Light/Dark/System themes, palettes (Void, Graphite, Navy, Violet), custom accent colors, text size, compact density, and reduced motion.</li>
+              <li><strong>Account security controls:</strong> View and revoke active signed-in devices, set your account timezone (keeps &ldquo;today&rdquo; consistent across web, phone, and AI), add/change a password even if you signed up with Google, and confirm sensitive actions (deleting account or MCP keys) with email OTP step-up verification.</li>
+            </ul>
+          </div>
+        </DocSection>
+
+        {/* ── 23. Mobile app extras ─────────────────────────────────────── */}
+        <DocSection id="mobile-extras" title="Mobile app everyday extras" kicker="Everyday tips">
+          <div className="ed-prose">
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li><strong>Offline outbox (Server Mode):</strong> Recording an entry with weak or no internet saves it in a safe local outbox with an idempotency key and syncs automatically once back online — never losing data or creating duplicates.</li>
+              <li><strong>Share History &amp; retry:</strong> Every receipt or message sent via <em>Share to fynd.money</em> shows live status (Processing, Drafted, Needs detail, Failed), links directly to its AI chat thread and resulting transaction, and lets you retry failed items in one tap.</li>
+              <li><strong>Android home screen widgets:</strong> Pin <em>Balance</em>, <em>Quick Actions</em>, or <em>Pulse</em> widgets straight to your Android home screen.</li>
+              <li><strong>Customizable navigation:</strong> Reorder or toggle bottom tabs, Home cards, and Hub shortcuts inside Settings.</li>
+              <li><strong>Receipts vault:</strong> Browse all attached and unlinked receipts, zoom full-screen, and link old receipts to transactions anytime.</li>
+              <li><strong>Biometric lock &amp; grace period:</strong> Optional fingerprint/face unlock with a configurable grace period and passcode fallback.</li>
+              <li><strong>In-app updates (OTA):</strong> Check for JavaScript updates directly in <em>Settings → App &amp; updates</em>.</li>
+              <li><strong>iOS PWA install:</strong> Open fynd.money in Safari → <em>Share → Add to Home Screen</em> for a smooth mobile app experience with bottom dock navigation.</li>
+            </ul>
+          </div>
+        </DocSection>
+
+        {/* ── 24. Storage, privacy & backups ────────────────────────────── */}
         <DocSection id="storage-privacy" title="Receipt storage, privacy & backups" kicker="Trust">
           <div className="grid gap-3 sm:grid-cols-2">
             <Callout icon={FolderSync} title="Choose your receipt storage">
               Pick one active storage backend in Settings: <strong>Default storage</strong> (50 MB server/R2),{' '}
               <strong>opt-in Google Drive</strong> (Drive permission is only asked when you explicitly click Connect —
-              never during normal Google sign-in), or <strong>Telegram</strong> private storage.
+              never during normal Google sign-in — and shows your real Drive space), or <strong>Telegram</strong>{' '}
+              private storage.
             </Callout>
             <Callout icon={Database} title="Portable JSON backups">
               Download your entire account (accounts, categories, transactions) as a portable JSON backup anytime, or
@@ -724,8 +952,8 @@ export function GuidePage() {
                 a: 'By default, AI sharing, notification capture, and MCP keys all run in Draft mode. Wrong entries sit in Transactions → Drafts where you can edit or discard them before they affect your balances.',
               },
               {
-                q: 'Can I use an agent like Muse AI to read my bank emails?',
-                a: 'Yes. Connect your email inbox and the fynd.money MCP server (in Draft mode) to Muse AI, then ask it to scan recent transaction emails and draft any missing entries. Check the Connect Muse AI section above.',
+                q: 'How do I connect Muse AI to fynd.money?',
+                a: 'Just like Claude or Cursor — create an MCP key in Connect AI, send the generated JSON config straight to Muse AI, and ask it to add fynd.money as a connector. Because Muse AI runs 24×7 as a live agent, you can also ask it to watch your transaction emails and draft entries automatically.',
               },
               {
                 q: 'Why don’t I see notification capture in the Play Store build?',

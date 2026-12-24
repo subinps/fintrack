@@ -617,6 +617,33 @@ export default function CloudEngineSettingsScreen() {
             />
           }
         />
+
+        {preset.howToGetKey?.length ? (
+          <View
+            style={{
+              borderRadius: radius.md,
+              backgroundColor: alpha(colors.primary, 0.06),
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: alpha(colors.primary, 0.18),
+              padding: space.md,
+              gap: 6,
+            }}
+          >
+            <Text variant="caption" color={colors.primaryStrong} style={{ fontWeight: '600' }}>
+              How to get {preset.id === 'openrouter' || preset.id === 'openai' || preset.id === 'anthropic' ? 'an' : 'a'} {preset.shortLabel} key
+            </Text>
+            {preset.howToGetKey.map((step, idx) => (
+              <View key={step} style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}>
+                <Text variant="caption" color={colors.primaryStrong} style={{ width: 14, fontWeight: '600' }}>
+                  {idx + 1}.
+                </Text>
+                <Text variant="caption" tone="muted" style={{ flex: 1, lineHeight: 17 }}>
+                  {step}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </Card>
 
       <Card padding={space.lg} style={{ gap: space.md }}>

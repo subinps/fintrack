@@ -914,7 +914,15 @@ export default function SetupModulesScreen() {
                 />
 
                 <View style={{ gap: space.sm }}>
-                  <SectionHeader title={`How to get a ${activeAiPreset.shortLabel} key`} />
+                  <SectionHeader
+                    title={`How to get ${
+                      activeAiPreset.id === 'openrouter' ||
+                      activeAiPreset.id === 'openai' ||
+                      activeAiPreset.id === 'anthropic'
+                        ? 'an'
+                        : 'a'
+                    } ${activeAiPreset.shortLabel} key`}
+                  />
                   <Card padding={space.lg} style={{ gap: space.sm }}>
                     {activeAiPreset.howToGetKey.map((step, idx) => (
                       <View

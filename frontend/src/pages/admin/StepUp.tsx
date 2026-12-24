@@ -50,6 +50,9 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
         setBusy(false);
         setPassword('');
         setOtp('');
+        setChallengeId(null);
+        setMaskedEmail('');
+        setMode(canUsePassword ? 'password' : 'otp');
         setMessage(null);
         const request = pending.current;
         pending.current = null;
@@ -61,9 +64,13 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
             return new Promise<string>((resolve, reject) => {
                 pending.current = { resolve, reject };
                 pendingBinding.current = binding;
+                setPassword('');
+                setOtp('');
+                setChallengeId(null);
+                setMaskedEmail('');
+                setMode(canUsePassword ? 'password' : 'otp');
                 setOpen(true);
                 setMessage(null);
-                if (!canUsePassword) setMode('otp');
             });
         },
         [canUsePassword]
@@ -158,6 +165,14 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
                                     className="h-11"
                                     required
                                 />
+                                <button
+                                    type="button"
+                                    onClick={() => void sendCode()}
+                                    className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                                    disabled={busy}
+                                >
+                                    Email me a code instead
+                                </button>
                             </div>
                         ) : (
                             <div className="space-y-1.5">
@@ -175,14 +190,29 @@ export function StepUpProvider({ children, canUsePassword }: { children: ReactNo
                                     placeholder="000000"
                                     maxLength={6}
                                 />
-                                <button
-                                    type="button"
-                                    onClick={sendCode}
-                                    className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                                    disabled={busy}
-                                >
-                                    {challengeId ? 'Send a new code' : 'Email me a code instead'}
-                                </button>
+                                <div className="flex items-center justify-between gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => void sendCode()}
+                                        className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                                        disabled={busy}
+                                    >
+                                        {challengeId ? 'Send a new code' : 'Email me a code instead'}
+                                    </button>
+                                    {canUsePassword ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setMode('password');
+                                                setMessage(null);
+                                            }}
+                                            className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                                            disabled={busy}
+                                        >
+                                            Use password instead
+                                        </button>
+                                    ) : null}
+                                </div>
                             </div>
                         )}
 

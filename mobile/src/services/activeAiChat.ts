@@ -26,6 +26,7 @@ export interface MobileTurnResult {
   hadWrites?: boolean;
   hadMemoryOps?: boolean;
   errorMessage?: string;
+  errorDetails?: string;
 }
 
 const listeners = new Set<() => void>();
@@ -319,7 +320,18 @@ export function runMobileChatTurnInBackground(params: {
       if (turnEpoch !== chatSessionEpoch) {
         return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Session ended.' };
       }
-      const msg = error instanceof Error && error.message.trim() ? error.message.trim() : 'Could not reach AI engine';
+      const axiosServerErr = (error as { response?: { data?: { error?: unknown; message?: unknown } } })?.response?.data;
+      const serverErrText =
+        typeof axiosServerErr?.error === 'string' && axiosServerErr.error.trim()
+          ? axiosServerErr.error.trim()
+          : typeof axiosServerErr?.message === 'string' && axiosServerErr.message.trim()
+            ? axiosServerErr.message.trim()
+            : '';
+      const rawDetails = (error as { errorDetails?: unknown })?.errorDetails;
+      const errorDetails = typeof rawDetails === 'string' && rawDetails.trim() ? rawDetails.trim() : undefined;
+      const msg =
+        serverErrText ||
+        (error instanceof Error && error.message.trim() ? error.message.trim() : 'Could not reach AI engine');
       const cancelled = controller.signal.aborted || isUserCancelledError(msg);
       if (cancelled) {
         const cancelBubble: PersistedChatBubble = {
@@ -361,6 +373,7 @@ export function runMobileChatTurnInBackground(params: {
         content: msg,
         createdAt: Date.now(),
         isError: true,
+        ...(errorDetails ? { errorDetails } : {}),
         ...(params.retryShareId ? { retryShareId: params.retryShareId } : {}),
       };
       const currentLive = liveMessagesByChat.get(targetChatId) ?? history;
@@ -387,6 +400,7 @@ export function runMobileChatTurnInBackground(params: {
         executedTools: [],
         pendingActions: [],
         errorMessage: msg,
+        ...(errorDetails ? { errorDetails } : {}),
       };
     } finally {
       if (inFlightController === controller) {

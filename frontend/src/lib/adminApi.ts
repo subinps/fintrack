@@ -349,9 +349,19 @@ export interface StepUpBinding {
 
 /** The binding a 403 STEP_UP_REQUIRED response asks for, when it names one. */
 export function stepUpBindingHint(error: unknown): StepUpBinding | null {
-    const data = (error as { response?: { data?: { action?: string; targetId?: string; binding?: { action?: string; targetId?: string } } } })
-        ?.response?.data;
-    const hint = data?.binding ?? data;
+    const data = (
+        error as {
+            response?: {
+                data?: {
+                    action?: string;
+                    targetId?: string;
+                    binding?: { action?: string; targetId?: string };
+                    stepUp?: { action?: string; targetId?: string };
+                };
+            };
+        }
+    )?.response?.data;
+    const hint = data?.stepUp ?? data?.binding ?? data;
     return hint?.action ? { action: hint.action, targetId: hint.targetId } : null;
 }
 

@@ -99,6 +99,7 @@ export function ResetPasswordPage() {
                                     <Input
                                         id="newPassword"
                                         type={showNew ? 'text' : 'password'}
+                                        hidePasswordToggle
                                         autoComplete="new-password"
                                         value={newPassword}
                                         onChange={(e) => setNewPassword(e.target.value)}
@@ -127,6 +128,7 @@ export function ResetPasswordPage() {
                                     <Input
                                         id="confirmPassword"
                                         type={showConfirm ? 'text' : 'password'}
+                                        hidePasswordToggle
                                         autoComplete="new-password"
                                         value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}

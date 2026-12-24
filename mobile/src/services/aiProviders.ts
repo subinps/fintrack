@@ -2,8 +2,8 @@ import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
 export type CloudProviderId =
-  | 'gemini'
   | 'openrouter'
+  | 'gemini'
   | 'nvidia'
   | 'openai'
   | 'anthropic'
@@ -30,24 +30,6 @@ export interface CloudProviderPreset {
 
 export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
   {
-    id: 'gemini',
-    label: 'Google Gemini',
-    shortLabel: 'Gemini',
-    defaultModel: 'gemini-2.5-flash',
-    defaultVisionModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
-    requiresApiKey: true,
-    supportsBaseUrl: false,
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyPortalLabel: 'Get free Gemini key',
-    howToGetKey: [
-      'Open Google AI Studio and sign in with Google.',
-      'Tap "Create API key" (free tier works great for personal finance).',
-      'Copy the key starting with AIza… and paste it below.',
-    ],
-    hint: 'Fast, generous free tier via Google AI Studio.',
-  },
-  {
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
@@ -66,11 +48,31 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     keyUrl: 'https://openrouter.ai/keys',
     keyPortalLabel: 'Get OpenRouter key',
     howToGetKey: [
-      'Sign in at openrouter.ai and open Keys.',
-      'Create a key and paste it below - no Base URL setup needed.',
-      'Uses openrouter/free for both text & vision by default, or pick any live model.',
+      'Open openrouter.ai and sign in (Google, GitHub, or email works — free account).',
+      'Tap your profile menu → Keys (or open openrouter.ai/keys) → Create Key.',
+      'Give it a name like "fynd.money" (optional: set a credit cap, or leave it at $0 to use free models only).',
+      'Copy the key starting with sk-or-v1-… right away (shown once) and paste it below.',
+      'Keep openrouter/free selected to automatically route both chat and receipts to available free models — no Base URL needed.',
     ],
-    hint: 'Free Router (text & vision) + live model catalog with one key.',
+    hint: 'Recommended: Free Router (text & vision) + live model catalog with one key.',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    defaultVisionModel: 'gemini-3.8-flash',
+    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get free Gemini key',
+    howToGetKey: [
+      'Open Google AI Studio and sign in with Google.',
+      'Tap "Create API key" (free tier works great for personal finance).',
+      'Copy the key starting with AIza… and paste it below.',
+    ],
+    hint: 'Fast, generous free tier via Google AI Studio.',
   },
   {
     id: 'nvidia',
@@ -475,7 +477,7 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   ) {
     return candidate;
   }
-  return 'gemini';
+  return 'openrouter';
 }
 
 export async function setActiveAiEngine(
@@ -489,6 +491,24 @@ export async function setActiveAiEngine(
   if (!options?.skipSync) {
     void pushAiSettingsToServer();
   }
+}
+
+const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+const RETIRED_GEMINI_MODELS = new Set([
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-001',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-pro',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+]);
+
+function normalizeGeminiModel(model: string | undefined): string {
+  const trimmed = (model ?? '').trim();
+  if (!trimmed || RETIRED_GEMINI_MODELS.has(trimmed)) return GEMINI_DEFAULT_MODEL;
+  return trimmed;
 }
 
 const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
@@ -528,8 +548,18 @@ export async function getProviderCredentials(provider: CloudProviderId): Promise
     (storedVisionModel ?? preset.defaultVisionModel).trim() || preset.defaultVisionModel;
   return {
     apiKey: (storedKey ?? legacyGemini ?? '').trim(),
-    model: provider === 'nvidia' ? normalizeNvidiaModel(rawModel) : rawModel,
-    visionModel: provider === 'nvidia' ? normalizeNvidiaModel(rawVision) : rawVision,
+    model:
+      provider === 'nvidia'
+        ? normalizeNvidiaModel(rawModel)
+        : provider === 'gemini'
+          ? normalizeGeminiModel(rawModel)
+          : rawModel,
+    visionModel:
+      provider === 'nvidia'
+        ? normalizeNvidiaModel(rawVision)
+        : provider === 'gemini'
+          ? normalizeGeminiModel(rawVision)
+          : rawVision,
     baseUrl: (storedUrl ?? preset.defaultBaseUrl ?? '').trim(),
   };
 }

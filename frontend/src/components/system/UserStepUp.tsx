@@ -35,8 +35,11 @@ export function useUserStepUp() {
   const close = useCallback((error?: Error) => {
     setBinding(null);
     setBusy(false);
+    setMode('password');
     setPassword('');
     setOtp('');
+    setChallengeId(null);
+    setMaskedEmail('');
     setMessage(null);
     const request = pending.current;
     pending.current = null;
@@ -48,6 +51,10 @@ export function useUserStepUp() {
       pending.current = { resolve, reject };
       setBinding(nextBinding);
       setMode('password');
+      setPassword('');
+      setOtp('');
+      setChallengeId(null);
+      setMaskedEmail('');
       setMessage(null);
     });
   }, []);
@@ -81,6 +88,8 @@ export function useUserStepUp() {
       setBusy(false);
       setPassword('');
       setOtp('');
+      setChallengeId(null);
+      setMaskedEmail('');
       request?.resolve(grant);
     } catch (error) {
       const info = extractServerError(error, 'That did not work. Try again.');
@@ -101,9 +110,10 @@ export function useUserStepUp() {
     try {
       const result = await requestUserStepUpOtp(binding);
       setChallengeId(result.challengeId);
-      setMaskedEmail(result.maskedEmail);
+      setMaskedEmail(result.maskedEmail ?? '');
       setMode('otp');
-      setMessage(`Code sent to ${result.maskedEmail}. It expires in ${Math.max(1, Math.round(result.expiresInSeconds / 60))} minutes.`);
+      const target = result.maskedEmail ? ` to ${result.maskedEmail}` : '';
+      setMessage(`Code sent${target}. It expires in ${Math.max(1, Math.round(result.expiresInSeconds / 60))} minutes.`);
     } catch (error) {
       setMessage(extractServerError(error, 'Could not send the code.').message);
     } finally {
@@ -163,14 +173,27 @@ export function useUserStepUp() {
                 placeholder="000000"
                 maxLength={6}
               />
-              <button
-                type="button"
-                onClick={() => void sendCode()}
-                className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                disabled={busy}
-              >
-                {challengeId ? 'Send a new code' : 'Email me a code'}
-              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void sendCode()}
+                  className="text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  disabled={busy}
+                >
+                  {challengeId ? 'Send a new code' : 'Email me a code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('password');
+                    setMessage(null);
+                  }}
+                  className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  disabled={busy}
+                >
+                  Use password instead
+                </button>
+              </div>
             </div>
           )}
           {message ? (

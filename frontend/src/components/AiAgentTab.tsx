@@ -2084,6 +2084,7 @@ export function AiAgentWorkspace({
                   <Input
                     id={compact ? 'ai-api-key-drawer' : 'ai-api-key'}
                     type={showApiKey ? 'text' : 'password'}
+                    hidePasswordToggle
                     value={activeEntry.apiKey}
                     onChange={(e) => updateActiveEntry({ apiKey: e.target.value })}
                     onBlur={() => {

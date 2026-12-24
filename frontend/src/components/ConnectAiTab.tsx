@@ -189,8 +189,7 @@ function KeyEditorDialog({
     if (!open) return;
     if (editing) {
       setName(editing.name);
-      // Legacy keys without an expiry must pick one now (max a year).
-      setExpiry(editing.expiresAt ? 'keep' : '365');
+      setExpiry('keep');
       setWriteMode(editing.writeMode);
       setCanWrite(editing.scopes.includes('write:transactions'));
       setAllowList(editing.accountAllowList ?? []);
@@ -221,7 +220,7 @@ function KeyEditorDialog({
             scopes: [...scopes],
             writeMode,
             accountAllowList: allowList,
-            ...(expiry === 'keep' ? {} : { expiresInDays: Number(expiry) }),
+            ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
             ...(grant ? { stepUp: grant } : {}),
           }),
         );
@@ -235,7 +234,7 @@ function KeyEditorDialog({
           name: name.trim(),
           scopes: [...scopes],
           writeMode,
-          expiresInDays: Number(expiry),
+          expiresInDays: expiry === 'never' ? null : Number(expiry),
           accountAllowList: allowList,
           ...(grant ? { stepUp: grant } : {}),
         }),
@@ -284,13 +283,16 @@ function KeyEditorDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {isEditing && editing?.expiresAt ? (
-                      <SelectItem value="keep">Keep ({dateTime(editing.expiresAt)})</SelectItem>
+                    {isEditing ? (
+                      <SelectItem value="keep">
+                        {editing?.expiresAt ? `Keep (${dateTime(editing.expiresAt)})` : 'Keep (never expires)'}
+                      </SelectItem>
                     ) : null}
                     <SelectItem value="30">In 30 days</SelectItem>
                     <SelectItem value="90">In 90 days</SelectItem>
                     <SelectItem value="180">In 6 months</SelectItem>
                     <SelectItem value="365">In a year</SelectItem>
+                    <SelectItem value="never">Never expires</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

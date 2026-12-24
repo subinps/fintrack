@@ -109,14 +109,26 @@ export default function ConnectAiScreen() {
   const [stepUpPassword, setStepUpPassword] = useState('');
   const [stepUpOtp, setStepUpOtp] = useState('');
   const [stepUpChallengeId, setStepUpChallengeId] = useState<string | null>(null);
+  const [stepUpMaskedEmail, setStepUpMaskedEmail] = useState<string | null>(null);
   const [stepUpBusy, setStepUpBusy] = useState(false);
   const [stepUpError, setStepUpError] = useState<string | null>(null);
 
-  const openStepUpPrompt = (error: unknown, fallback: StepUpBinding, retry: (grant: StepUpGrant) => Promise<void>) => {
+  const resetStepUpState = () => {
     setStepUpPassword('');
     setStepUpOtp('');
     setStepUpChallengeId(null);
+    setStepUpMaskedEmail(null);
     setStepUpError(null);
+    setStepUpBusy(false);
+  };
+
+  const closeStepUpPrompt = () => {
+    setStepUpPrompt(null);
+    resetStepUpState();
+  };
+
+  const openStepUpPrompt = (error: unknown, fallback: StepUpBinding, retry: (grant: StepUpGrant) => Promise<void>) => {
+    resetStepUpState();
     setStepUpPrompt({ binding: stepUpBindingFromError(error, fallback), retry });
   };
 
@@ -127,9 +139,15 @@ export default function ConnectAiScreen() {
     try {
       const res = await requestUserStepUpOtp(stepUpPrompt.binding);
       setStepUpChallengeId(res.challengeId);
-      snackbar.show({ message: 'Verification code emailed — check your inbox' });
-    } catch {
-      setStepUpError('Could not email a code. Try your password instead.');
+      setStepUpMaskedEmail(res.maskedEmail ?? null);
+      snackbar.show({
+        message: res.maskedEmail
+          ? `Verification code sent to ${res.maskedEmail}`
+          : 'Verification code emailed — check your inbox',
+      });
+    } catch (error) {
+      const body = (error as { response?: { data?: { error?: string } } })?.response?.data;
+      setStepUpError(body?.error ?? 'Could not email a verification code.');
     } finally {
       setStepUpBusy(false);
     }
@@ -145,7 +163,7 @@ export default function ConnectAiScreen() {
         : { password: stepUpPassword };
       const grant = await requestUserStepUp(stepUpPrompt.binding, credential);
       const retry = stepUpPrompt.retry;
-      setStepUpPrompt(null);
+      closeStepUpPrompt();
       await retry(grant);
     } catch (error) {
       const body = (error as { response?: { data?: { code?: string; error?: string } } })?.response?.data;
@@ -202,7 +220,7 @@ export default function ConnectAiScreen() {
           scopes,
           writeMode,
           accountAllowList: allowList,
-          ...(expiry === 'never' || expiry === 'keep' ? {} : { expiresInDays: Number(expiry) }),
+          ...(expiry === 'keep' ? {} : { expiresInDays: expiry === 'never' ? null : Number(expiry) }),
           ...(stepUp ? { stepUp } : {}),
         });
         setCreated(token);
@@ -598,14 +616,14 @@ export default function ConnectAiScreen() {
 
       <Sheet
         visible={stepUpPrompt !== null}
-        onClose={() => setStepUpPrompt(null)}
+        onClose={closeStepUpPrompt}
         title="Confirm it's you"
         description="Token changes need a fresh identity check. Enter your password, or use a code emailed to you."
       >
         <View style={{ gap: space.md }}>
           {stepUpChallengeId ? (
             <TextField
-              label="Emailed code"
+              label={stepUpMaskedEmail ? `Code sent to ${stepUpMaskedEmail}` : 'Emailed code'}
               value={stepUpOtp}
               onChangeText={setStepUpOtp}
               placeholder="6-digit code"

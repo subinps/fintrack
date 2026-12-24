@@ -70,8 +70,8 @@ export interface CreateTokenPayload {
   name: string;
   scopes: McpScope[];
   writeMode: McpWriteMode;
-  /** Tokens always expire: default 90 days, capped at 365. */
-  expiresInDays?: number;
+  /** Default 90 days, max 365 days, or null for never expiring. */
+  expiresInDays?: number | null;
   accountAllowList?: number[];
   stepUp?: StepUpGrant;
 }
@@ -81,7 +81,7 @@ export interface UpdateTokenPayload {
   name?: string;
   scopes?: McpScope[];
   writeMode?: McpWriteMode;
-  expiresInDays?: number;
+  expiresInDays?: number | null;
   accountAllowList?: number[];
   stepUp?: StepUpGrant;
 }

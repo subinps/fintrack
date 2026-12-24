@@ -34,7 +34,7 @@ const errorBody = (error: unknown): StepUpErrorBody | undefined =>
 export function isStepUpRequiredError(error: unknown): boolean {
   const status = (error as { response?: { status?: number } })?.response?.status;
   const code = errorBody(error)?.code ?? '';
-  return status === 403 && code.includes('STEP_UP');
+  return status === 403 && code === 'STEP_UP_REQUIRED';
 }
 
 /** Prefer the server's binding hint over the client's guess. */

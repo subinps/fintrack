@@ -79,19 +79,6 @@ export interface ProviderPreset {
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
     {
-        id: 'gemini',
-        label: 'Google Gemini',
-        shortLabel: 'Gemini',
-        defaultModel: 'gemini-2.5-flash',
-        defaultVisionModel: 'gemini-2.5-flash',
-        suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
-        requiresApiKey: true,
-        supportsBaseUrl: false,
-        keyUrl: 'https://aistudio.google.com/apikey',
-        keyPortalLabel: 'Get Gemini API key',
-        hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
-    },
-    {
         id: 'openrouter',
         label: 'OpenRouter',
         shortLabel: 'OpenRouter',
@@ -109,7 +96,20 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
         defaultBaseUrl: 'https://openrouter.ai/api/v1',
         keyUrl: 'https://openrouter.ai/keys',
         keyPortalLabel: 'Get OpenRouter key',
-        hint: 'Uses OpenRouter Free Router (text & vision) by default, or pick any live model.',
+        hint: 'Recommended: Free Router (text & vision) + live catalog of free & paid models with one key.',
+    },
+    {
+        id: 'gemini',
+        label: 'Google Gemini',
+        shortLabel: 'Gemini',
+        defaultModel: 'gemini-3.8-flash',
+        defaultVisionModel: 'gemini-3.8-flash',
+        suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+        requiresApiKey: true,
+        supportsBaseUrl: false,
+        keyUrl: 'https://aistudio.google.com/apikey',
+        keyPortalLabel: 'Get Gemini API key',
+        hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
     },
     {
         id: 'nvidia',
@@ -367,6 +367,26 @@ async function fetchOpenRouterVisionFallbacks(
     } catch {
         return fallbacks.filter((id) => id !== excludeModel);
     }
+}
+
+const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+
+/** Previous Gemini API model IDs that are deprecated/shut down or removed from AI Studio. */
+export const RETIRED_GEMINI_MODELS = new Set([
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-001',
+    'gemini-2.0-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-pro',
+    'gemini-1.5-flash',
+    'gemini-1.5-pro',
+]);
+
+export function normalizeGeminiModel(model: string | undefined): string {
+    const trimmed = (model ?? '').trim();
+    if (!trimmed || RETIRED_GEMINI_MODELS.has(trimmed)) return GEMINI_DEFAULT_MODEL;
+    return trimmed;
 }
 
 const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
@@ -767,7 +787,7 @@ async function callOpenAiCompatibleTurn(
         }
         if (!attempt.ok) {
             throw new Error(
-                `Model "${model}" does not support image input. Choose a vision-capable model (such as Gemini 2.5 Flash, GPT-4.1 mini, Claude, or OpenRouter google/gemini-2.5-flash) in AI Setup.`,
+                `Model "${model}" does not support image input. Choose a vision-capable model (such as OpenRouter openrouter/free, Gemini 3.8 Flash, GPT-4.1 mini, or Claude) in AI Setup.`,
             );
         }
     } else if (!attempt.ok) {
@@ -950,7 +970,7 @@ export async function callProviderTurn(params: {
     }
 
     if (config.provider === 'gemini') {
-        return callGeminiTurn(apiKey, chosenModel, messages, tools, fetchImpl);
+        return callGeminiTurn(apiKey, normalizeGeminiModel(chosenModel), messages, tools, fetchImpl);
     }
 
     if (config.provider === 'anthropic') {

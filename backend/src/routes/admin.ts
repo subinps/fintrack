@@ -40,7 +40,7 @@ import {
 } from '../lib/attachment-store';
 import { flushMetrics, getTrafficSummary, pendingMetricCount, pruneMetrics } from '../lib/admin-metrics';
 import { QUEUES, enqueue, isQueueStarted, queueDetails, queueHealth, type QueueName } from '../lib/queue';
-import { queueEmail } from '../services/email-queue';
+import { sendMailDetailed } from '../lib/mailer';
 import { renderAuthEmail } from '../lib/email';
 import { extractClientIp } from '../lib/session-device';
 
@@ -232,9 +232,11 @@ router.post('/step-up/otp', stepUpIssuanceLimiter, async (req: AuthRequest, res)
         expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
         securityNote: 'If this was not you, change your password and review the admin audit log immediately.',
     });
-    await queueEmail(actor.email, 'Your fynd.money admin verification code', html).catch((err) => {
-        logger.warn({ err }, 'admin step-up email failed to queue');
-    });
+    const delivery = await sendMailDetailed(actor.email, 'Your fynd.money admin verification code', html);
+    if (!delivery.ok) {
+        logger.warn({ err: delivery.error }, 'admin step-up email failed to send');
+        return error(res, 503, `Could not send verification email (${delivery.error || 'SMTP unavailable'}).`, 'EMAIL_SEND_FAILED');
+    }
     res.json({ challengeId: challenge.id, expiresInSeconds: OTP_TTL_SECONDS, maskedEmail: maskEmail(actor.email) });
 });
 

@@ -882,6 +882,51 @@ function isLocalOrPrivateBaseUrl(rawUrl?: string): boolean {
   }
 }
 
+export interface DetailedAiError extends Error {
+  errorDetails?: string;
+}
+
+function buildDetailedAiError(
+  friendlyMessage: string,
+  meta: Record<string, string | number | boolean | null | undefined>,
+): DetailedAiError {
+  const err = new Error(friendlyMessage) as DetailedAiError;
+  const lines = Object.entries(meta)
+    .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+    .map(([k, v]) => `${k}: ${String(v)}`);
+  err.errorDetails = lines.join('\n');
+  return err;
+}
+
+function extractAxiosErrorInfo(err: unknown): {
+  status?: number;
+  serverError?: string;
+  serverCode?: string;
+  rawMessage: string;
+} {
+  const ax = err as {
+    message?: string;
+    code?: string;
+    response?: { status?: number; data?: { error?: unknown; message?: unknown; code?: unknown } };
+  };
+  const rawMessage = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  const status = typeof ax?.response?.status === 'number' ? ax.response.status : undefined;
+  const data = ax?.response?.data;
+  const serverError =
+    typeof data?.error === 'string' && data.error.trim()
+      ? data.error.trim()
+      : typeof data?.message === 'string' && data.message.trim()
+        ? data.message.trim()
+        : undefined;
+  const serverCode =
+    typeof data?.code === 'string' && data.code.trim()
+      ? data.code.trim()
+      : typeof ax?.code === 'string' && ax.code.trim()
+        ? ax.code.trim()
+        : undefined;
+  return { status, serverError, serverCode, rawMessage };
+}
+
 export async function runMobileAgentTurn(
   messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>,
   onStatus?: (text: string) => void,
@@ -903,10 +948,21 @@ export async function runMobileAgentTurn(
   const effectiveWritePolicy = options?.writePolicy ?? config.writePolicy;
   const effectiveWriteMode = options?.writeMode ?? config.writeMode;
   const autonomous = Boolean(options?.autonomous);
-  const hasImages = effectiveMessages.some((m) => (m.images?.length ?? 0) > 0);
+  const attachedImages = effectiveMessages.flatMap((m) => m.images ?? []);
+  const hasImages = attachedImages.length > 0;
+  const totalImageKB = Math.round(
+    attachedImages.reduce((sum, img) => sum + ((img.base64?.length ?? 0) * 0.75) / 1024, 0),
+  );
   const routedModel = hasImages ? config.visionModel || config.model : config.model;
   const isLocalCustomHost =
     config.provider === 'openai_compatible' && isLocalOrPrivateBaseUrl(config.baseUrl);
+  const safeBaseHost = (() => {
+    try {
+      return config.baseUrl ? new URL(config.baseUrl).host : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
 
   let result: MobileAgentTurnResult;
 
@@ -915,7 +971,11 @@ export async function runMobileAgentTurn(
   if (!offline && !isLocalCustomHost) {
     const preset = getCloudProviderPreset(config.provider);
     if (preset.requiresApiKey && !config.apiKey) {
-      throw new Error(`Add your ${preset.label} API key in AI Settings.`);
+      throw buildDetailedAiError(`Add your ${preset.label} API key in AI Settings.`, {
+        Provider: preset.label,
+        Model: routedModel,
+        Reason: 'Missing API key',
+      });
     }
     onStatus?.(
       hasImages
@@ -958,51 +1018,108 @@ export async function runMobileAgentTurn(
         cancelErr.name = 'AbortError';
         throw cancelErr;
       }
-      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
-      const status = (err as { response?: { status?: number } })?.response?.status;
+      const info = extractAxiosErrorInfo(err);
       const isTransportErr =
-        !status && /network error|network request failed|timeout|econnreset|etimedout/i.test(rawMsg);
+        !info.status &&
+        /network error|network request failed|timeout|econnreset|etimedout/i.test(info.rawMessage);
       if (hasImages && isTransportErr) {
         // Fallback direct to provider if server proxy is transiently unreachable.
         onStatus?.(`Retrying directly with ${preset.shortLabel}…`);
-        result = await runDirectCloudLoop({
-          provider: config.provider,
-          apiKey: config.apiKey,
-          model: routedModel,
-          baseUrl: config.baseUrl,
-          offline,
-          messages: effectiveMessages,
-          memories,
-          writePolicy: effectiveWritePolicy,
-          writeMode: effectiveWriteMode,
-          autonomous,
-          onStatus,
-          signal: options?.signal,
-        });
+        try {
+          result = await runDirectCloudLoop({
+            provider: config.provider,
+            apiKey: config.apiKey,
+            model: routedModel,
+            baseUrl: config.baseUrl,
+            offline,
+            messages: effectiveMessages,
+            memories,
+            writePolicy: effectiveWritePolicy,
+            writeMode: effectiveWriteMode,
+            autonomous,
+            onStatus,
+            signal: options?.signal,
+          });
+        } catch (fallbackErr) {
+          const fbMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr ?? 'Unknown error');
+          throw buildDetailedAiError(fbMsg, {
+            Provider: preset.label,
+            Model: routedModel,
+            Host: safeBaseHost,
+            Route: 'Server proxy -> Direct fallback',
+            'Proxy error': info.rawMessage,
+            'Direct error': fbMsg,
+            Images: `${attachedImages.length} (${totalImageKB} KB)`,
+            Time: new Date().toISOString(),
+          });
+        }
       } else if (isTransportErr) {
-        throw new Error(
-          `Network error reaching fynd.money server (${rawMsg}). Check your internet connection and retry.`,
+        throw buildDetailedAiError(
+          `Network error reaching fynd.money server (${info.rawMessage}). Check your internet connection and retry.`,
+          {
+            Provider: preset.label,
+            Model: routedModel,
+            Host: safeBaseHost,
+            Route: 'Server proxy (/api/ai/agent)',
+            'Error code': info.serverCode,
+            'Raw error': info.rawMessage,
+            Images: hasImages ? `${attachedImages.length} (${totalImageKB} KB)` : 'None',
+            Time: new Date().toISOString(),
+          },
         );
       } else {
-        throw err;
+        const display = info.serverError || info.rawMessage || 'AI request failed.';
+        throw buildDetailedAiError(display, {
+          Provider: preset.label,
+          Model: routedModel,
+          Host: safeBaseHost,
+          Route: 'Server proxy (/api/ai/agent)',
+          'HTTP status': info.status,
+          'Error code': info.serverCode,
+          'Server message': info.serverError,
+          'Raw error': info.rawMessage !== info.serverError ? info.rawMessage : undefined,
+          Images: hasImages ? `${attachedImages.length} (${totalImageKB} KB)` : 'None',
+          Time: new Date().toISOString(),
+        });
       }
     }
   } else {
     // Offline SQLite + Cloud BYOK, or local LAN/Ollama endpoint reachable only from phone
-    result = await runDirectCloudLoop({
-      provider: config.provider,
-      apiKey: config.apiKey,
-      model: routedModel,
-      baseUrl: config.baseUrl,
-      offline,
-      messages: effectiveMessages,
-      memories,
-      writePolicy: effectiveWritePolicy,
-      writeMode: effectiveWriteMode,
-      autonomous,
-      onStatus,
-      signal: options?.signal,
-    });
+    try {
+      result = await runDirectCloudLoop({
+        provider: config.provider,
+        apiKey: config.apiKey,
+        model: routedModel,
+        baseUrl: config.baseUrl,
+        offline,
+        messages: effectiveMessages,
+        memories,
+        writePolicy: effectiveWritePolicy,
+        writeMode: effectiveWriteMode,
+        autonomous,
+        onStatus,
+        signal: options?.signal,
+      });
+    } catch (directErr) {
+      if (options?.signal?.aborted) {
+        const cancelErr = new Error('Request cancelled.');
+        cancelErr.name = 'AbortError';
+        throw cancelErr;
+      }
+      const info = extractAxiosErrorInfo(directErr);
+      const display = info.serverError || info.rawMessage || 'Direct AI request failed.';
+      throw buildDetailedAiError(display, {
+        Provider: getCloudProviderPreset(config.provider).label,
+        Model: routedModel,
+        Host: safeBaseHost,
+        Route: offline ? 'Offline direct' : 'Local custom host direct',
+        'HTTP status': info.status,
+        'Error code': info.serverCode,
+        'Raw error': info.rawMessage,
+        Images: hasImages ? `${attachedImages.length} (${totalImageKB} KB)` : 'None',
+        Time: new Date().toISOString(),
+      });
+    }
   }
 
   if (result.memoryOperations?.length) {

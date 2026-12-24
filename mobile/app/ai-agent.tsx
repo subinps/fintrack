@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   TextInput,
   View,
@@ -155,6 +156,7 @@ interface ChatBubble {
   skippedActionIds?: string[];
   postedDraftIds?: number[];
   isError?: boolean;
+  errorDetails?: string;
   retryShareId?: string;
 }
 
@@ -955,6 +957,7 @@ export default function AiAgentScreen() {
   const [historySheetOpen, setHistorySheetOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | 'SHARE' | 'CHAT'>('ALL');
   const [failedThumbUris, setFailedThumbUris] = useState<Record<string, boolean>>({});
+  const [expandedErrorIds, setExpandedErrorIds] = useState<Record<string, boolean>>({});
   const visibleMessages = useMemo(() => messages.filter((msg) => msg.id !== 'welcome'), [messages]);
   const draft = chatSnapshot.draft;
   const setDraft = setActiveChatDraft;
@@ -2492,7 +2495,83 @@ export default function AiAgentScreen() {
                               </Text>
                             </Pressable>
                           ) : null}
+                          {!errMeta.isCancel ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() =>
+                                setExpandedErrorIds((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                              }
+                              style={({ pressed }) => [
+                                styles.errorSecondaryPill,
+                                {
+                                  backgroundColor: colors.card,
+                                  borderColor: alpha(colors.foreground, dark ? 0.16 : 0.12),
+                                  opacity: pressed ? 0.8 : 1,
+                                },
+                              ]}
+                            >
+                              <Text variant="caption" color={colors.foreground} style={{ fontWeight: '600' }}>
+                                {expandedErrorIds[msg.id] ? 'Hide details' : 'Error details'}
+                              </Text>
+                            </Pressable>
+                          ) : null}
                         </View>
+                        {!errMeta.isCancel && expandedErrorIds[msg.id] ? (
+                          <View
+                            style={{
+                              borderRadius: radius.sm,
+                              borderWidth: StyleSheet.hairlineWidth,
+                              borderColor: alpha(errTone, 0.35),
+                              backgroundColor: alpha(colors.background, dark ? 0.55 : 0.72),
+                              padding: space.sm + 2,
+                              gap: space.xs + 2,
+                            }}
+                          >
+                            <Text
+                              variant="caption"
+                              selectable
+                              style={{
+                                fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                                fontSize: 11,
+                                lineHeight: 16,
+                                color: colors.foreground,
+                              }}
+                            >
+                              {msg.errorDetails ? `${msg.errorDetails}\nError: ${msg.content}` : msg.content}
+                            </Text>
+                            <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => {
+                                  const full = msg.errorDetails
+                                    ? `${msg.errorDetails}\nError: ${msg.content}`
+                                    : msg.content;
+                                  void Share.share({
+                                    title: 'fynd.money AI Error Details',
+                                    message: full,
+                                  });
+                                }}
+                                style={({ pressed }) => [
+                                  styles.errorSecondaryPill,
+                                  {
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    backgroundColor: colors.card,
+                                    borderColor: alpha(colors.foreground, dark ? 0.16 : 0.12),
+                                    paddingVertical: 5,
+                                    opacity: pressed ? 0.8 : 1,
+                                  },
+                                ]}
+                              >
+                                <Ionicons name="share-outline" size={13} color={colors.foreground} />
+                                <Text variant="caption" color={colors.foreground} style={{ fontWeight: '600' }}>
+                                  Copy / Share error
+                                </Text>
+                              </Pressable>
+                            </View>
+                          </View>
+                        ) : null}
                       </View>
                     ) : (
                       <View

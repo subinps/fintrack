@@ -15,7 +15,7 @@ import {
     normalizeEmail,
     SignupDisabledError,
 } from '../lib/auth-users';
-import { DeleteOtpError, generateDeleteAccountOtpChallenge, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
+import { DeleteOtpError, generateDeleteAccountOtpChallenge, maskEmailAddress, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
 import { resolveApiOrigin, resolveRequestOrigin, resolveWebOrigin } from '../lib/request-origin';
@@ -1884,23 +1884,30 @@ router.post('/step-up/otp', authenticateToken, otpSendLimiter, async (req: AuthR
         },
         select: { id: true },
     });
-    await queueEmail(
-        user.email,
-        'Your fynd.money verification code',
-        renderAuthEmail({
-            badge: 'Security check',
-            tone: 'amber',
-            preheader: 'Use this code to verify your sensitive action in fynd.money.',
-            title: 'Verify this action',
-            greeting: `Hi ${user.name},`,
-            paragraphs: ['We received a request to confirm a sensitive action on your fynd.money account. Enter the 6-digit code below to continue.'],
-            otpCode: code,
-            otpLabel: 'Security verification code',
-            expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
-            securityNote: 'If this was not you, change your password and review your API tokens and active sessions.',
-        }),
-    );
-    res.json({ challengeId: challenge.id, expiresInSeconds: 600 });
+    const emailHtml = renderAuthEmail({
+        badge: 'Security check',
+        tone: 'amber',
+        preheader: 'Use this code to verify your sensitive action in fynd.money.',
+        title: 'Verify this action',
+        greeting: `Hi ${user.name},`,
+        paragraphs: ['We received a request to confirm a sensitive action on your fynd.money account. Enter the 6-digit code below to continue.'],
+        otpCode: code,
+        otpLabel: 'Security verification code',
+        expiryNotice: 'This verification code expires in 10 minutes and can only be used once.',
+        securityNote: 'If this was not you, change your password and review your API tokens and active sessions.',
+    });
+    const delivery = await sendMailDetailed(user.email, 'Your fynd.money verification code', emailHtml);
+    if (!delivery.ok) {
+        const userWithPw = await prisma.user.findUnique({ where: { id: user.id }, select: { hasPassword: true } });
+        const hint = userWithPw?.hasPassword
+            ? ' You can verify with your password instead.'
+            : ' Configure SMTP on the server or create a password in Profile first.';
+        return res.status(503).json({
+            error: `Could not send verification email (${delivery.error || 'SMTP unavailable'}).${hint}`,
+            code: 'EMAIL_SEND_FAILED',
+        });
+    }
+    res.json({ challengeId: challenge.id, expiresInSeconds: 600, maskedEmail: maskEmailAddress(user.email) });
 });
 
 router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest, res) => {
@@ -1915,21 +1922,27 @@ router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest,
     });
     if (!user) return res.status(401).json({ error: 'Unknown account' });
 
+    const accountKey = normalizeEmail(user.email);
     const clientIp = extractClientIp(req);
-    const gate = await checkLoginGate(normalizeEmail(user.email), clientIp);
+    const fallbackKey = `${accountKey}|${clientIp}`;
+    const gate = await checkLoginGate(accountKey, clientIp);
     if (!gate.allowed) {
         return res.status(429).json({ error: 'Too many failed attempts. Try again in a few minutes.', code: 'LOCKED' });
     }
 
     let verified = false;
+    let failureMessage = 'That password or code is not correct.';
     if (parsed.data.password) {
         if (!user.hasPassword) {
             return res.status(400).json({ error: 'This account signs in with Google. Use the emailed code instead.', code: 'STEP_UP_USE_OTP' });
         }
         verified = await bcrypt.compare(parsed.data.password, user.password);
+        if (!verified) failureMessage = 'Incorrect password. Please try again.';
     } else if (parsed.data.otp) {
         const clean = parsed.data.otp.replace(/\s+/g, '');
-        if (/^\d{6}$/.test(clean)) {
+        if (!/^\d{6}$/.test(clean)) {
+            failureMessage = 'Enter the 6-digit verification code from your email.';
+        } else {
             const record = await prisma.otpChallenge.findFirst({
                 where: {
                     userId: user.id,
@@ -1941,7 +1954,11 @@ router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest,
                 orderBy: { createdAt: 'desc' },
                 select: { id: true, codeHash: true, attempts: true },
             });
-            if (record && record.attempts < USER_STEP_UP_OTP_MAX_ATTEMPTS) {
+            if (!record) {
+                failureMessage = 'Verification code expired or not found. Request a new code.';
+            } else if (record.attempts >= USER_STEP_UP_OTP_MAX_ATTEMPTS) {
+                failureMessage = 'Too many attempts for this code. Request a new code.';
+            } else {
                 // Atomic attempt claim before hash comparison: parallel guesses cannot race past the cap.
                 const attemptClaim = await prisma.otpChallenge.updateMany({
                     where: { id: record.id, consumedAt: null, attempts: { lt: USER_STEP_UP_OTP_MAX_ATTEMPTS } },
@@ -1957,19 +1974,26 @@ router.post('/step-up', authenticateToken, authLimiter, async (req: AuthRequest,
                             data: { consumedAt: new Date() },
                         });
                         verified = claimed.count === 1;
+                    } else {
+                        failureMessage = 'Incorrect verification code. Please check your email and try again.';
                     }
+                } else {
+                    failureMessage = 'Too many attempts for this code. Request a new code.';
                 }
             }
         }
+    } else {
+        return res.status(400).json({ error: 'Enter your password or emailed verification code.', code: 'VALIDATION_ERROR' });
     }
 
     if (!verified) {
-        recordLoginFailure(normalizeEmail(user.email));
-        await recordLoginFailureDb(normalizeEmail(user.email), clientIp);
-        return res.status(403).json({ error: 'That password or code is not correct.', code: 'STEP_UP_FAILED' });
+        recordLoginFailure(fallbackKey);
+        await recordLoginFailureDb(accountKey, clientIp);
+        return res.status(403).json({ error: failureMessage, code: 'STEP_UP_FAILED' });
     }
 
-    await clearLoginFailures(normalizeEmail(user.email), clientIp);
+    failedLogins.delete(fallbackKey);
+    await clearLoginFailures(accountKey, clientIp);
     const { token, expiresAt } = await issueBoundStepUpToken('user-stepup', user.id, {
         action: parsed.data.action,
         targetId: parsed.data.targetId ?? '',

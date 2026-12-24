@@ -66,6 +66,9 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
   const tone = isError ? colors.expense : isSuccess ? colors.income : colors.primary;
   const icon = isError ? 'alert-circle' : isSuccess ? 'checkmark-circle' : 'information-circle';
   const actions = buttons && buttons.length > 0 ? buttons : [{ text: 'OK', onPress: onClose }];
+  const hasRichText = message.includes('\n') || message.includes('•');
+  const stackActions = actions.length > 2 || actions.some((b) => b.text.length > 16);
+  const messageLines = hasRichText ? message.split('\n') : [];
 
   return (
     <Animated.View
@@ -78,19 +81,46 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
         accessibilityViewIsModal
         style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, cardAnim]}
       >
-        <View style={styles.body}>
-          <View style={[styles.icon, { backgroundColor: `${tone}22` }]}>
+        <View style={[styles.body, hasRichText && styles.bodyLeft]}>
+          <View style={[styles.icon, { backgroundColor: `${tone}22`, alignSelf: 'center' }]}>
             <Ionicons name={icon} size={28} color={tone} />
           </View>
-          <Text variant="h3" style={{ textAlign: 'center' }}>
+          <Text variant="h3" style={{ textAlign: 'center', alignSelf: 'stretch' }}>
             {title}
           </Text>
-          <Text variant="body" tone="muted" style={{ textAlign: 'center' }}>
-            {message}
-          </Text>
+          {hasRichText ? (
+            <View style={styles.richMessage}>
+              {messageLines.map((rawLine, idx) => {
+                const line = rawLine.trim();
+                if (!line) return <View key={`gap-${idx}`} style={{ height: 4 }} />;
+                if (line.startsWith('•') || line.startsWith('- ')) {
+                  const content = line.replace(/^[•-]\s*/, '');
+                  return (
+                    <View key={`bullet-${idx}`} style={styles.bulletRow}>
+                      <Text variant="body" color={tone} style={styles.bulletDot}>
+                        •
+                      </Text>
+                      <Text variant="caption" tone="muted" style={styles.bulletText}>
+                        {content}
+                      </Text>
+                    </View>
+                  );
+                }
+                return (
+                  <Text key={`para-${idx}`} variant="body" tone="muted" style={styles.richPara}>
+                    {line}
+                  </Text>
+                );
+              })}
+            </View>
+          ) : (
+            <Text variant="body" tone="muted" style={{ textAlign: 'center' }}>
+              {message}
+            </Text>
+          )}
         </View>
-        <View style={[styles.actions, { borderTopColor: colors.border }]}>
-          {actions.map((button, index) => {
+        <View style={[styles.actions, stackActions && styles.actionsStacked, { borderTopColor: colors.border }]}>
+          {(stackActions ? [...actions].reverse() : actions).map((button, index) => {
             const color =
               button.style === 'destructive'
                 ? colors.expense
@@ -109,11 +139,15 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
                 }}
                 style={({ pressed }) => [
                   styles.action,
-                  index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+                  stackActions && styles.actionStacked,
+                  index > 0 &&
+                    (stackActions
+                      ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }
+                      : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border }),
                   pressed && { backgroundColor: colors.surfaceStrong },
                 ]}
               >
-                <Text variant="label" color={color}>
+                <Text variant="label" color={color} style={{ textAlign: 'center' }}>
                   {button.text}
                 </Text>
               </Pressable>
@@ -136,6 +170,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   body: { paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.lg, gap: space.sm, alignItems: 'center' },
+  bodyLeft: { alignItems: 'stretch' },
+  richMessage: { gap: 6, marginTop: 2 },
+  richPara: { textAlign: 'left', lineHeight: 20 },
+  bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingRight: 4 },
+  bulletDot: { lineHeight: 19, fontWeight: '700' },
+  bulletText: { flex: 1, textAlign: 'left', lineHeight: 19 },
   icon: {
     width: 52,
     height: 52,
@@ -145,5 +185,7 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   actions: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  action: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  actionsStacked: { flexDirection: 'column' },
+  action: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.md },
+  actionStacked: { flex: 0, width: '100%' },
 });

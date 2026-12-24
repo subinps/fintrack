@@ -484,6 +484,7 @@ export function LoginPage() {
                                             id="password"
                                             name="password"
                                             type={showPassword ? 'text' : 'password'}
+                                            hidePasswordToggle
                                             autoComplete={isLogin ? 'current-password' : 'new-password'}
                                             value={password}
                                             onChange={(e) => setPassword(e.target.value)}

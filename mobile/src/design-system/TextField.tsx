@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Pressable,
   StyleProp,
   StyleSheet,
   TextInput,
@@ -57,6 +58,8 @@ export const TextField = React.memo(
     const wrapperRef = useRef<View | null>(null);
     const innerInputRef = useRef<TextInput | null>(null);
     const [focused, setFocused] = useState(false);
+    const [revealed, setRevealed] = useState(false);
+    const hasBuiltInPasswordToggle = Boolean(rest.secureTextEntry) && !trailing;
 
     const mergeInputRef = useCallback(
       (node: TextInput | null) => {
@@ -165,6 +168,7 @@ export const TextField = React.memo(
             disableFullscreenUI={rest.disableFullscreenUI ?? true}
             dataDetectorTypes={isNumeric ? 'none' : rest.dataDetectorTypes}
             {...rest}
+            secureTextEntry={hasBuiltInPasswordToggle ? !revealed : rest.secureTextEntry}
             {...inputValueProps}
             onChangeText={handleChangeText}
             textAlignVertical={rest.multiline ? 'top' : 'center'}
@@ -194,6 +198,25 @@ export const TextField = React.memo(
             ]}
           />
           {trailing}
+          {hasBuiltInPasswordToggle ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+              accessibilityState={{ selected: revealed }}
+              hitSlop={10}
+              onPress={() => setRevealed((prev) => !prev)}
+              style={({ pressed }) => ({
+                padding: 4,
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Ionicons
+                name={revealed ? 'eye-off-outline' : 'eye-outline'}
+                size={19}
+                color={colors.mutedForeground}
+              />
+            </Pressable>
+          ) : null}
           {suffix ? (
             <Text variant="label" tone="muted">
               {suffix}

@@ -299,19 +299,6 @@ export function applyMemoryMutations(current: string[], ops?: MemoryMutation[]):
 
 export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
   {
-    id: 'gemini',
-    label: 'Google Gemini',
-    shortLabel: 'Gemini',
-    defaultModel: 'gemini-2.5-flash',
-    defaultVisionModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
-    requiresApiKey: true,
-    supportsBaseUrl: false,
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyPortalLabel: 'Get Gemini API key',
-    hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
-  },
-  {
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
@@ -329,7 +316,20 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     keyUrl: 'https://openrouter.ai/keys',
     keyPortalLabel: 'Get OpenRouter key',
-    hint: 'Uses OpenRouter Free Router for both text & vision by default, or browse live models.',
+    hint: 'Recommended: Free Router (text & vision) + hundreds of free & paid models with one key. Visit openrouter.ai → Keys → Create Key (starts with sk-or-v1-…).',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    defaultVisionModel: 'gemini-3.8-flash',
+    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get Gemini API key',
+    hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
   },
   {
     id: 'nvidia',
@@ -398,23 +398,23 @@ export const DEFAULT_WEB_PROVIDERS: WebProviderPreset[] = [
 
 export function defaultStoredAiConfig(): StoredAiAgentConfig {
   return {
-    provider: 'gemini',
+    provider: 'openrouter',
     writePolicy: 'AUTO',
     writeMode: 'DRAFT',
     entries: {
-      gemini: {
-        apiKey: '',
-        hasApiKey: false,
-        model: 'gemini-2.5-flash',
-        visionModel: 'gemini-2.5-flash',
-        baseUrl: '',
-      },
       openrouter: {
         apiKey: '',
         hasApiKey: false,
         model: 'openrouter/free',
         visionModel: 'openrouter/free',
         baseUrl: 'https://openrouter.ai/api/v1',
+      },
+      gemini: {
+        apiKey: '',
+        hasApiKey: false,
+        model: 'gemini-3.8-flash',
+        visionModel: 'gemini-3.8-flash',
+        baseUrl: '',
       },
       nvidia: {
         apiKey: '',

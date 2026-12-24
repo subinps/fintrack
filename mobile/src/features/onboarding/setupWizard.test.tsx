@@ -115,7 +115,7 @@ describe('Interactive 5-step initial setup wizard', () => {
     await waitFor(() => expect(utils.getByText('Enable fynd.money AI')).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: /Enable AI assistant/i }));
     await waitFor(() => {
-      expect(utils.getByText('How to get a Gemini key')).toBeTruthy();
+      expect(utils.getByText('How to get an OpenRouter key')).toBeTruthy();
       expect(utils.getByPlaceholderText('Paste your API key')).toBeTruthy();
     });
     fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
