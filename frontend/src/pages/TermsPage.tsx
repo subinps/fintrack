@@ -58,7 +58,7 @@ export function TermsPage() {
           </p>
           <ul className="ed-prose list-disc space-y-2 pl-5">
             <li>You may inspect, self-host, modify, and share fynd.money for personal, educational, research, and non-commercial purposes.</li>
-            <li>You may <strong>not</strong> use fynd.money or modified versions for commercial purposes, resell it, or offer it as a paid or ad-supported SaaS without a separate written commercial license from fynd.money (<code>mail@fynd.money</code>).</li>
+            <li>You may <strong>not</strong> use fynd.money or modified versions for commercial purposes, resell it, or offer it as a paid or ad-supported SaaS without a separate written commercial license from fynd.money (<code>admin@fynd.money</code>).</li>
             <li>You must preserve the copyright and license notices on any distributed copies or modifications.</li>
           </ul>
         </DocSection>
@@ -120,8 +120,8 @@ export function TermsPage() {
             We may update these terms as the software and hosted service evolve. The effective date appears at the top
             of this page; continued use after changes take effect means you accept the updated terms. Questions or
             commercial licensing inquiries:{' '}
-            <a href="mailto:mail@fynd.money" className="ed-link">
-              mail@fynd.money
+            <a href="mailto:admin@fynd.money" className="ed-link">
+              admin@fynd.money
             </a>
             .
           </p>
