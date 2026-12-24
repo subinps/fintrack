@@ -76,7 +76,7 @@ export const MODULES_META: readonly ModuleMeta[] = [
   {
     id: 'automation',
     title: 'AI, Imports & Statements',
-    subtitle: 'Notification auto-capture, FinScript, CSV import & MCP',
+    subtitle: 'Alert auto-capture, rule scripts (FinScript), CSV import & AI apps (MCP)',
     includes: 'Auto-capture · Receipts · Bank CSV import · Connect AI',
     icon: 'sparkles-outline',
     toneKey: 'warning',

@@ -154,7 +154,7 @@ export const HUB_GROUP_META: Record<
   daily: { title: 'Daily money', hint: 'Recurring bills, receipts & widgets', icon: 'calendar-outline', toneKey: 'warning' },
   wealth: { title: 'Wealth & ledgers', hint: 'Accounts, investments, loans & categories', icon: 'wallet-outline', toneKey: 'income' },
   insights: { title: 'Insights & tax', hint: 'Trends, reports & tax summary', icon: 'bar-chart-outline', toneKey: 'investments' },
-  automation: { title: 'Automation & AI', hint: 'FinScript rules, notifications & MCP', icon: 'sparkles-outline', toneKey: 'info' },
+  automation: { title: 'Automation & AI', hint: 'Rule scripts, bank alerts & external AI apps', icon: 'sparkles-outline', toneKey: 'info' },
 };
 
 export const HUB_SCREENS: readonly HubScreenDef[] = [
@@ -299,8 +299,8 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
   {
     id: 'automations',
     groupId: 'automation',
-    title: 'FinScript Automations',
-    subtitle: 'Schedules, webhooks & event triggers',
+    title: 'Automations',
+    subtitle: 'Schedules, triggers & custom rule scripts (FinScript)',
     serverOnlyNote: 'Server scripts need a fynd.money server',
     route: '/automations',
     icon: 'code-slash-outline',
@@ -310,7 +310,7 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
     id: 'aiAgent',
     groupId: 'automation',
     title: 'fynd.money AI Assistant',
-    subtitle: 'Record entries & query ledger with BYOK or local AI',
+    subtitle: 'Record entries & ask questions using your own AI key or local model',
     route: '/ai-agent',
     icon: 'sparkles-outline',
     toneKey: 'primary',
@@ -337,7 +337,7 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
     id: 'connectAi',
     groupId: 'automation',
     title: 'Connect AI',
-    subtitle: 'Tokens for MCP clients',
+    subtitle: 'Connect Claude, ChatGPT or other AI apps (MCP)',
     serverOnlyNote: 'MCP clients need a server - tap to see why',
     route: '/connect-ai',
     icon: 'hardware-chip-outline',

@@ -99,8 +99,8 @@ const THEME_OPTIONS: readonly {
   },
   {
     id: 'amoled',
-    title: 'AMOLED black',
-    subtitle: 'True pure black canvas designed for OLED screens',
+    title: 'Pure black (AMOLED)',
+    subtitle: 'True black background that saves battery on OLED screens',
     icon: 'contrast-outline',
     swatchBg: '#000000',
     swatchFg: '#60A5FA',
@@ -582,7 +582,7 @@ export default function SetupModulesScreen() {
     look: {
       title: 'Choose your look',
       eyebrow: 'Step 1 of 5 · Theme',
-      subtitle: 'Pick Light, Dark or AMOLED and tap an accent colour. Everything updates live.',
+      subtitle: 'Pick Light, Dark or Pure black (AMOLED) and tap an accent colour. Everything updates live.',
     },
     comfort: {
       title: 'Comfort & text size',
