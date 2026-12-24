@@ -463,6 +463,7 @@ async function runDirectCloudLoop(params: {
   writeMode: AiWriteMode;
   autonomous?: boolean;
   onStatus?: (text: string) => void;
+  signal?: AbortSignal;
 }): Promise<MobileAgentTurnResult> {
   const baseTools = params.offline
     ? LOCAL_TOOL_DEFINITIONS
@@ -528,10 +529,24 @@ async function runDirectCloudLoop(params: {
   let resolvedModel = params.model;
   let activePreset = preset;
 
+  const hasImagesInLoop = params.messages.some((m) => (m.images?.length ?? 0) > 0);
+  const imgBytes = params.messages.reduce(
+    (sum, m) => sum + (m.images ?? []).reduce((s, img) => s + Math.round(((img.base64?.length ?? 0) * 3) / 4), 0),
+    0,
+  );
+  const imgSizeNote =
+    imgBytes >= 1024 * 1024
+      ? ` (${(imgBytes / (1024 * 1024)).toFixed(1)} MB)`
+      : imgBytes > 0
+        ? ` (${Math.max(1, Math.round(imgBytes / 1024))} KB)`
+        : '';
+
   for (let step = 0; step < 5; step += 1) {
     params.onStatus?.(
       step === 0
-        ? `Asking ${activePreset.shortLabel}…`
+        ? hasImagesInLoop
+          ? `Uploading receipt${imgSizeNote} to ${activePreset.shortLabel}…`
+          : `Asking ${activePreset.shortLabel}…`
         : `Reviewing results with ${activePreset.shortLabel}…`,
     );
     let turn: { text: string; toolCalls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>; model: string };
@@ -543,6 +558,8 @@ async function runDirectCloudLoop(params: {
         baseUrl: activeBaseUrl,
         messages: thread,
         tools: allTools,
+        autonomous: params.autonomous,
+        signal: params.signal,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -564,6 +581,8 @@ async function runDirectCloudLoop(params: {
               baseUrl: creds.baseUrl,
               messages: thread,
               tools: allTools,
+              autonomous: params.autonomous,
+              signal: params.signal,
             });
             activeProvider = alt;
             activeApiKey = creds.apiKey;
@@ -825,6 +844,7 @@ export async function runMobileAgentTurn(
     writePolicy?: AiWritePolicy;
     writeMode?: AiWriteMode;
     autonomous?: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<MobileAgentTurnResult> {
   onStatus?.('Understanding your request…');
@@ -853,6 +873,7 @@ export async function runMobileAgentTurn(
       '/ai/agent',
       {
         provider: config.provider,
+        ...(config.customProviderId ? { customProviderId: config.customProviderId } : {}),
         apiKey: config.apiKey,
         model: routedModel,
         baseUrl: config.baseUrl,
@@ -862,7 +883,7 @@ export async function runMobileAgentTurn(
         writeMode: effectiveWriteMode,
         ...(autonomous ? { autonomous: true } : {}),
       },
-      { timeout: 90_000 },
+      { timeout: 180_000, ...(options?.signal ? { signal: options.signal } : {}) },
     );
     result = res.data.data;
   } else {
@@ -879,6 +900,7 @@ export async function runMobileAgentTurn(
       writeMode: effectiveWriteMode,
       autonomous,
       onStatus,
+      signal: options?.signal,
     });
   }
 

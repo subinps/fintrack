@@ -10,6 +10,7 @@
     "build": "tsc",
     "prisma:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:seed:demo": "node prisma/seed-demo.mjs",
     "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts"
   },
   "keywords": [],

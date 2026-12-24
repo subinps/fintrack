@@ -45,18 +45,43 @@ const ALLOWED_NOTIFICATION_ROUTE_PREFIXES = [
   '/splits',
   '/recurring',
   '/automation',
+  '/automations',
   '/transactions',
+  '/edit-transaction/',
+  '/add-transaction',
+  '/account-details/',
+  '/account-history/',
+  '/edit-account/',
+  '/edit-investment/',
   '/budgets',
+  '/budget/',
   '/plan',
   '/settings',
   '/accounts',
-  '/goals',
+  '/connect-ai',
+  '/insights',
+  '/reports',
+  '/tax',
+  '/reconcile',
+  '/trash',
+  '/chart-of-accounts',
+  '/receipts',
 ];
+
+function positiveIntParam(raw: unknown): number | null {
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function parseHrefParams(href: string): { path: string; params: URLSearchParams } {
+  const [rawPath = '/', rawQuery = ''] = href.split('#')[0].split('?');
+  return { path: rawPath.toLowerCase(), params: new URLSearchParams(rawQuery) };
+}
 
 function sanitizeNotificationRoute(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
-  if (!value || value.length > 200) return null;
+  if (!value || value.length > 240) return null;
   if (!value.startsWith('/') || value.startsWith('//') || /[\u0000-\u001f\u007f\\]/.test(value)) {
     return null;
   }
@@ -75,23 +100,101 @@ export function routeFromNotificationData(data: Record<string, unknown> | undefi
   if (url) return url;
 
   const type = typeof data.type === 'string' ? data.type.trim().toLowerCase() : '';
-  const href = typeof data.href === 'string' ? data.href.trim().toLowerCase() : '';
+  const rawHref = typeof data.href === 'string' ? data.href.trim() : '';
+  const parsedHref = rawHref ? parseHrefParams(rawHref) : null;
+  const txId =
+    positiveIntParam(data.transactionId) ??
+    positiveIntParam(parsedHref?.params.get('draft')) ??
+    positiveIntParam(parsedHref?.params.get('tx'));
 
-  if (type.startsWith('split_') || href.includes('tab=shared') || href.includes('split')) {
+  if (type === 'parsed_alert' || type === 'notification_parsed' || type === 'share_draft') {
+    return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions?view=drafts';
+  }
+  if (type === 'share_needs_input' || type === 'share_error') {
+    const chatId = typeof data.chatId === 'string' ? data.chatId.trim() : '';
+    return chatId ? `/ai-agent?chatId=${encodeURIComponent(chatId)}` : '/automation/share-history';
+  }
+  if (type === 'share_needs_ai') {
+    return '/automation/engine-cloud';
+  }
+  if (type === 'share_auth') {
+    return '/auth/login';
+  }
+  if (type.startsWith('split_')) {
     return '/splits';
   }
-  if (type.startsWith('recurring') || href.includes('recurring')) {
+  if (type === 'recurring_confirm') {
+    return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions?view=drafts';
+  }
+  if (type === 'recurring_posted') {
+    return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions';
+  }
+  if (type === 'recurring_failed' || type === 'recurring_reminder' || type.startsWith('recurring')) {
     return '/recurring';
   }
-  if (type === 'budget' || href.includes('tab=budgets') || href.includes('plan')) {
+  if (type === 'budget') {
     return '/(tabs)/plan';
+  }
+  if (type === 'automation_failed' || type === 'automation_disabled') {
+    return '/automation?tab=history&filter=FAILED';
   }
   if (type === 'automation' || type === 'job_failed') {
     return '/automation';
   }
-  if (href.includes('tab=transactions')) {
-    return '/(tabs)/transactions';
+  if (type === 'security') {
+    const hrefLower = rawHref.toLowerCase();
+    return hrefLower.includes('connect-ai') || hrefLower.includes('mcp') ? '/connect-ai' : '/settings';
   }
+  if (type === 'transaction') {
+    return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions';
+  }
+  if (type === 'account') {
+    return '/(tabs)/accounts';
+  }
+  if (type === 'networth') {
+    return '/(tabs)/';
+  }
+  if (type === 'price' || type === 'investment') {
+    return '/(tabs)/investments';
+  }
+  if (type === 'debt') {
+    return '/(tabs)/debts';
+  }
+  if (type === 'goal') {
+    return '/(tabs)/plan';
+  }
+
+  if (parsedHref) {
+    const { path, params } = parsedHref;
+    const tab = (params.get('tab') ?? '').toLowerCase();
+    if (txId && (path.startsWith('/edit-transaction/') || tab === 'transactions')) {
+      return `/edit-transaction/${txId}`;
+    }
+    if (path === '/splits' || tab === 'shared' || path.includes('split')) return '/splits';
+    if (path === '/recurring' || tab === 'recurring') return '/recurring';
+    if (path === '/settings' || tab === 'profile' || tab === 'settings') return '/settings';
+    if (path === '/connect-ai' || tab === 'connect-ai') return '/connect-ai';
+    if (path === '/ai-agent' || tab === 'ai-agent') return '/ai-agent';
+    if (path === '/automation' || path === '/automations' || tab === 'automations') return '/automation';
+    if (tab === 'transactions' || path === '/transactions') {
+      return params.get('view')?.toLowerCase() === 'drafts'
+        ? '/(tabs)/transactions?view=drafts'
+        : '/(tabs)/transactions';
+    }
+    if (tab === 'budgets' || tab === 'goals' || path.includes('budget') || path.includes('plan')) {
+      return '/(tabs)/plan';
+    }
+    if (tab === 'accounts' || path === '/accounts') return '/(tabs)/accounts';
+    if (tab === 'investments' || path === '/investments') return '/(tabs)/investments';
+    if (tab === 'debts' || path === '/debts') return '/(tabs)/debts';
+    if (tab === 'overview') return '/(tabs)/';
+    if (tab === 'insights' || path === '/insights') return '/insights';
+    if (tab === 'reports' || path === '/reports') return '/reports';
+    if (tab === 'tax' || path === '/tax') return '/tax';
+    if (tab === 'reconcile' || path === '/reconcile') return '/reconcile';
+    if (tab === 'trash' || path === '/trash') return '/trash';
+  }
+
   return '/notifications';
 }
 

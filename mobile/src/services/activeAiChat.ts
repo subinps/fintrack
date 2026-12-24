@@ -1,4 +1,4 @@
-import type { AgentImageAttachment } from './aiProviders';
+import { isUserCancelledError, type AgentImageAttachment } from './aiProviders';
 import type {
   MobileExecutedTool,
   MobilePendingAction,
@@ -32,7 +32,19 @@ const listeners = new Set<() => void>();
 const settledListeners = new Set<(info: { chatId: string; hadWrites: boolean; hadMemoryOps: boolean }) => void>();
 const liveMessagesByChat = new Map<string, PersistedChatBubble[]>();
 const activePromises = new Map<string, Promise<MobileTurnResult>>();
+let inFlightController: AbortController | null = null;
 let chatSessionEpoch = 0;
+
+export function cancelActiveChatTurn(): void {
+  if (inFlightController) {
+    try {
+      inFlightController.abort();
+    } catch {
+      // ignore
+    }
+    inFlightController = null;
+  }
+}
 
 let state: ActiveChatSnapshot = {
   lastActiveChatId: null,
@@ -44,6 +56,7 @@ let state: ActiveChatSnapshot = {
 
 export function resetActiveAiChatState(): void {
   chatSessionEpoch += 1;
+  cancelActiveChatTurn();
   liveMessagesByChat.clear();
   activePromises.clear();
   state = {
@@ -177,6 +190,8 @@ export function runMobileChatTurnInBackground(params: {
   }
 
   const turnEpoch = chatSessionEpoch;
+  const controller = new AbortController();
+  inFlightController = controller;
   liveMessagesByChat.set(targetChatId, history);
   patchState({
     lastActiveChatId: targetChatId,
@@ -211,12 +226,11 @@ export function runMobileChatTurnInBackground(params: {
         (status) => {
           if (turnEpoch === chatSessionEpoch) patchState({ liveStatus: status });
         },
-        params.writeModeOverride || params.writePolicyOverride
-          ? {
-              ...(params.writeModeOverride ? { writeMode: params.writeModeOverride } : {}),
-              ...(params.writePolicyOverride ? { writePolicy: params.writePolicyOverride } : {}),
-            }
-          : undefined,
+        {
+          ...(params.writeModeOverride ? { writeMode: params.writeModeOverride } : {}),
+          ...(params.writePolicyOverride ? { writePolicy: params.writePolicyOverride } : {}),
+          signal: controller.signal,
+        },
       );
 
       if (turnEpoch !== chatSessionEpoch) {
@@ -300,6 +314,41 @@ export function runMobileChatTurnInBackground(params: {
         return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Session ended.' };
       }
       const msg = error instanceof Error && error.message.trim() ? error.message.trim() : 'Could not reach AI engine';
+      const cancelled = controller.signal.aborted || isUserCancelledError(msg);
+      if (cancelled) {
+        const cancelBubble: PersistedChatBubble = {
+          id: `err_cancel_${Date.now()}`,
+          role: 'assistant',
+          content: 'Cancelled. Tap Retry to send again.',
+          createdAt: Date.now(),
+          isError: true,
+          ...(params.retryShareId ? { retryShareId: params.retryShareId } : {}),
+        };
+        const currentLive = liveMessagesByChat.get(targetChatId) ?? history;
+        const updatedHistory = [...currentLive, cancelBubble];
+        liveMessagesByChat.set(targetChatId, updatedHistory);
+        await upsertChatThread({
+          id: targetChatId,
+          source: params.threadSource ?? (params.shareId ? 'share' : 'chat'),
+          ...(params.shareId ? { shareId: params.shareId } : {}),
+          status: 'error',
+          errorMessage: 'Cancelled',
+          messages: updatedHistory.filter((b) => b.id !== 'welcome'),
+        });
+        settledListeners.forEach((fn) => {
+          try {
+            fn({ chatId: targetChatId, hadWrites: false, hadMemoryOps: false });
+          } catch {
+            // ignore
+          }
+        });
+        return {
+          ok: false,
+          executedTools: [],
+          pendingActions: [],
+          errorMessage: 'Request cancelled.',
+        };
+      }
       const errBubble: PersistedChatBubble = {
         id: `err_${Date.now()}`,
         role: 'assistant',
@@ -319,6 +368,13 @@ export function runMobileChatTurnInBackground(params: {
         errorMessage: msg,
         messages: updatedHistory.filter((b) => b.id !== 'welcome'),
       });
+      settledListeners.forEach((fn) => {
+        try {
+          fn({ chatId: targetChatId, hadWrites: false, hadMemoryOps: false });
+        } catch {
+          // ignore
+        }
+      });
       params.onErrorToast?.(msg);
       return {
         ok: false,
@@ -327,6 +383,9 @@ export function runMobileChatTurnInBackground(params: {
         errorMessage: msg,
       };
     } finally {
+      if (inFlightController === controller) {
+        inFlightController = null;
+      }
       if (turnEpoch === chatSessionEpoch) {
         activePromises.delete(targetChatId);
         if (state.inFlightChatId === targetChatId) {

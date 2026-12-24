@@ -907,7 +907,7 @@ async function notifyInvite(
         type: 'split_invite',
         title: `Invitation to ${groupName}`,
         body: `${inviterName} invited you to share expenses in “${groupName}”. Accept to join the group.${sharedNote}`,
-        href: '/splits',
+        href: '/?tab=shared',
         email: false,
     }).catch(() => undefined);
 
@@ -1304,7 +1304,7 @@ export async function claimPendingSplitInvitesForUser(
                 type: 'split_invite',
                 title: `Invitation to ${member.group.name}`,
                 body: `${member.group.user?.name ?? 'Someone'} invited you to share expenses in “${member.group.name}”. Accept to join the group.${sharedNote}`,
-                href: '/splits',
+                href: '/?tab=shared',
                 email: false,
             }).catch(() => undefined);
         } else {
@@ -1694,7 +1694,7 @@ export async function updateMember(
             type: 'split_expense',
             title: `Shared expenses in ${group.name}`,
             body: `${ownerName} shared ${newlyEnabledCount} existing ${newlyEnabledCount === 1 ? 'expense' : 'expenses'} with you for your books.`,
-            href: '/splits',
+            href: '/?tab=shared',
         }).catch(() => undefined);
     } else if (joinInviteSent && nextEmail) {
         await prisma.splitMember.update({
@@ -2437,7 +2437,7 @@ async function autoPost(groupId: string, expenseId: string, confirmLargeAmount =
                 type: 'split_post_failed',
                 title: 'A shared expense could not be added to your books',
                 body: `"${expense.description}" was not posted automatically: ${message}. Open Shared Splits to add it manually.`,
-                href: '/splits',
+                href: '/?tab=shared',
             }).catch(() => undefined);
         }
     }
@@ -2638,7 +2638,7 @@ export async function addExpense(
                 type: 'split_expense',
                 title: `New split in ${group.name}: ${expense.description}`,
                 body: `${payerName} ${isIncome ? 'received' : 'paid'} ₹${(Number(expense.amountPaise) / 100).toFixed(2)}.${shareText} Open Shared Splits to add it to your books.`,
-                href: '/splits',
+                href: '/?tab=shared',
             }).catch(() => undefined);
         }
     }
@@ -3036,7 +3036,7 @@ async function applyCrossNetInternal(
                 type: 'split_post_failed',
                 title: 'A cross-net offset could not be added to your books',
                 body: `The offset "${adjustment.note}" was not posted automatically. Open Shared Splits to add it manually.`,
-                href: '/splits',
+                href: '/?tab=shared',
             }).catch(() => undefined);
         }
     };

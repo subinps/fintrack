@@ -12,15 +12,19 @@ import {
 import * as aiProviders from '../aiProviders';
 import {
   applyMobileMemoryMutations,
+  deleteCustomProvider,
   getActiveAiConfig,
   getAiMemories,
+  getCustomProviders,
   getProviderCredentials,
   listProviderModels,
   pushAiSettingsToServer,
   saveProviderCredentials,
   setActiveAiEngine,
+  setActiveCustomProviderId,
   setAiAgentPreferences,
   syncAiSettingsFromServer,
+  upsertCustomProvider,
 } from '../aiProviders';
 import { runMobileAgentTurn } from '../aiAgent';
 import api from '../../lib/api';
@@ -64,6 +68,8 @@ describe('Mobile AI agent & BYOK providers', () => {
     const cfg = await getActiveAiConfig();
     expect(cfg).toEqual({
       provider: 'openai_compatible',
+      customProviderId: 'custom_default',
+      providerLabel: 'Custom API',
       apiKey: 'gsk-1',
       model: 'llama-3.3-70b-versatile',
       visionModel: 'google/gemini-2.5-flash',
@@ -71,6 +77,45 @@ describe('Mobile AI agent & BYOK providers', () => {
       writePolicy: 'AUTO',
       writeMode: 'DIRECT',
     });
+
+    await upsertCustomProvider(
+      {
+        id: 'groq_fast',
+        name: 'Groq Fast',
+        apiKey: 'gsk-fast',
+        model: 'llama-3.3-70b-versatile',
+        visionModel: 'llama-3.2-90b-vision-preview',
+        baseUrl: 'https://api.groq.com/openai/v1',
+      },
+      { makeActive: true, skipSync: true },
+    );
+    await upsertCustomProvider(
+      {
+        id: 'ollama_home',
+        name: 'Home Ollama',
+        apiKey: '',
+        model: 'qwen2.5:7b',
+        visionModel: 'llava:latest',
+        baseUrl: 'http://localhost:11434/v1',
+      },
+      { skipSync: true },
+    );
+    expect((await getCustomProviders()).map((c) => c.name)).toEqual([
+      'Custom API',
+      'Groq Fast',
+      'Home Ollama',
+    ]);
+    expect((await getActiveAiConfig()).providerLabel).toBe('Groq Fast');
+
+    await setActiveCustomProviderId('ollama_home', { skipSync: true });
+    const ollamaCfg = await getActiveAiConfig();
+    expect(ollamaCfg.customProviderId).toBe('ollama_home');
+    expect(ollamaCfg.providerLabel).toBe('Home Ollama');
+    expect(ollamaCfg.baseUrl).toBe('http://localhost:11434/v1');
+
+    const deleted = await deleteCustomProvider('ollama_home', { skipSync: true });
+    expect(deleted.list.map((c) => c.id)).toEqual(['custom_default', 'groq_fast']);
+    expect((await getActiveAiConfig()).customProviderId).toBe('custom_default');
 
     const oa = await getProviderCredentials('openai');
     expect(oa.apiKey).toBe('sk-openai-1');

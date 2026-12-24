@@ -164,8 +164,19 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
   },
 ];
 
+export interface CustomAiProvider {
+  id: string;
+  name: string;
+  apiKey: string;
+  model: string;
+  visionModel: string;
+  baseUrl: string;
+}
+
 export interface AiEngineConfig {
   provider: AiEngineId;
+  providerLabel?: string;
+  customProviderId?: string | null;
   apiKey: string;
   model: string;
   visionModel: string;
@@ -220,6 +231,8 @@ const WRITE_POLICY_KEY = 'ai_write_policy';
 const WRITE_MODE_KEY = 'ai_write_mode';
 const MEMORIES_KEY = 'ai_memories';
 const LEGACY_GEMINI_KEY = 'gemini_api_key';
+const CUSTOM_PROVIDERS_KEY = 'ai_custom_providers';
+const ACTIVE_CUSTOM_PROVIDER_KEY = 'ai_active_custom_provider_id';
 
 const keyForProvider = (provider: CloudProviderId) => `ai_key_${provider}`;
 const modelForProvider = (provider: CloudProviderId) => `ai_model_${provider}`;
@@ -233,6 +246,8 @@ export const ALL_AI_SECURE_KEYS = [
   WRITE_MODE_KEY,
   MEMORIES_KEY,
   LEGACY_GEMINI_KEY,
+  CUSTOM_PROVIDERS_KEY,
+  ACTIVE_CUSTOM_PROVIDER_KEY,
   ...(['gemini', 'openrouter', 'nvidia', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
     modelForProvider(p),
@@ -240,6 +255,127 @@ export const ALL_AI_SECURE_KEYS = [
     baseUrlForProvider(p),
   ]),
 ];
+
+export function createCustomProviderId(): string {
+  return `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function normalizeCustomProvider(raw: Partial<CustomAiProvider> & { id?: string }): CustomAiProvider {
+  const preset = getCloudProviderPreset('openai_compatible');
+  return {
+    id: (raw.id || createCustomProviderId()).trim(),
+    name: (raw.name || 'Custom API').trim().slice(0, 60) || 'Custom API',
+    apiKey: (raw.apiKey ?? '').trim(),
+    model: (raw.model ?? preset.defaultModel).trim() || preset.defaultModel,
+    visionModel: (raw.visionModel ?? preset.defaultVisionModel).trim() || preset.defaultVisionModel,
+    baseUrl: (raw.baseUrl ?? preset.defaultBaseUrl ?? '').trim(),
+  };
+}
+
+export async function getCustomProviders(): Promise<CustomAiProvider[]> {
+  try {
+    const raw = await SecureStore.getItemAsync(CUSTOM_PROVIDERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed
+          .filter((item): item is Partial<CustomAiProvider> => Boolean(item && typeof item === 'object'))
+          .slice(0, 20)
+          .map(normalizeCustomProvider);
+      }
+    }
+  } catch {
+    // Fall back to migrating legacy single openai_compatible entry
+  }
+  const legacy = await getProviderCredentials('openai_compatible');
+  if (legacy.baseUrl.trim() || legacy.apiKey.trim()) {
+    return [
+      normalizeCustomProvider({
+        id: 'custom_default',
+        name: 'Custom API',
+        ...legacy,
+      }),
+    ];
+  }
+  return [];
+}
+
+export async function getActiveCustomProviderId(): Promise<string | null> {
+  const saved = await SecureStore.getItemAsync(ACTIVE_CUSTOM_PROVIDER_KEY);
+  return saved?.trim() || null;
+}
+
+export async function setActiveCustomProviderId(
+  id: string | null,
+  options?: { skipSync?: boolean },
+): Promise<void> {
+  if (id) {
+    await SecureStore.setItemAsync(ACTIVE_CUSTOM_PROVIDER_KEY, id);
+    const list = await getCustomProviders();
+    const match = list.find((item) => item.id === id);
+    if (match) {
+      await writeProviderCredentialsLocal('openai_compatible', match);
+    }
+  } else {
+    await SecureStore.deleteItemAsync(ACTIVE_CUSTOM_PROVIDER_KEY).catch(() => undefined);
+  }
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
+}
+
+async function saveCustomProvidersLocal(
+  list: CustomAiProvider[],
+  activeId: string | null,
+): Promise<{ list: CustomAiProvider[]; activeId: string | null }> {
+  const normalized = list.slice(0, 20).map(normalizeCustomProvider);
+  const resolvedActive =
+    activeId && normalized.some((c) => c.id === activeId)
+      ? activeId
+      : (normalized[0]?.id ?? null);
+  await SecureStore.setItemAsync(CUSTOM_PROVIDERS_KEY, JSON.stringify(normalized));
+  if (resolvedActive) {
+    await SecureStore.setItemAsync(ACTIVE_CUSTOM_PROVIDER_KEY, resolvedActive);
+    const activeItem = normalized.find((c) => c.id === resolvedActive);
+    if (activeItem) {
+      await writeProviderCredentialsLocal('openai_compatible', activeItem);
+    }
+  } else {
+    await SecureStore.deleteItemAsync(ACTIVE_CUSTOM_PROVIDER_KEY).catch(() => undefined);
+  }
+  return { list: normalized, activeId: resolvedActive };
+}
+
+export async function upsertCustomProvider(
+  item: CustomAiProvider,
+  options?: { makeActive?: boolean; skipSync?: boolean },
+): Promise<CustomAiProvider[]> {
+  const current = await getCustomProviders();
+  const clean = normalizeCustomProvider(item);
+  const idx = current.findIndex((c) => c.id === clean.id);
+  const next = idx >= 0 ? current.map((c, i) => (i === idx ? clean : c)) : [...current, clean];
+  const prevActive = await getActiveCustomProviderId();
+  const nextActive = options?.makeActive ? clean.id : (prevActive ?? clean.id);
+  const saved = await saveCustomProvidersLocal(next, nextActive);
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
+  return saved.list;
+}
+
+export async function deleteCustomProvider(
+  id: string,
+  options?: { skipSync?: boolean },
+): Promise<{ list: CustomAiProvider[]; activeId: string | null }> {
+  const current = await getCustomProviders();
+  const next = current.filter((c) => c.id !== id);
+  const prevActive = await getActiveCustomProviderId();
+  const saved = await saveCustomProvidersLocal(next, prevActive === id ? null : prevActive);
+  if (!options?.skipSync) {
+    void pushAiSettingsToServer();
+  }
+  return saved;
+}
 
 export interface MobileMemoryMutation {
   action: 'save' | 'delete';
@@ -485,9 +621,20 @@ export async function setAiAgentPreferences(
 
 export interface SyncedAiSettingsPayload {
   provider: CloudProviderId;
+  activeCustomProviderId?: string | null;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
   entries: Record<CloudProviderId, { apiKey: string; model: string; visionModel?: string; baseUrl: string }>;
+  customProviders?: Array<{
+    id: string;
+    name: string;
+    apiKey: string;
+    hasApiKey?: boolean;
+    maskedApiKey?: string;
+    model: string;
+    visionModel?: string;
+    baseUrl: string;
+  }>;
   memories: string[];
   updatedAt?: string;
 }
@@ -509,21 +656,38 @@ async function isSyncSupported(): Promise<boolean> {
 }
 
 async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
-  const [provider, prefs, memories, gemini, openrouter, nvidia, openai, anthropic, openaiCompatible] =
-    await Promise.all([
-      getActiveAiEngine(),
-      getAiAgentPreferences(),
-      getAiMemories(),
-      getProviderCredentials('gemini'),
-      getProviderCredentials('openrouter'),
-      getProviderCredentials('nvidia'),
-      getProviderCredentials('openai'),
-      getProviderCredentials('anthropic'),
-      getProviderCredentials('openai_compatible'),
-    ]);
+  const [
+    provider,
+    activeCustomProviderId,
+    prefs,
+    memories,
+    customProviders,
+    gemini,
+    openrouter,
+    nvidia,
+    openai,
+    anthropic,
+    openaiCompatible,
+  ] = await Promise.all([
+    getActiveAiEngine(),
+    getActiveCustomProviderId(),
+    getAiAgentPreferences(),
+    getAiMemories(),
+    getCustomProviders(),
+    getProviderCredentials('gemini'),
+    getProviderCredentials('openrouter'),
+    getProviderCredentials('nvidia'),
+    getProviderCredentials('openai'),
+    getProviderCredentials('anthropic'),
+    getProviderCredentials('openai_compatible'),
+  ]);
+
+  const activeCustom =
+    customProviders.find((c) => c.id === activeCustomProviderId) ?? customProviders[0] ?? null;
 
   return {
     provider,
+    activeCustomProviderId: activeCustom?.id ?? null,
     writePolicy: prefs.writePolicy,
     writeMode: prefs.writeMode,
     entries: {
@@ -532,8 +696,16 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
       nvidia,
       openai,
       anthropic,
-      openai_compatible: openaiCompatible,
+      openai_compatible: activeCustom
+        ? {
+            apiKey: activeCustom.apiKey,
+            model: activeCustom.model,
+            visionModel: activeCustom.visionModel,
+            baseUrl: activeCustom.baseUrl,
+          }
+        : openaiCompatible,
     },
+    customProviders,
     memories,
   };
 }
@@ -580,6 +752,22 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
         await writeProviderCredentialsLocal(p, nextEntry);
       }
     }
+    if (Array.isArray(remote.customProviders) && remote.customProviders.length > 0) {
+      const localCustom = await getCustomProviders();
+      const localById = new Map(localCustom.map((item) => [item.id, item]));
+      const mergedCustom = remote.customProviders.map((entry) => {
+        const localMatch = localById.get(entry.id);
+        return normalizeCustomProvider({
+          id: entry.id,
+          name: entry.name,
+          apiKey: entry.apiKey?.trim() ? entry.apiKey : (localMatch?.apiKey ?? ''),
+          model: entry.model,
+          visionModel: entry.visionModel,
+          baseUrl: entry.baseUrl,
+        });
+      });
+      await saveCustomProvidersLocal(mergedCustom, remote.activeCustomProviderId ?? null);
+    }
     await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, remote.provider);
     await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, remote.provider);
     await setAiAgentPreferences(
@@ -598,6 +786,22 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
 
 export async function getActiveAiConfig(): Promise<AiEngineConfig> {
   const [provider, prefs] = await Promise.all([getActiveAiEngine(), getAiAgentPreferences()]);
+  if (provider === 'openai_compatible') {
+    const [list, activeId] = await Promise.all([getCustomProviders(), getActiveCustomProviderId()]);
+    const match = list.find((c) => c.id === activeId) ?? list[0];
+    if (match) {
+      return {
+        provider,
+        providerLabel: match.name,
+        customProviderId: match.id,
+        apiKey: match.apiKey,
+        model: match.model,
+        visionModel: match.visionModel,
+        baseUrl: match.baseUrl,
+        ...prefs,
+      };
+    }
+  }
   const creds = await getProviderCredentials(provider);
   return {
     provider,
@@ -692,17 +896,109 @@ interface OpenRouterModelEntry {
 
 let openRouterModelsCache: { at: number; items: OpenRouterModelEntry[] } | null = null;
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+const TEXT_TIMEOUT_MS = 90_000;
+const IMAGE_TIMEOUT_MS = 180_000;
+const AUTONOMOUS_TIMEOUT_MS = 180_000;
+export const MAX_AI_IMAGE_BASE64_BYTES = 7_000_000;
+
+export function isUserCancelledError(message: string): boolean {
+  return /request cancelled/i.test(message);
+}
+
+function isNetworkOrTimeoutError(message: string): boolean {
+  return /timed? ?out|request cancelled|network request failed|failed to fetch|network error|too large|payload/i.test(
+    message,
+  );
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function safeHostFromUrl(url: string): string {
   try {
+    return new URL(url).hostname;
+  } catch {
+    return 'AI provider';
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = TEXT_TIMEOUT_MS,
+  context?: { label?: string; payloadBytes?: number },
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal ?? undefined;
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      const err = new Error('Request cancelled.');
+      err.name = 'AbortError';
+      throw err;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    // Do NOT set `redirect: 'error'` on React Native Android (OkHttp/Hermes
+    // throws opaque `TypeError: Network request failed` across providers).
+    const { signal: _ignored, ...restInit } = init;
     return await fetch(url, {
-      ...init,
-      redirect: 'error',
-      signal: init.signal ?? controller.signal,
+      ...restInit,
+      signal: controller.signal,
     });
+  } catch (err) {
+    if (externalSignal?.aborted) {
+      const cancelErr = new Error('Request cancelled.');
+      cancelErr.name = 'AbortError';
+      throw cancelErr;
+    }
+    const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+    const isAbort =
+      timedOut ||
+      (err instanceof Error && err.name === 'AbortError') ||
+      /\babort(ed)?\b/i.test(rawMsg);
+    const label = context?.label || safeHostFromUrl(url);
+    const secs = Math.round(timeoutMs / 1000);
+    if (isAbort) {
+      const sizeHint =
+        context?.payloadBytes && context.payloadBytes >= 1_500_000
+          ? ` (payload ${formatMb(context.payloadBytes)})`
+          : '';
+      throw new Error(
+        `Request timed out after ${secs}s waiting for ${label}${sizeHint}. Vision models can be slow on large receipts — retry, crop the photo, or switch to a faster model like Gemini 2.5 Flash.`,
+      );
+    }
+    if (
+      err instanceof TypeError ||
+      /network request failed|failed to fetch|network error|connection reset|econnreset|etimedout/i.test(rawMsg)
+    ) {
+      const sizeHint =
+        context?.payloadBytes && context.payloadBytes >= 1_500_000
+          ? ` (image payload is ${formatMb(context.payloadBytes)} — try a smaller or cropped photo)`
+          : '';
+      throw new Error(
+        `Network request failed while reaching ${label}${sizeHint}. Check your internet connection and try again.`,
+      );
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -873,6 +1169,8 @@ export async function callCloudProviderDirect(params: {
   baseUrl?: string;
   messages: AgentChatTurnMessage[];
   tools?: AgentToolDef[];
+  autonomous?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ text: string; toolCalls: AgentToolCallItem[]; model: string }> {
   const preset = getCloudProviderPreset(params.provider);
   const model = (params.model || preset.defaultModel).trim();
@@ -882,6 +1180,30 @@ export async function callCloudProviderDirect(params: {
   if (preset.requiresApiKey && !apiKey) {
     throw new Error(`Add your ${preset.label} API key in AI settings.`);
   }
+
+  let totalImageBase64Bytes = 0;
+  let hasImages = false;
+  for (const msg of params.messages) {
+    for (const img of msg.images ?? []) {
+      if (!img.base64) continue;
+      hasImages = true;
+      totalImageBase64Bytes += img.base64.length;
+    }
+  }
+  if (totalImageBase64Bytes > MAX_AI_IMAGE_BASE64_BYTES) {
+    throw new Error(
+      `Receipt images are too large (${formatMb(totalImageBase64Bytes)} encoded). Remove an image or attach a smaller/cropped photo and try again.`,
+    );
+  }
+  const requestTimeoutMs = hasImages
+    ? IMAGE_TIMEOUT_MS
+    : params.autonomous
+      ? AUTONOMOUS_TIMEOUT_MS
+      : TEXT_TIMEOUT_MS;
+  const fetchCtx = {
+    label: `${preset.shortLabel} (${model})`,
+    payloadBytes: totalImageBase64Bytes || undefined,
+  };
 
   if (params.provider === 'gemini') {
     const systemText = params.messages
@@ -961,8 +1283,10 @@ export async function callCloudProviderDirect(params: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
+        signal: params.signal,
       },
-      30_000,
+      requestTimeoutMs,
+      fetchCtx,
     );
     if (!res.ok) throw new Error(`Gemini error: ${await readProviderError(res)}`);
     const payload = (await res.json()) as {
@@ -1046,7 +1370,8 @@ export async function callCloudProviderDirect(params: {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(body),
-    }, 30_000);
+      signal: params.signal,
+    }, requestTimeoutMs, fetchCtx);
     if (!res.ok) throw new Error(`Anthropic error: ${await readProviderError(res)}`);
     const payload = (await res.json()) as {
       content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }>;
@@ -1110,9 +1435,13 @@ export async function callCloudProviderDirect(params: {
     return { role: msg.role, content: msg.content };
   });
 
-  const hasImages = params.messages.some((m) => (m.images?.length ?? 0) > 0);
+  const isOpenRouterHost = base.toLowerCase().includes('openrouter.ai');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  if (isOpenRouterHost) {
+    headers['HTTP-Referer'] = 'https://fynd.money';
+    headers['X-Title'] = 'fynd.money';
+  }
 
   const invokeOpenAiCompatible = async (targetModel: string, includeTools = true) => {
     const body: Record<string, unknown> = {
@@ -1127,7 +1456,12 @@ export async function callCloudProviderDirect(params: {
       }));
       body.tool_choice = 'auto';
     }
-    const res = await fetchWithTimeout(endpoint, { method: 'POST', headers, body: JSON.stringify(body) }, 30_000);
+    const res = await fetchWithTimeout(
+      endpoint,
+      { method: 'POST', headers, body: JSON.stringify(body), signal: params.signal },
+      requestTimeoutMs,
+      { label: `${preset.shortLabel} (${targetModel})`, payloadBytes: totalImageBase64Bytes || undefined },
+    );
     if (!res.ok) {
       return { ok: false as const, status: res.status, error: await readProviderError(res) };
     }
@@ -1158,35 +1492,51 @@ export async function callCloudProviderDirect(params: {
   if (
     !attempt.ok &&
     hasImages &&
+    attempt.status !== 413 &&
+    !isNetworkOrTimeoutError(attempt.error) &&
     (isImageUnsupportedError(attempt.error) || isGenericProviderError(attempt.error))
   ) {
     // The chosen model/endpoint cannot serve this image request (or its
     // upstream failed generically, e.g. OpenRouter's "Provider returned
-    // error"). Try known vision models before giving up: first with tools,
-    // then without — free vision endpoints often reject tools+image combos,
-    // and a text extraction still beats a hard failure.
+    // error"). Try up to 2 known vision models before giving up: first with
+    // tools, then without (free vision endpoints often reject tools+image).
     const firstError = attempt.error;
     let lastError = attempt.error;
-    const isOpenRouter = base.toLowerCase().includes('openrouter.ai');
-    if (isOpenRouter) {
+    if (isOpenRouterHost) {
       const preferFree = effectiveModel.includes(':free') || effectiveModel === 'openrouter/free';
-      const candidates = await fetchOpenRouterVisionModels(preferFree, tools.length > 0, effectiveModel);
+      const candidates = (
+        await fetchOpenRouterVisionModels(preferFree, tools.length > 0, effectiveModel)
+      ).slice(0, 2);
       for (const fallbackModel of candidates) {
-        const retry = await invokeOpenAiCompatible(fallbackModel);
-        if (retry.ok) {
-          attempt = retry;
-          break;
-        }
-        lastError = retry.error;
-      }
-      if (!attempt.ok && tools.length > 0) {
-        for (const fallbackModel of candidates) {
-          const retry = await invokeOpenAiCompatible(fallbackModel, false);
+        try {
+          const retry = await invokeOpenAiCompatible(fallbackModel);
           if (retry.ok) {
             attempt = retry;
             break;
           }
           lastError = retry.error;
+        } catch (retryErr) {
+          const rMsg = retryErr instanceof Error ? retryErr.message : String(retryErr ?? '');
+          if (isUserCancelledError(rMsg)) throw retryErr;
+          lastError = rMsg;
+          break;
+        }
+      }
+      if (!attempt.ok && tools.length > 0) {
+        for (const fallbackModel of candidates) {
+          try {
+            const retry = await invokeOpenAiCompatible(fallbackModel, false);
+            if (retry.ok) {
+              attempt = retry;
+              break;
+            }
+            lastError = retry.error;
+          } catch (retryErr) {
+            const rMsg = retryErr instanceof Error ? retryErr.message : String(retryErr ?? '');
+            if (isUserCancelledError(rMsg)) throw retryErr;
+            lastError = rMsg;
+            break;
+          }
         }
       }
     }
@@ -1198,7 +1548,7 @@ export async function callCloudProviderDirect(params: {
       }
       throw new Error(`Provider error: ${lastError}`);
     }
-  } else if (!attempt.ok && isGenericProviderError(attempt.error)) {
+  } else if (!attempt.ok && !hasImages && isGenericProviderError(attempt.error)) {
     // Transient upstream failure on a text request: one retry of the same
     // model before surfacing the error.
     const retry = await invokeOpenAiCompatible(effectiveModel);
@@ -1208,6 +1558,11 @@ export async function callCloudProviderDirect(params: {
       throw new Error(`Provider error: ${retry.error}`);
     }
   } else if (!attempt.ok) {
+    if (attempt.status === 413) {
+      throw new Error(
+        `Image payload was rejected as too large by ${preset.shortLabel} (HTTP 413). Try cropping or attaching a smaller receipt photo.`,
+      );
+    }
     if (params.provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {
       throw new Error(
         `NVIDIA NIM returned ${attempt.status} for model "${effectiveModel}" (${attempt.error}). Tap Fetch models to pick an active model, or check Public API Endpoints access at build.nvidia.com/settings/api-keys.`,

@@ -128,7 +128,7 @@ router.post('/tokens', writeLimiter, requireUserStepUp('mcp.token_create', () =>
         type: 'security',
         title: 'New AI access token created',
         body: `A token "${created.name}" (${created.writeMode}, scopes: ${created.scopes.join(', ')}) was created and expires ${expiresAt.toISOString().slice(0, 10)}. Revoke it in Settings if this was not you.`,
-        href: '/settings',
+        href: '/?tab=connect-ai',
         email: true,
     }).catch(() => undefined);
 

@@ -27,6 +27,7 @@ const providerEnum = z.enum([
 
 const providerConfigSchema = z.object({
     provider: providerEnum,
+    customProviderId: z.string().trim().max(80).optional(),
     apiKey: z.string().trim().max(500).optional(),
     model: z.string().trim().max(120).optional(),
     visionModel: z.string().trim().max(120).optional(),
@@ -88,6 +89,15 @@ const providerEntrySchema = z.object({
     baseUrl: z.string().max(400).default(''),
 });
 
+const customProviderEntrySchema = z.object({
+    id: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(60),
+    apiKey: z.string().max(500).default(''),
+    model: z.string().max(120).default(''),
+    visionModel: z.string().max(120).optional(),
+    baseUrl: z.string().max(400).default(''),
+});
+
 function maskApiKey(raw: string): string {
     const trimmed = raw.trim();
     if (!trimmed) return '';
@@ -141,11 +151,16 @@ async function resolveProviderApiKey(
     provider: z.infer<typeof providerEnum>,
     supplied?: string,
     suppliedBaseUrl?: string,
+    customProviderId?: string,
 ): Promise<string | undefined> {
     const clean = typeof supplied === 'string' ? supplied.trim() : '';
     if (clean && clean !== KEEP_KEY_SENTINEL) return clean;
     const saved = await loadDecryptedAiSettings(userId).catch(() => null);
-    const entry = saved?.entries?.[provider];
+    const customMatch =
+        provider === 'openai_compatible' && customProviderId
+            ? saved?.customProviders?.find((c) => c.id === customProviderId)
+            : undefined;
+    const entry = customMatch ?? saved?.entries?.[provider];
     const storedKey = entry?.apiKey?.trim();
     if (!storedKey) return undefined;
 
@@ -181,11 +196,26 @@ function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSche
             ];
         }),
     );
+    const customProviders = (settings.customProviders ?? []).map((entry) => {
+        const key = (entry.apiKey ?? '').trim();
+        return {
+            id: entry.id,
+            name: entry.name,
+            apiKey: '',
+            hasApiKey: Boolean(key),
+            maskedApiKey: key ? maskApiKey(key) : '',
+            model: entry.model,
+            visionModel: entry.visionModel,
+            baseUrl: entry.baseUrl,
+        };
+    });
     return {
         provider: settings.provider,
+        activeCustomProviderId: settings.activeCustomProviderId ?? null,
         writePolicy: settings.writePolicy,
         writeMode: settings.writeMode,
         entries,
+        customProviders,
         memories: settings.memories,
         ...(updatedAt ? { updatedAt } : {}),
     };
@@ -193,6 +223,7 @@ function redactAiSettingsForClient(settings: z.infer<typeof syncedAiSettingsSche
 
 const syncedAiSettingsSchema = z.object({
     provider: providerEnum.default('gemini'),
+    activeCustomProviderId: z.string().trim().max(80).nullable().optional(),
     writePolicy: z.enum(['CONFIRM', 'AUTO']).default('AUTO'),
     writeMode: z.enum(['DRAFT', 'DIRECT']).default('DRAFT'),
     entries: z.object({
@@ -218,6 +249,7 @@ const syncedAiSettingsSchema = z.object({
             baseUrl: 'https://api.groq.com/openai/v1',
         }),
     }),
+    customProviders: z.array(customProviderEntrySchema).max(20).optional().default([]),
     memories: z.array(z.string().trim().min(1).max(300)).max(40).default([]),
 });
 
@@ -253,11 +285,50 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
                 };
             }
         }
+        const existingCustomMap = new Map((existing?.customProviders ?? []).map((c) => [c.id, c]));
+        const seenCustomIds = new Set<string>();
+        const mergedCustomProviders = (parsed.data.customProviders ?? [])
+            .filter((entry) => {
+                if (seenCustomIds.has(entry.id)) return false;
+                seenCustomIds.add(entry.id);
+                return true;
+            })
+            .map((entry) => {
+                if (entry.baseUrl.trim()) {
+                    validateProviderBaseUrl(entry.baseUrl);
+                }
+                const prev = existingCustomMap.get(entry.id);
+                const resolvedKey =
+                    entry.apiKey.trim() === KEEP_KEY_SENTINEL
+                        ? (prev?.apiKey ?? '')
+                        : entry.apiKey;
+                return {
+                    ...entry,
+                    name: entry.name.trim() || 'Custom API',
+                    apiKey: resolvedKey,
+                };
+            });
+        const requestedActiveCustomId = parsed.data.activeCustomProviderId ?? null;
+        const activeCustomEntry =
+            requestedActiveCustomId
+                ? mergedCustomProviders.find((c) => c.id === requestedActiveCustomId) ?? mergedCustomProviders[0]
+                : mergedCustomProviders[0];
+        if (parsed.data.provider === 'openai_compatible' && activeCustomEntry) {
+            mergedEntries.openai_compatible = {
+                apiKey: activeCustomEntry.apiKey,
+                model: activeCustomEntry.model,
+                visionModel: activeCustomEntry.visionModel,
+                baseUrl: activeCustomEntry.baseUrl,
+            };
+        }
         // Chat-model capability validation (P1-2): the active provider's
         // chat and vision models must be chat-capable (embedding/TTS/etc.
         // models are rejected instead of failing every later agent turn).
         const activeProvider = parsed.data.provider;
-        const activeEntry = mergedEntries[activeProvider];
+        const activeEntry =
+            activeProvider === 'openai_compatible' && activeCustomEntry
+                ? activeCustomEntry
+                : mergedEntries[activeProvider];
         for (const [field, modelId] of [['model', activeEntry?.model], ['visionModel', activeEntry?.visionModel]] as const) {
             if (!modelId) continue;
             const verdict = classifyChatModel(activeProvider, modelId);
@@ -270,7 +341,9 @@ router.put('/settings', writeLimiter, async (req: AuthRequest, res) => {
         }
         const payload = {
             ...parsed.data,
+            activeCustomProviderId: activeCustomEntry?.id ?? null,
             entries: mergedEntries,
+            customProviders: mergedCustomProviders,
             updatedAt: new Date().toISOString(),
         };
         const { encryptedSecrets, secretsIv } = encryptSecrets(
@@ -312,7 +385,7 @@ router.post('/models', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const result = await listAvailableProviderModels({
             provider: parsed.data.provider,
             apiKey,
@@ -338,7 +411,7 @@ router.post('/test', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const verdict = classifyChatModel(parsed.data.provider, parsed.data.model);
         if (!verdict.chatCapable && verdict.confidence === 'known') {
             return res.status(400).json({
@@ -369,7 +442,7 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
@@ -417,7 +490,7 @@ router.post('/agent/stream', writeLimiter, async (req: AuthRequest, res) => {
     };
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const result = await runInHouseAgentTurn({
             userId: req.user!.id,
             config: {
@@ -469,7 +542,7 @@ router.post('/parse-notifications', writeLimiter, async (req: AuthRequest, res) 
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
     try {
-        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl);
+        const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const transactions = await parseNotificationsWithByok({
             config: {
                 provider: parsed.data.provider,

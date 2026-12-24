@@ -57,9 +57,23 @@ describe('pushNotifications mobile service', () => {
     expect(routeFromNotificationData({ url: '/(tabs)/transactions?view=drafts' })).toBe('/(tabs)/transactions?view=drafts');
     expect(routeFromNotificationData({ type: 'split_expense' })).toBe('/splits');
     expect(routeFromNotificationData({ type: 'RECURRING_REMINDER' })).toBe('/recurring');
-    expect(routeFromNotificationData({ type: 'RECURRING_POSTED' })).toBe('/recurring');
+    expect(routeFromNotificationData({ type: 'RECURRING_POSTED' })).toBe('/(tabs)/transactions');
+    expect(routeFromNotificationData({ type: 'RECURRING_CONFIRM', href: '/?tab=transactions&draft=42' })).toBe('/edit-transaction/42');
+    expect(routeFromNotificationData({ type: 'RECURRING_CONFIRM' })).toBe('/(tabs)/transactions?view=drafts');
+    expect(routeFromNotificationData({ type: 'PARSED_ALERT', route: '/edit-transaction/88' })).toBe('/edit-transaction/88');
+    expect(routeFromNotificationData({ type: 'PARSED_ALERT', transactionId: 91 })).toBe('/edit-transaction/91');
+    expect(routeFromNotificationData({ type: 'PARSED_ALERT' })).toBe('/(tabs)/transactions?view=drafts');
+    expect(routeFromNotificationData({ type: 'share_draft', route: '/edit-transaction/77' })).toBe('/edit-transaction/77');
+    expect(routeFromNotificationData({ type: 'share_needs_input', chatId: 'share_123' })).toBe('/ai-agent?chatId=share_123');
+    expect(routeFromNotificationData({ type: 'AUTOMATION_FAILED' })).toBe('/automation?tab=history&filter=FAILED');
+    expect(routeFromNotificationData({ type: 'security', href: '/?tab=connect-ai' })).toBe('/connect-ai');
     expect(routeFromNotificationData({ type: 'BUDGET' })).toBe('/(tabs)/plan');
     expect(routeFromNotificationData({ type: 'AUTOMATION' })).toBe('/automation');
+    expect(routeFromNotificationData({ type: 'NETWORTH' })).toBe('/(tabs)/');
+    expect(routeFromNotificationData({ type: 'PRICE' })).toBe('/(tabs)/investments');
+    expect(routeFromNotificationData({ type: 'ACCOUNT' })).toBe('/(tabs)/accounts');
+    expect(routeFromNotificationData({ href: '/?tab=shared' })).toBe('/splits');
+    expect(routeFromNotificationData({ href: '/?tab=settings' })).toBe('/settings');
     expect(routeFromNotificationData(undefined)).toBe('/notifications');
 
     expect(channelForNotificationType('split_invite')).toBe('splits');

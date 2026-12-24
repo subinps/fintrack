@@ -560,6 +560,7 @@ async function callGeminiTurn(
         ];
     }
 
+    const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const response = await safeExternalFetch(endpoint, {
         method: 'POST',
@@ -569,7 +570,7 @@ async function callGeminiTurn(
         },
         body: JSON.stringify(body),
         fetchImpl,
-        timeoutMs: 30_000,
+        timeoutMs: hasImages ? 180_000 : 90_000,
     });
 
     if (!response.ok) {
@@ -700,7 +701,7 @@ async function callOpenAiCompatibleTurn(
             body: JSON.stringify(body),
             fetchImpl,
             allowLoopback: provider === 'openai_compatible' && isLocalLlmAllowed(),
-            timeoutMs: 30_000,
+            timeoutMs: hasImages ? 180_000 : 90_000,
         });
         if (!response.ok) {
             return { ok: false as const, status: response.status, error: await readErrorBody(response) };
@@ -882,6 +883,7 @@ async function callAnthropicTurn(
         }));
     }
 
+    const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
     const response = await safeExternalFetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -891,7 +893,7 @@ async function callAnthropicTurn(
         },
         body: JSON.stringify(body),
         fetchImpl,
-        timeoutMs: 30_000,
+        timeoutMs: hasImages ? 180_000 : 90_000,
     });
 
     if (!response.ok) {

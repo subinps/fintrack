@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bell, CheckCheck, Trash2, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, CheckCheck, ChevronRight, Trash2, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,8 +28,85 @@ export function sanitizeNotificationHref(raw?: string | null): string | null {
   }
 }
 
+export function resolveNotificationTarget(
+  type?: string | null,
+  href?: string | null,
+): { url: string; external: boolean } | null {
+  const safe = sanitizeNotificationHref(href);
+  if (safe) {
+    if (!safe.startsWith('/')) {
+      return { url: safe, external: true };
+    }
+    const [rawPath = '/', rawQuery = ''] = safe.split('#')[0].split('?');
+    const path = rawPath.toLowerCase();
+    const params = new URLSearchParams(rawQuery);
+    const editTxMatch = rawPath.match(/^\/edit-transaction\/(\d+)/i);
+    if (editTxMatch) {
+      return { url: `/?tab=transactions&tx=${editTxMatch[1]}`, external: false };
+    }
+    if (path === '/splits' || path.startsWith('/splits/')) {
+      return { url: '/?tab=shared', external: false };
+    }
+    if (path === '/settings' || path.startsWith('/settings/')) {
+      return { url: '/?tab=profile', external: false };
+    }
+    if (path === '/connect-ai') {
+      return { url: '/?tab=connect-ai', external: false };
+    }
+    if (path === '/ai-agent') {
+      return { url: '/?tab=ai-agent', external: false };
+    }
+    if (path === '/recurring' || path.startsWith('/recurring/')) {
+      return { url: '/?tab=recurring', external: false };
+    }
+    if (path === '/automation' || path.startsWith('/automation') || path === '/automations') {
+      return { url: '/?tab=automations', external: false };
+    }
+    if (path === '/budgets' || path.startsWith('/budget')) {
+      return { url: '/?tab=budgets', external: false };
+    }
+    if (path === '/transactions' || path === '/(tabs)/transactions') {
+      const txId = params.get('draft') ?? params.get('tx');
+      return {
+        url: txId ? `/?tab=transactions&tx=${encodeURIComponent(txId)}` : '/?tab=transactions',
+        external: false,
+      };
+    }
+    if (path === '/' && params.get('tab') === 'transactions' && params.get('draft') && !params.get('tx')) {
+      params.set('tx', params.get('draft')!);
+      params.delete('draft');
+      return { url: `/?${params.toString()}`, external: false };
+    }
+    return { url: safe, external: false };
+  }
+
+  const normalized = (type ?? '').trim().toLowerCase();
+  if (!normalized) return null;
+  if (normalized.startsWith('split_')) return { url: '/?tab=shared', external: false };
+  if (normalized === 'recurring_confirm') return { url: '/?tab=transactions', external: false };
+  if (normalized === 'recurring_posted') return { url: '/?tab=transactions', external: false };
+  if (normalized.startsWith('recurring')) return { url: '/?tab=recurring', external: false };
+  if (normalized === 'budget') return { url: '/?tab=budgets', external: false };
+  if (normalized.startsWith('automation') || normalized === 'job_failed') {
+    return { url: '/?tab=automations', external: false };
+  }
+  if (normalized === 'security') return { url: '/?tab=connect-ai', external: false };
+  if (normalized === 'parsed_alert' || normalized === 'notification_parsed' || normalized === 'share_draft') {
+    return { url: '/?tab=transactions', external: false };
+  }
+  if (normalized.startsWith('share_')) return { url: '/?tab=ai-agent', external: false };
+  if (normalized === 'transaction') return { url: '/?tab=transactions', external: false };
+  if (normalized === 'account') return { url: '/?tab=accounts', external: false };
+  if (normalized === 'networth') return { url: '/?tab=overview', external: false };
+  if (normalized === 'price' || normalized === 'investment') return { url: '/?tab=investments', external: false };
+  if (normalized === 'goal') return { url: '/?tab=goals', external: false };
+  if (normalized === 'debt') return { url: '/?tab=debts', external: false };
+  return null;
+}
+
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   const { data, isLoading, isError, refetch } = useGetNotifications();
   const markRead = useMarkNotificationsRead();
   const clear = useClearNotifications();
@@ -124,39 +202,69 @@ export function NotificationBell() {
             </div>
           )}
 
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className={cn('group border-b border-border/70 px-4 py-3 last:border-0', !item.readAt && 'bg-primary-soft/40')}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-[13px] font-medium leading-snug text-foreground">{item.title}</p>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                    {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => clearOne(item.id)}
-                    aria-label={`Remove notification: ${item.title}`}
-                    title="Remove"
-                    className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-card hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+          {items.map((item) => {
+            const target = resolveNotificationTarget(item.type, item.href);
+            const openItem = () => {
+              if (!target) return;
+              setOpen(false);
+              if (target.external) {
+                window.open(target.url, '_blank', 'noopener,noreferrer');
+              } else {
+                navigate(target.url);
+              }
+            };
+            return (
+              <div
+                key={item.id}
+                role={target ? 'button' : undefined}
+                tabIndex={target ? 0 : undefined}
+                onClick={target ? openItem : undefined}
+                onKeyDown={
+                  target
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openItem();
+                        }
+                      }
+                    : undefined
+                }
+                className={cn(
+                  'group border-b border-border/70 px-4 py-3 last:border-0 transition-colors',
+                  !item.readAt && 'bg-primary-soft/40',
+                  target && 'cursor-pointer hover:bg-surface-strong/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[13px] font-medium leading-snug text-foreground">{item.title}</p>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                      {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clearOne(item.id);
+                      }}
+                      aria-label={`Remove notification: ${item.title}`}
+                      title="Remove"
+                      className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-card hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{item.body}</p>
-              {(() => {
-                const safeHref = sanitizeNotificationHref(item.href);
-                return safeHref ? (
-                  <a href={safeHref} rel="noopener noreferrer" className="mt-2 inline-block text-[12px] font-medium text-primary-strong hover:underline">
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{item.body}</p>
+                {target ? (
+                  <span className="mt-2 inline-flex items-center gap-0.5 text-[12px] font-medium text-primary-strong group-hover:underline">
                     Open
-                  </a>
-                ) : null;
-              })()}
-            </div>
-          ))}
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </PopoverContent>
     </Popover>

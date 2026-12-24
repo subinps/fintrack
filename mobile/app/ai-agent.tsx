@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -63,6 +64,8 @@ import {
 import {
   captureReceiptPhoto,
   consumePendingReceiptPhoto,
+  estimateBase64Bytes,
+  formatFileBytes,
   isImageAttachment,
   pickGalleryImages,
   readFileAsBase64,
@@ -115,6 +118,7 @@ import {
   type PersistedChatImage,
 } from '../src/services/chatHistory';
 import {
+  cancelActiveChatTurn,
   getActiveChatSnapshot,
   getLiveMessagesForChat,
   runMobileChatTurnInBackground,
@@ -212,17 +216,57 @@ function extractDraftTransactions(tools?: MobileExecutedTool[]): DraftedTxInfo[]
   return out;
 }
 
+interface ClassifiedChatError {
+  badge: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  isCancel: boolean;
+  showSettings: boolean;
+}
+
+function classifyChatError(message: string): ClassifiedChatError {
+  const lower = message.toLowerCase();
+  if (/^cancelled|request cancelled/.test(lower)) {
+    return { badge: 'Cancelled', icon: 'stop-circle-outline', isCancel: true, showSettings: false };
+  }
+  if (/timed? ?out/.test(lower)) {
+    return { badge: 'Timed out', icon: 'timer-outline', isCancel: false, showSettings: true };
+  }
+  if (/too large|http 413|payload/.test(lower)) {
+    return { badge: 'Image too large', icon: 'resize-outline', isCancel: false, showSettings: false };
+  }
+  if (/does not support image|image input|vision/.test(lower)) {
+    return { badge: 'Vision unsupported', icon: 'eye-off-outline', isCancel: false, showSettings: true };
+  }
+  if (/network request failed|failed to fetch|offline|connection/.test(lower)) {
+    return { badge: 'Network issue', icon: 'cloud-offline-outline', isCancel: false, showSettings: true };
+  }
+  if (/api key|unauthorized|http 401|http 403|invalid.*key|404|model/.test(lower)) {
+    return { badge: 'Setup / Model', icon: 'key-outline', isCancel: false, showSettings: true };
+  }
+  return { badge: 'Failed', icon: 'alert-circle-outline', isCancel: false, showSettings: false };
+}
+
+function imageByteSize(img: { size?: number; base64?: string }): number {
+  if (typeof img.size === 'number' && Number.isFinite(img.size) && img.size > 0) return img.size;
+  return estimateBase64Bytes(img.base64);
+}
+
 const QUICK_ACTIONS = [
   {
     title: 'Log ₹240 coffee',
+    subtitle: 'Quick expense entry',
     icon: 'cafe-outline' as const,
     prompt: 'Record ₹240 coffee expense',
   },
   {
-    title: 'Net worth breakdown',
+    title: 'Net worth',
+    subtitle: 'Assets & liabilities',
     icon: 'pie-chart-outline' as const,
     prompt: 'What is my net worth breakdown?',
   },
+] as const;
+
+const SECONDARY_QUICK_CHIPS = [
   {
     title: 'Safe to spend',
     icon: 'wallet-outline' as const,
@@ -874,12 +918,38 @@ export default function AiAgentScreen() {
   }, []);
   const [runningActionId, setRunningActionId] = useState<string | null>(null);
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const handledShareIdsRef = useRef<Set<string>>(new Set());
   const handledRouteKeyRef = useRef<string | null>(null);
   const explicitlyStartedNewRef = useRef(false);
   const sendingRef = useRef(sending);
   const messagesRef = useRef(messages);
   const activeChatIdRef = useRef(activeChatId);
+
+  useEffect(() => {
+    if (!sending && !backgroundProcessing) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsedSeconds(0);
+    const id = setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sending, backgroundProcessing]);
+
+  const totalPendingBytes = useMemo(
+    () => pendingImages.reduce((sum, img) => sum + imageByteSize(img), 0),
+    [pendingImages],
+  );
+  const hasLargePendingImages = totalPendingBytes >= 2 * 1024 * 1024;
+  const activeModelShort = useMemo(() => {
+    const raw = (engineConfig?.model || '').trim();
+    if (!raw) return engineInfo?.label || 'Not configured';
+    const tail = raw.includes('/') ? raw.split('/').slice(-1)[0] : raw;
+    return tail.replace(/:free$/i, ' (free)');
+  }, [engineConfig?.model, engineInfo?.label]);
 
   useEffect(() => {
     sendingRef.current = sending;
@@ -1809,8 +1879,8 @@ export default function AiAgentScreen() {
         title="fynd.money AI"
         subtitle={
           engineInfo?.ready
-            ? `${engineConfig?.model || engineInfo.label} · ${engineConfig?.writeMode === 'DIRECT' ? 'Direct' : 'Draft'}`
-            : 'Tap settings to connect key'
+            ? `${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}${isLocalMode ? ' · Local' : ''}`
+            : 'Connect an AI key'
         }
         onBack={handleGoBack}
         actions={
@@ -1843,6 +1913,54 @@ export default function AiAgentScreen() {
           </View>
         }
       />
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Switch AI provider or model"
+        onPress={() => router.push('/automation/engine-cloud')}
+        style={({ pressed }) => [
+          styles.providerStrip,
+          {
+            backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+            borderBottomColor: alpha(colors.foreground, dark ? 0.08 : 0.06),
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.providerStatusDot,
+            { backgroundColor: engineInfo?.ready ? colors.income : colors.warning },
+          ]}
+        />
+        <Text variant="caption" style={styles.providerStripText} numberOfLines={1}>
+          {engineInfo?.ready
+            ? `${engineInfo.label} · ${activeModelShort}`
+            : 'No AI key connected · Tap to set up'}
+        </Text>
+        <View
+          style={[
+            styles.providerModePill,
+            {
+              backgroundColor: engineInfo?.ready
+                ? alpha(colors.primary, 0.12)
+                : alpha(colors.warning, 0.14),
+            },
+          ]}
+        >
+          <Text
+            variant="caption"
+            color={engineInfo?.ready ? colors.primaryStrong : colors.warning}
+            style={{ fontWeight: '600', fontSize: 11 }}
+          >
+            {engineInfo?.ready
+              ? engineConfig?.writeMode === 'DIRECT'
+                ? 'Direct'
+                : 'Draft'
+              : 'Setup'}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+      </Pressable>
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -1909,6 +2027,54 @@ export default function AiAgentScreen() {
               ) : null}
 
               <View style={styles.promptGrid}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan a receipt photo"
+                  onPress={() => void handleTakePhoto()}
+                  style={({ pressed }) => [
+                    styles.promptTile,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.primary, 0.22),
+                    },
+                  ]}
+                >
+                  <View style={[styles.promptTileIcon, { backgroundColor: alpha(colors.primary, 0.14) }]}>
+                    <Ionicons name="camera-outline" size={18} color={colors.primaryStrong} />
+                  </View>
+                  <View style={{ gap: 2 }}>
+                    <Text variant="label" numberOfLines={1}>
+                      Scan receipt
+                    </Text>
+                    <Text variant="caption" tone="muted" numberOfLines={1}>
+                      Snap with camera
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Upload receipt image"
+                  onPress={() => void handlePickGallery()}
+                  style={({ pressed }) => [
+                    styles.promptTile,
+                    {
+                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
+                      borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
+                    },
+                  ]}
+                >
+                  <View style={[styles.promptTileIcon, { backgroundColor: alpha(colors.income, 0.14) }]}>
+                    <Ionicons name="image-outline" size={18} color={colors.income} />
+                  </View>
+                  <View style={{ gap: 2 }}>
+                    <Text variant="label" numberOfLines={1}>
+                      Upload photo
+                    </Text>
+                    <Text variant="caption" tone="muted" numberOfLines={1}>
+                      Bill or screenshot
+                    </Text>
+                  </View>
+                </Pressable>
                 {QUICK_ACTIONS.map((item) => (
                   <Pressable
                     key={item.title}
@@ -1919,53 +2085,38 @@ export default function AiAgentScreen() {
                     onPress={() => draftFromSuggestion(item.prompt)}
                     android_ripple={{ color: colors.borderStrong }}
                     style={({ pressed }) => [
-                      styles.promptChipCard,
+                      styles.promptTile,
                       {
                         backgroundColor: pressed ? colors.surfaceStrong : colors.card,
                         borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
                       },
                     ]}
                   >
-                    <Ionicons name={item.icon} size={17} color={colors.primaryStrong} />
-                    <Text variant="label" numberOfLines={1} style={{ flexShrink: 1 }}>
-                      {item.title}
-                    </Text>
+                    <View style={[styles.promptTileIcon, { backgroundColor: colors.surfaceStrong }]}>
+                      <Ionicons name={item.icon} size={18} color={colors.foreground} />
+                    </View>
+                    <View style={{ gap: 2 }}>
+                      <Text variant="label" numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      <Text variant="caption" tone="muted" numberOfLines={1}>
+                        {item.subtitle}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Scan a receipt photo"
-                  onPress={() => void handleTakePhoto()}
-                  style={({ pressed }) => [
-                    styles.promptChipCard,
-                    {
-                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
-                      borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
-                    },
-                  ]}
-                >
-                  <Ionicons name="camera-outline" size={17} color={colors.primaryStrong} />
-                  <Text variant="label" numberOfLines={1}>
-                    Scan receipt
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Upload receipt image"
-                  onPress={() => void handlePickGallery()}
-                  style={({ pressed }) => [
-                    styles.promptChipCard,
-                    {
-                      backgroundColor: pressed ? colors.surfaceStrong : colors.card,
-                      borderColor: alpha(colors.foreground, dark ? 0.1 : 0.08),
-                    },
-                  ]}
-                >
-                  <Ionicons name="image-outline" size={17} color={colors.primaryStrong} />
-                  <Text variant="label" numberOfLines={1}>
-                    Upload receipt
-                  </Text>
-                </Pressable>
+              </View>
+
+              <View style={styles.secondaryChipRow}>
+                {SECONDARY_QUICK_CHIPS.map((item) => (
+                  <Chip
+                    key={item.title}
+                    label={item.title}
+                    icon={item.icon}
+                    compact
+                    onPress={() => draftFromSuggestion(item.prompt)}
+                  />
+                ))}
               </View>
             </View>
             ) : null
@@ -2031,6 +2182,13 @@ export default function AiAgentScreen() {
                                     setFailedThumbUris((prev) => ({ ...prev, [img.uri]: true }))
                                   }
                                 />
+                                {imageByteSize(img) > 0 ? (
+                                  <View style={styles.bubbleSizePill}>
+                                    <Text variant="caption" style={styles.bubbleSizeText}>
+                                      {formatFileBytes(imageByteSize(img))}
+                                    </Text>
+                                  </View>
+                                ) : null}
                                 <View style={styles.bubbleImageBadge}>
                                   <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
                                 </View>
@@ -2044,70 +2202,81 @@ export default function AiAgentScreen() {
                   </View>
                 ) : (
                   <View style={styles.assistantTurn}>
-                    <View style={styles.assistantMeta}>
-                      <View
-                        style={[
-                          styles.assistantDot,
-                          {
-                            backgroundColor: msg.isError || msg.id.startsWith('err_')
-                              ? alpha(colors.expense, 0.14)
-                              : alpha(colors.primary, 0.14),
-                            borderColor: msg.isError || msg.id.startsWith('err_')
-                              ? alpha(colors.expense, 0.3)
-                              : alpha(colors.primary, 0.25),
-                          },
-                        ]}
-                      >
-                        {msg.isError || msg.id.startsWith('err_') ? (
-                          <Ionicons name="alert-circle" size={13} color={colors.expense} />
-                        ) : (
-                          <AiMark size={13} color={colors.primaryStrong} />
-                        )}
-                      </View>
-                      <Text
-                        variant="caption"
-                        color={msg.isError || msg.id.startsWith('err_') ? colors.expense : colors.mutedForeground}
-                        style={{ fontWeight: '600' }}
-                      >
-                        {msg.isError || msg.id.startsWith('err_') ? 'fynd.money AI · Failed' : 'fynd.money AI'}
-                      </Text>
-                    </View>
-                    {msg.isError || msg.id.startsWith('err_') ? (
-                      <View
-                        style={[
-                          styles.errorBubbleBox,
-                          {
-                            backgroundColor: alpha(colors.expense, 0.08),
-                            borderColor: alpha(colors.expense, 0.28),
-                          },
-                        ]}
-                      >
-                        <Text variant="body" color={colors.expense}>
-                          {msg.content}
-                        </Text>
-                        <View style={styles.pendingButtons}>
-                          <Button
-                            label="Retry"
-                            icon="refresh-outline"
-                            size="sm"
-                            variant="tonal"
-                            disabled={sending}
-                            onPress={() => void retryFromChat(msg)}
-                          />
-                          {/ai settings|api key|image input|vision|model|provider/i.test(msg.content) ? (
-                            <Button
-                              label="AI Settings"
-                              icon="options-outline"
-                              size="sm"
-                              variant="outline"
-                              onPress={() => router.push('/automation/engine-cloud')}
-                            />
-                          ) : null}
-                        </View>
-                      </View>
-                    ) : (
-                      <ChatMarkdown content={msg.content} />
-                    )}
+                    {(() => {
+                      const isErrMsg = Boolean(msg.isError || msg.id.startsWith('err_'));
+                      const errMeta = isErrMsg ? classifyChatError(msg.content) : null;
+                      const errTone = errMeta?.isCancel ? colors.mutedForeground : colors.expense;
+                      return (
+                        <>
+                          <View style={styles.assistantMeta}>
+                            <View
+                              style={[
+                                styles.assistantDot,
+                                {
+                                  backgroundColor: isErrMsg
+                                    ? alpha(errTone, 0.14)
+                                    : alpha(colors.primary, 0.14),
+                                  borderColor: isErrMsg
+                                    ? alpha(errTone, 0.3)
+                                    : alpha(colors.primary, 0.25),
+                                },
+                              ]}
+                            >
+                              {isErrMsg && errMeta ? (
+                                <Ionicons name={errMeta.icon} size={13} color={errTone} />
+                              ) : (
+                                <AiMark size={13} color={colors.primaryStrong} />
+                              )}
+                            </View>
+                            <Text
+                              variant="caption"
+                              color={isErrMsg ? errTone : colors.mutedForeground}
+                              style={{ fontWeight: '600' }}
+                            >
+                              {isErrMsg && errMeta
+                                ? `fynd.money AI · ${errMeta.badge}`
+                                : 'fynd.money AI'}
+                            </Text>
+                          </View>
+                          {isErrMsg && errMeta ? (
+                            <View
+                              style={[
+                                styles.errorBubbleBox,
+                                {
+                                  backgroundColor: alpha(errTone, errMeta.isCancel ? 0.06 : 0.08),
+                                  borderColor: alpha(errTone, errMeta.isCancel ? 0.2 : 0.28),
+                                },
+                              ]}
+                            >
+                              <Text variant="body" color={errMeta.isCancel ? colors.mutedForeground : colors.foreground}>
+                                {msg.content}
+                              </Text>
+                              <View style={styles.pendingButtons}>
+                                <Button
+                                  label="Retry"
+                                  icon="refresh-outline"
+                                  size="sm"
+                                  variant="tonal"
+                                  disabled={sending}
+                                  onPress={() => void retryFromChat(msg)}
+                                />
+                                {errMeta.showSettings ? (
+                                  <Button
+                                    label="Switch model"
+                                    icon="options-outline"
+                                    size="sm"
+                                    variant="outline"
+                                    onPress={() => router.push('/automation/engine-cloud')}
+                                  />
+                                ) : null}
+                              </View>
+                            </View>
+                          ) : (
+                            <ChatMarkdown content={msg.content} />
+                          )}
+                        </>
+                      );
+                    })()}
 
                   {msg.executedTools && msg.executedTools.length > 0 ? (
                     <View style={styles.toolChips}>
@@ -2252,6 +2421,11 @@ export default function AiAgentScreen() {
                 <Text variant="caption" tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
                   {statusText}
                 </Text>
+                {elapsedSeconds >= 3 ? (
+                  <Text variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
+                    {elapsedSeconds}s
+                  </Text>
+                ) : null}
               </View>
             </Animated.View>
             ) : null
@@ -2268,37 +2442,77 @@ export default function AiAgentScreen() {
             },
           ]}
         >
-          {pendingImages.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.previewTray}
-              style={styles.previewTrayScroll}
-            >
-              {pendingImages.map((img, idx) => (
-                <View key={`${img.uri}-${idx}`} style={styles.previewThumbWrap}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Preview attached image ${idx + 1}`}
-                    onPress={() => setPreviewImage({ uri: img.uri, title: img.name || 'Receipt' })}
-                    style={[styles.previewThumbBox, { borderColor: alpha(colors.primary, 0.35) }]}
+          {attachingImage || pendingImages.length > 0 ? (
+            <View style={{ gap: 6, marginBottom: space.xs }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.previewTray}
+                style={styles.previewTrayScroll}
+              >
+                {pendingImages.map((img, idx) => {
+                  const bytes = imageByteSize(img);
+                  const isHeavy = bytes >= 1_500_000;
+                  return (
+                    <View key={`${img.uri}-${idx}`} style={styles.previewThumbWrap}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Preview attached image ${idx + 1}`}
+                        onPress={() => setPreviewImage({ uri: img.uri, title: img.name || 'Receipt' })}
+                        style={[
+                          styles.previewThumbBox,
+                          { borderColor: isHeavy ? alpha(colors.warning, 0.7) : alpha(colors.primary, 0.35) },
+                        ]}
+                      >
+                        <Image source={{ uri: img.uri }} style={styles.previewThumbImg} resizeMode="cover" />
+                        {bytes > 0 ? (
+                          <View
+                            style={[
+                              styles.previewSizePill,
+                              { backgroundColor: isHeavy ? alpha(colors.warning, 0.92) : 'rgba(0,0,0,0.62)' },
+                            ]}
+                          >
+                            <Text variant="caption" style={styles.bubbleSizeText}>
+                              {formatFileBytes(bytes)}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove attached image ${idx + 1}`}
+                        hitSlop={8}
+                        onPress={() =>
+                          setPendingImages((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                        }
+                        style={[styles.previewRemoveBtn, { backgroundColor: colors.expense }]}
+                      >
+                        <Ionicons name="close" size={12} color="#FFFFFF" />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+                {attachingImage ? (
+                  <View
+                    style={[
+                      styles.previewThumbBox,
+                      styles.previewLoadingTile,
+                      { backgroundColor: colors.surfaceStrong, borderColor: alpha(colors.primary, 0.25) },
+                    ]}
                   >
-                    <Image source={{ uri: img.uri }} style={styles.previewThumbImg} resizeMode="cover" />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove attached image ${idx + 1}`}
-                    hitSlop={8}
-                    onPress={() =>
-                      setPendingImages((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
-                    }
-                    style={[styles.previewRemoveBtn, { backgroundColor: colors.expense }]}
-                  >
-                    <Ionicons name="close" size={12} color="#FFFFFF" />
-                  </Pressable>
+                    <ActivityIndicator size="small" color={colors.primaryStrong} />
+                  </View>
+                ) : null}
+              </ScrollView>
+              {hasLargePendingImages ? (
+                <View style={styles.sizeHintRow}>
+                  <Ionicons name="information-circle-outline" size={13} color={colors.warning} />
+                  <Text variant="caption" color={colors.warning} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    Large photo ({formatFileBytes(totalPendingBytes)}) · may take longer on mobile data
+                  </Text>
                 </View>
-              ))}
-            </ScrollView>
+              ) : null}
+            </View>
           ) : null}
 
           <View
@@ -2389,35 +2603,55 @@ export default function AiAgentScreen() {
                 <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
               </Pressable>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              unstable_pressDelay={0}
-              pressRetentionOffset={8}
-              disabled={(!draft.trim() && pendingImages.length === 0) || sending}
-              onPress={() => void handleSend()}
-              style={({ pressed }) => [
-                styles.sendBtn,
-                {
-                  backgroundColor:
-                    (!draft.trim() && pendingImages.length === 0) || sending
-                      ? colors.surfaceStrong
-                      : pressed
-                        ? alpha(colors.primarySolid, 0.85)
-                        : colors.primarySolid,
-                },
-              ]}
-            >
-              <Ionicons
-                name="arrow-up"
-                size={18}
-                color={
-                  (!draft.trim() && pendingImages.length === 0) || sending
-                    ? colors.mutedForeground
-                    : colors.onPrimary
-                }
-              />
-            </Pressable>
+            {sending ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Stop generating"
+                unstable_pressDelay={0}
+                pressRetentionOffset={8}
+                onPress={() => cancelActiveChatTurn()}
+                style={({ pressed }) => [
+                  styles.sendBtn,
+                  {
+                    backgroundColor: pressed ? alpha(colors.expense, 0.85) : alpha(colors.expense, 0.16),
+                    borderWidth: 1,
+                    borderColor: alpha(colors.expense, 0.45),
+                  },
+                ]}
+              >
+                <Ionicons name="stop" size={16} color={colors.expense} />
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                unstable_pressDelay={0}
+                pressRetentionOffset={8}
+                disabled={!draft.trim() && pendingImages.length === 0}
+                onPress={() => void handleSend()}
+                style={({ pressed }) => [
+                  styles.sendBtn,
+                  {
+                    backgroundColor:
+                      !draft.trim() && pendingImages.length === 0
+                        ? colors.surfaceStrong
+                        : pressed
+                          ? alpha(colors.primarySolid, 0.85)
+                          : colors.primarySolid,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="arrow-up"
+                  size={18}
+                  color={
+                    !draft.trim() && pendingImages.length === 0
+                      ? colors.mutedForeground
+                      : colors.onPrimary
+                  }
+                />
+              </Pressable>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -2598,6 +2832,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
+  providerStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xs + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  providerStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  providerStripText: {
+    flex: 1,
+    minWidth: 0,
+    fontWeight: '500',
+  },
+  providerModePill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
   chatContent: {
     paddingHorizontal: space.lg,
     paddingTop: space.sm,
@@ -2643,6 +2900,29 @@ const styles = StyleSheet.create({
     gap: space.sm,
     width: '100%',
   },
+  promptTile: {
+    width: '48.5%',
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderCurve: 'continuous',
+    padding: space.md,
+    gap: space.sm,
+    minHeight: 88,
+    justifyContent: 'space-between',
+  },
+  promptTileIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: space.xs,
+  },
   promptChipCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2682,6 +2962,39 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bubbleSizePill: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+  },
+  bubbleSizeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  previewSizePill: {
+    position: 'absolute',
+    left: 4,
+    bottom: 4,
+    borderRadius: 999,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  previewLoadingTile: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sizeHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 4,
   },
   typingDotsRow: {
     flexDirection: 'row',

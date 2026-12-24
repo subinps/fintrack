@@ -8,6 +8,7 @@ import {
   describeAiProcessingError,
   getActiveAiParserInfo,
   getAutoProcessNotificationsEnabled,
+  isTransientNetworkError,
   runAgenticQueueProcessing,
 } from './aiParser';
 import { AutomationHistoryService } from './automationHistory';
@@ -118,6 +119,7 @@ export const headlessNotificationHandler = async (data: any) => {
       const res = await runAgenticQueueProcessing({ respectFilter: true });
       if (res.draftedSummaries.length > 0) {
         const msg = buildDraftNotificationMessage(res.draftedSummaries);
+        const primaryTxId = res.createdTransactionIds.length === 1 ? res.createdTransactionIds[0] : undefined;
         await ensureNotificationChannelsAsync().catch(() => undefined);
         await Notifications.scheduleNotificationAsync({
           content: {
@@ -125,8 +127,10 @@ export const headlessNotificationHandler = async (data: any) => {
             body: msg.body,
             sound: 'default',
             data: {
+              type: 'PARSED_ALERT',
               route: msg.route,
               url: msg.route,
+              ...(primaryTxId ? { transactionId: primaryTxId } : {}),
             },
             ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
           },
@@ -134,11 +138,29 @@ export const headlessNotificationHandler = async (data: any) => {
         });
       }
     } catch (agentErr) {
+      const errorText = describeAiProcessingError(agentErr);
       await AutomationHistoryService.addLog({
         notificationText: `${title || appName}: ${text}`,
         status: 'FAILED',
-        result: describeAiProcessingError(agentErr),
+        result: errorText,
       });
+      if (!isTransientNetworkError(agentErr)) {
+        await ensureNotificationChannelsAsync().catch(() => undefined);
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'Could not auto-draft alert',
+            body: `${errorText.slice(0, 120)} · Tap to review status`,
+            sound: 'default',
+            data: {
+              type: 'AUTOMATION_FAILED',
+              route: '/automation?tab=history&filter=FAILED',
+              url: '/automation?tab=history&filter=FAILED',
+            },
+            ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
+          },
+          trigger: null,
+        }).catch(() => undefined);
+      }
     }
   } catch (error) {
     console.error('[HeadlessTask] Error:', error);

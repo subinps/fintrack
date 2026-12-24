@@ -55,7 +55,7 @@ const runJob = (queue: string, handler: (data: JobData) => Promise<unknown>) => 
                             type: 'JOB_FAILED',
                             title: 'A background job failed',
                             body: `The ${queue} job failed ${attempt} times and was stopped. Your data is safe; try again from Settings.`,
-                            href: '/',
+                            href: '/?tab=automations',
                             email: true,
                         });
                     } catch (notifyError) {

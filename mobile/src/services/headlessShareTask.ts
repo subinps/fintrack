@@ -26,7 +26,7 @@ import {
 } from './shareIntent';
 
 const MAX_SHARE_IMAGES = 3;
-const BACKGROUND_TURN_TIMEOUT_MS = 105_000;
+const BACKGROUND_TURN_TIMEOUT_MS = 210_000;
 const WRITE_TX_TOOLS = new Set([
   'quick_add_expense',
   'post_transaction',
@@ -89,6 +89,7 @@ async function notifyShareResult(params: {
   route: string;
   shareId: string;
   type: string;
+  transactionId?: number;
 }): Promise<void> {
   try {
     await ensureNotificationChannelsAsync();
@@ -102,6 +103,7 @@ async function notifyShareResult(params: {
           url: params.route,
           type: params.type,
           shareId: params.shareId,
+          ...(params.transactionId ? { transactionId: params.transactionId } : {}),
         },
         ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
       },
@@ -390,12 +392,17 @@ export async function processSharedPayloadInBackground(
         draftTransactionIds,
         retryPayload: null,
       });
+      const draftRoute =
+        draftTransactionIds.length === 1
+          ? `/edit-transaction/${draftTransactionIds[0]}`
+          : '/(tabs)/transactions?view=drafts';
       await notifyShareResult({
         title: summary.title,
         body: summary.body,
-        route: '/(tabs)/transactions?view=drafts',
+        route: draftRoute,
         shareId: payload.id,
         type: 'share_draft',
+        ...(draftTransactionIds.length === 1 ? { transactionId: draftTransactionIds[0] } : {}),
       });
       return 'drafted';
     }

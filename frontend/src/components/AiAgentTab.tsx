@@ -65,6 +65,7 @@ import {
 import {
   applyMemoryMutations,
   clearAiChatError,
+  createWebCustomProviderId,
   getAiChatSnapshot,
   loadStoredAiConfig,
   loadStoredMemories,
@@ -90,6 +91,7 @@ import {
   type ExecutedToolTrace,
   type PendingWriteAction,
   type StoredAiAgentConfig,
+  type StoredCustomProvider,
   type SuggestedAccountSpec,
   type WebLlmProviderId,
   type WebProviderModelInfo,
@@ -986,7 +988,16 @@ export function AiAgentWorkspace({
     () => providers.find((item) => item.id === config.provider) ?? providers[0],
     [providers, config.provider],
   );
-  const activeEntry = config.entries[config.provider];
+  const customProviders = useMemo(() => config.customProviders ?? [], [config.customProviders]);
+  const activeCustomProvider = useMemo(
+    () =>
+      config.provider === 'openai_compatible'
+        ? customProviders.find((c) => c.id === config.activeCustomProviderId) ?? customProviders[0] ?? null
+        : null,
+    [config.activeCustomProviderId, config.provider, customProviders],
+  );
+  const activeEntry = activeCustomProvider ?? config.entries[config.provider];
+  const activeProviderDisplayName = activeCustomProvider?.name || activePreset?.label || 'fynd.money AI';
 
   const isConfigured = activePreset?.requiresApiKey
     ? Boolean(activeEntry.apiKey.trim() || activeEntry.hasApiKey)
@@ -1048,6 +1059,9 @@ export function AiAgentWorkspace({
     try {
       const res = await listModelsMutation.mutateAsync({
         provider: targetProvider,
+        ...(targetProvider === 'openai_compatible' && activeCustomProvider
+          ? { customProviderId: activeCustomProvider.id }
+          : {}),
         apiKey: overrideKey ?? entry?.apiKey,
         baseUrl: overrideBaseUrl ?? entry?.baseUrl,
       });
@@ -1185,9 +1199,14 @@ export function AiAgentWorkspace({
       });
       const nextConfig: StoredAiAgentConfig = {
         provider: remote.provider && remote.provider in mergedEntries ? remote.provider : config.provider,
+        activeCustomProviderId: remote.activeCustomProviderId ?? config.activeCustomProviderId ?? null,
         writePolicy: remote.writePolicy,
         writeMode: remote.writeMode,
         entries: mergedEntries,
+        customProviders:
+          Array.isArray(remote.customProviders) && remote.customProviders.length > 0
+            ? remote.customProviders
+            : config.customProviders,
       };
       setConfig(nextConfig);
       saveStoredAiConfig(nextConfig);
@@ -1226,10 +1245,12 @@ export function AiAgentWorkspace({
         onSuccess: (redacted) => {
           setConfig((prev) => ({
             ...prev,
+            activeCustomProviderId: redacted.activeCustomProviderId ?? prev.activeCustomProviderId,
             entries: {
               ...prev.entries,
               ...redacted.entries,
             },
+            customProviders: redacted.customProviders ?? prev.customProviders,
           }));
           if (redacted.status) {
             setServerHealth({
@@ -1257,23 +1278,123 @@ export function AiAgentWorkspace({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isAiPending, liveStatus, view]);
 
-  const updateActiveEntry = (patch: Partial<typeof activeEntry>) => {
+  const updateActiveEntry = (patch: Partial<StoredCustomProvider>) => {
+    setConfig((prev) => {
+      if (prev.provider === 'openai_compatible') {
+        const list = prev.customProviders ?? [];
+        const currentId = prev.activeCustomProviderId ?? list[0]?.id ?? createWebCustomProviderId();
+        const exists = list.some((c) => c.id === currentId);
+        const nextList: StoredCustomProvider[] = exists
+          ? list.map((c) => (c.id === currentId ? { ...c, ...patch } : c))
+          : [
+              ...list,
+              {
+                id: currentId,
+                name: patch.name?.trim() || 'Custom API',
+                ...prev.entries.openai_compatible,
+                ...patch,
+              },
+            ];
+        const activeUpdated = nextList.find((c) => c.id === currentId);
+        return {
+          ...prev,
+          activeCustomProviderId: currentId,
+          customProviders: nextList,
+          entries: {
+            ...prev.entries,
+            openai_compatible: activeUpdated
+              ? {
+                  apiKey: activeUpdated.apiKey,
+                  hasApiKey: activeUpdated.hasApiKey,
+                  maskedApiKey: activeUpdated.maskedApiKey,
+                  model: activeUpdated.model,
+                  visionModel: activeUpdated.visionModel,
+                  baseUrl: activeUpdated.baseUrl,
+                }
+              : { ...prev.entries.openai_compatible, ...patch },
+          },
+        };
+      }
+      return {
+        ...prev,
+        entries: {
+          ...prev.entries,
+          [prev.provider]: {
+            ...prev.entries[prev.provider],
+            ...patch,
+          },
+        },
+      };
+    });
+  };
+
+  const handleAddCustomProvider = () => {
+    const newId = createWebCustomProviderId();
+    const newName = `Custom API ${(config.customProviders?.length ?? 0) + 1}`;
+    const newItem: StoredCustomProvider = {
+      id: newId,
+      name: newName,
+      apiKey: '',
+      hasApiKey: false,
+      model: 'llama-3.3-70b-versatile',
+      visionModel: 'llama-3.2-90b-vision-preview',
+      baseUrl: 'https://api.groq.com/openai/v1',
+    };
     setConfig((prev) => ({
       ...prev,
+      provider: 'openai_compatible',
+      activeCustomProviderId: newId,
+      customProviders: [...(prev.customProviders ?? []), newItem],
       entries: {
         ...prev.entries,
-        [prev.provider]: {
-          ...prev.entries[prev.provider],
-          ...patch,
+        openai_compatible: {
+          apiKey: newItem.apiKey,
+          hasApiKey: false,
+          model: newItem.model,
+          visionModel: newItem.visionModel,
+          baseUrl: newItem.baseUrl,
         },
       },
     }));
+  };
+
+  const handleDeleteCustomProvider = (targetId: string) => {
+    setConfig((prev) => {
+      const nextList = (prev.customProviders ?? []).filter((c) => c.id !== targetId);
+      const nextActive = nextList[0] ?? null;
+      return {
+        ...prev,
+        activeCustomProviderId: nextActive?.id ?? null,
+        customProviders: nextList,
+        entries: {
+          ...prev.entries,
+          openai_compatible: nextActive
+            ? {
+                apiKey: nextActive.apiKey,
+                hasApiKey: nextActive.hasApiKey,
+                maskedApiKey: nextActive.maskedApiKey,
+                model: nextActive.model,
+                visionModel: nextActive.visionModel,
+                baseUrl: nextActive.baseUrl,
+              }
+            : {
+                apiKey: '',
+                hasApiKey: false,
+                model: 'llama-3.3-70b-versatile',
+                visionModel: 'llama-3.2-90b-vision-preview',
+                baseUrl: 'https://api.groq.com/openai/v1',
+              },
+        },
+      };
+    });
+    toast.success('Custom provider removed');
   };
 
   const handleTest = async () => {
     try {
       const res = await testProvider.mutateAsync({
         provider: config.provider,
+        ...(activeCustomProvider ? { customProviderId: activeCustomProvider.id } : {}),
         apiKey: activeEntry.apiKey,
         model: activeEntry.model,
         baseUrl: activeEntry.baseUrl,
@@ -1364,6 +1485,7 @@ export function AiAgentWorkspace({
       clearComposer: !overrideText,
       payload: {
         provider: config.provider,
+        ...(activeCustomProvider ? { customProviderId: activeCustomProvider.id } : {}),
         apiKey: activeEntry.apiKey,
         model: activeEntry.model,
         visionModel: activeEntry.visionModel || activePreset?.defaultVisionModel || activeEntry.model,
@@ -1532,7 +1654,7 @@ export function AiAgentWorkspace({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-[14px] font-bold tracking-tight text-foreground">
-                {isConfigured ? activePreset?.label : 'fynd.money AI'}
+                {isConfigured ? activeProviderDisplayName : 'fynd.money AI'}
               </span>
               <span
                 className={cn(
@@ -1764,33 +1886,82 @@ export function AiAgentWorkspace({
                   ) : null}
                 </div>
                 <Select
-                  value={config.provider}
-                  onValueChange={(next) =>
-                    setConfig((prev) => ({ ...prev, provider: next as WebLlmProviderId }))
+                  value={
+                    config.provider === 'openai_compatible' && activeCustomProvider
+                      ? `custom:${activeCustomProvider.id}`
+                      : config.provider
                   }
+                  onValueChange={(next) => {
+                    if (next === '__add_custom__') {
+                      handleAddCustomProvider();
+                      return;
+                    }
+                    if (next.startsWith('custom:')) {
+                      const targetId = next.slice('custom:'.length);
+                      const chosen = customProviders.find((c) => c.id === targetId);
+                      setConfig((prev) => ({
+                        ...prev,
+                        provider: 'openai_compatible',
+                        activeCustomProviderId: targetId,
+                        entries: chosen
+                          ? {
+                              ...prev.entries,
+                              openai_compatible: {
+                                apiKey: chosen.apiKey,
+                                hasApiKey: chosen.hasApiKey,
+                                maskedApiKey: chosen.maskedApiKey,
+                                model: chosen.model,
+                                visionModel: chosen.visionModel,
+                                baseUrl: chosen.baseUrl,
+                              },
+                            }
+                          : prev.entries,
+                      }));
+                      return;
+                    }
+                    setConfig((prev) => ({ ...prev, provider: next as WebLlmProviderId }));
+                  }}
                 >
                   <SelectTrigger id="ai-provider-select" className="h-10 w-full rounded-xl bg-card">
                     <SelectValue placeholder="Choose provider" />
                   </SelectTrigger>
                   <SelectContent>
-                    {providers.map((preset) => {
-                      const entry = config.entries[preset.id];
-                      const ready = preset.requiresApiKey
-                        ? Boolean(entry?.apiKey?.trim() || entry?.hasApiKey)
-                        : Boolean(entry?.baseUrl?.trim());
-                      return (
-                        <SelectItem key={preset.id} value={preset.id}>
-                          <span className="flex items-center gap-2">
-                            <span>{preset.label}</span>
-                            {ready ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-1.5 py-0.5 text-[10px] font-medium text-success">
-                                Key saved
-                              </span>
-                            ) : null}
+                    {providers
+                      .filter((preset) => preset.id !== 'openai_compatible')
+                      .map((preset) => {
+                        const entry = config.entries[preset.id];
+                        const ready = preset.requiresApiKey
+                          ? Boolean(entry?.apiKey?.trim() || entry?.hasApiKey)
+                          : Boolean(entry?.baseUrl?.trim());
+                        return (
+                          <SelectItem key={preset.id} value={preset.id}>
+                            <span className="flex items-center gap-2">
+                              <span>{preset.label}</span>
+                              {ready ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-1.5 py-0.5 text-[10px] font-medium text-success">
+                                  Key saved
+                                </span>
+                              ) : null}
+                            </span>
+                          </SelectItem>
+                        );
+                      })}
+                    {customProviders.map((item) => (
+                      <SelectItem key={item.id} value={`custom:${item.id}`}>
+                        <span className="flex items-center gap-2">
+                          <span>{item.name}</span>
+                          <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Custom
                           </span>
-                        </SelectItem>
-                      );
-                    })}
+                        </span>
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="__add_custom__">
+                      <span className="flex items-center gap-1.5 font-medium text-primary">
+                        <Plus className="h-3.5 w-3.5" />
+                        Add custom provider
+                      </span>
+                    </SelectItem>
                   </SelectContent>
                 </Select>
                 {activePreset?.hint ? (
@@ -1799,7 +1970,76 @@ export function AiAgentWorkspace({
               </div>
 
               {activePreset?.supportsBaseUrl ? (
-                <div className="space-y-2 border-t border-border/60 pt-3">
+                <div className="space-y-2.5 border-t border-border/60 pt-3">
+                  {customProviders.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {customProviders.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            setConfig((prev) => ({
+                              ...prev,
+                              activeCustomProviderId: item.id,
+                              entries: {
+                                ...prev.entries,
+                                openai_compatible: {
+                                  apiKey: item.apiKey,
+                                  hasApiKey: item.hasApiKey,
+                                  maskedApiKey: item.maskedApiKey,
+                                  model: item.model,
+                                  visionModel: item.visionModel,
+                                  baseUrl: item.baseUrl,
+                                },
+                              },
+                            }))
+                          }
+                          className={cn(
+                            'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                            activeCustomProvider?.id === item.id
+                              ? 'border-primary bg-primary-soft text-primary-strong'
+                              : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {item.name}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleAddCustomProvider}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-[11px] font-medium text-primary hover:border-primary"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor={compact ? 'ai-custom-name-drawer' : 'ai-custom-name'} className="text-[12px] font-medium">
+                        Provider Name
+                      </Label>
+                      {activeCustomProvider ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomProvider(activeCustomProvider.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-destructive hover:underline"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
+                        </button>
+                      ) : null}
+                    </div>
+                    <Input
+                      id={compact ? 'ai-custom-name-drawer' : 'ai-custom-name'}
+                      value={activeCustomProvider?.name ?? ''}
+                      onChange={(e) => updateActiveEntry({ name: e.target.value })}
+                      placeholder="e.g. Groq Fast, Home Ollama, DeepSeek"
+                      className="h-9 rounded-xl bg-card text-[12px]"
+                    />
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Label htmlFor={compact ? 'ai-base-url-drawer' : 'ai-base-url'} className="text-[12px] font-medium">
                       Base URL

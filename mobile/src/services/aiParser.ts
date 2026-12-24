@@ -134,18 +134,19 @@ export async function setAutoProcessNotificationsEnabled(enabled: boolean): Prom
 export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
   const config = await getActiveAiConfig();
   const preset = getCloudProviderPreset(config.provider);
+  const displayName = config.providerLabel?.trim() || preset.shortLabel;
   const ready = preset.requiresApiKey ? Boolean(config.apiKey) : Boolean(config.baseUrl);
   return ready
     ? {
         mode: config.provider,
         ready: true,
-        label: `${preset.shortLabel} · ${config.model}`,
+        label: `${displayName} · ${config.model}`,
         setupHint: preset.hint,
       }
     : {
         mode: config.provider,
         ready: false,
-        label: `${preset.shortLabel} · Setup needed`,
+        label: `${displayName} · Setup needed`,
         setupHint: `Add your ${preset.label} API key in AI Settings.`,
       };
 }

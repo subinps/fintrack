@@ -9,6 +9,12 @@ import type { MobilePickedFile, TransactionAttachment } from '../hooks/useQuerie
 
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_TX = 10;
+export const MAX_AI_IMAGE_BASE64_BYTES = 4_500_000;
+
+export function estimateBase64Bytes(base64?: string): number {
+  if (!base64) return 0;
+  return Math.round((base64.length * 3) / 4);
+}
 
 export function formatFileBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -229,7 +235,7 @@ export async function captureReceiptPhoto(): Promise<{
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         // quality: 1 uses RawImageExporter on Android, bypassing Glide full-resolution Bitmap decode OOMs.
-        quality: Platform.OS === 'android' ? 1 : 0.85,
+        quality: Platform.OS === 'android' ? 1 : 0.65,
         exif: false,
         allowsEditing: false,
       });
@@ -394,7 +400,7 @@ export async function pickGalleryImages(limit = 3): Promise<{
       mediaTypes: ['images'],
       allowsMultipleSelection: limit > 1,
       selectionLimit: limit,
-      quality: 0.82,
+      quality: 0.58,
       exif: false,
     });
     if (result?.canceled || !result?.assets?.length) {

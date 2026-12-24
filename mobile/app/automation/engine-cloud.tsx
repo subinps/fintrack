@@ -27,14 +27,21 @@ import { alpha, radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import {
   CLOUD_PROVIDER_PRESETS,
+  createCustomProviderId,
+  deleteCustomProvider,
   getActiveAiEngine,
+  getActiveCustomProviderId,
   getCloudProviderPreset,
+  getCustomProviders,
   getProviderCredentials,
   listProviderModels,
   saveProviderCredentials,
   setActiveAiEngine,
+  setActiveCustomProviderId,
   testCloudProviderConnection,
+  upsertCustomProvider,
   type CloudProviderId,
+  type CustomAiProvider,
   type ProviderModelInfo,
 } from '../../src/services/aiProviders';
 
@@ -63,6 +70,9 @@ export default function CloudEngineSettingsScreen() {
   const snackbar = useSnackbar();
 
   const [provider, setProvider] = useState<CloudProviderId>('gemini');
+  const [customProviders, setCustomProviders] = useState<CustomAiProvider[]>([]);
+  const [activeCustomId, setActiveCustomId] = useState<string | null>(null);
+  const [customName, setCustomName] = useState('Custom API');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState('gemini-2.5-flash');
@@ -160,7 +170,39 @@ export default function CloudEngineSettingsScreen() {
   );
 
   const loadProvider = useCallback(
-    async (target: CloudProviderId) => {
+    async (target: CloudProviderId, customOverride?: CustomAiProvider | null) => {
+      if (target === 'openai_compatible') {
+        const list = await getCustomProviders();
+        const savedId = await getActiveCustomProviderId();
+        setCustomProviders(list);
+        const chosen =
+          customOverride ??
+          list.find((c) => c.id === savedId) ??
+          list[0] ??
+          null;
+        if (chosen) {
+          setActiveCustomId(chosen.id);
+          setCustomName(chosen.name);
+          setApiKey(chosen.apiKey);
+          setModel(chosen.model);
+          setVisionModel(chosen.visionModel);
+          setBaseUrl(chosen.baseUrl);
+          setStatus(null);
+          void fetchModels(target, chosen.apiKey, chosen.baseUrl);
+          return;
+        }
+        const presetCustom = getCloudProviderPreset('openai_compatible');
+        const freshId = createCustomProviderId();
+        setActiveCustomId(freshId);
+        setCustomName('Custom API');
+        setApiKey('');
+        setModel(presetCustom.defaultModel);
+        setVisionModel(presetCustom.defaultVisionModel);
+        setBaseUrl(presetCustom.defaultBaseUrl ?? '');
+        setStatus(null);
+        void fetchModels(target, '', presetCustom.defaultBaseUrl ?? '');
+        return;
+      }
       const creds = await getProviderCredentials(target);
       setApiKey(creds.apiKey);
       setModel(creds.model);
@@ -172,32 +214,138 @@ export default function CloudEngineSettingsScreen() {
     [fetchModels],
   );
 
+  const persistCurrentSlot = useCallback(async () => {
+    if (provider === 'openai_compatible') {
+      const id = activeCustomId || createCustomProviderId();
+      if (!baseUrl.trim() && !apiKey.trim()) return;
+      const item: CustomAiProvider = {
+        id,
+        name: customName.trim() || 'Custom API',
+        apiKey,
+        model,
+        visionModel,
+        baseUrl,
+      };
+      const updated = await upsertCustomProvider(item, { makeActive: true });
+      setCustomProviders(updated);
+      setActiveCustomId(id);
+      return;
+    }
+    await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
+  }, [activeCustomId, apiKey, baseUrl, customName, model, provider, visionModel]);
+
   useEffect(() => {
     void (async () => {
-      const savedMode = await getActiveAiEngine();
+      const [savedMode, list] = await Promise.all([getActiveAiEngine(), getCustomProviders()]);
+      setCustomProviders(list);
       setProvider(savedMode);
       await Promise.all([loadProvider(savedMode), refreshConfiguredDots()]);
     })();
   }, [loadProvider, refreshConfiguredDots]);
 
-  const handleProviderChange = async (next: CloudProviderId) => {
-    if (next === provider) return;
+  const handleSelectDropdownValue = async (rawValue: string) => {
     void selectionHaptic();
-    await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
+    if (rawValue === '__add_custom__') {
+      await persistCurrentSlot();
+      const presetCustom = getCloudProviderPreset('openai_compatible');
+      const freshId = createCustomProviderId();
+      setProvider('openai_compatible');
+      setActiveCustomId(freshId);
+      setCustomName(`Custom API ${customProviders.length + 1}`);
+      setApiKey('');
+      setModel(presetCustom.defaultModel);
+      setVisionModel(presetCustom.defaultVisionModel);
+      setBaseUrl('https://api.groq.com/openai/v1');
+      setStatus(null);
+      void fetchModels('openai_compatible', '', 'https://api.groq.com/openai/v1');
+      return;
+    }
+    if (rawValue.startsWith('custom:')) {
+      const targetId = rawValue.slice('custom:'.length);
+      await persistCurrentSlot();
+      const match = customProviders.find((c) => c.id === targetId);
+      setProvider('openai_compatible');
+      await setActiveAiEngine('openai_compatible', { skipSync: true });
+      await setActiveCustomProviderId(targetId);
+      await loadProvider('openai_compatible', match ?? null);
+      await refreshConfiguredDots();
+      return;
+    }
+    const next = rawValue as CloudProviderId;
+    if (next === provider) return;
+    await persistCurrentSlot();
     setProvider(next);
     await setActiveAiEngine(next);
     await Promise.all([loadProvider(next), refreshConfiguredDots()]);
   };
 
+  const handleAddCustomProvider = async () => {
+    void selectionHaptic();
+    await persistCurrentSlot();
+    const presetCustom = getCloudProviderPreset('openai_compatible');
+    const freshId = createCustomProviderId();
+    setActiveCustomId(freshId);
+    setCustomName(`Custom API ${customProviders.length + 1}`);
+    setApiKey('');
+    setModel(presetCustom.defaultModel);
+    setVisionModel(presetCustom.defaultVisionModel);
+    setBaseUrl('https://api.groq.com/openai/v1');
+    setStatus(null);
+    void fetchModels('openai_compatible', '', 'https://api.groq.com/openai/v1');
+  };
+
+  const handleSelectCustomChip = async (item: CustomAiProvider) => {
+    if (item.id === activeCustomId) return;
+    void selectionHaptic();
+    await persistCurrentSlot();
+    setActiveCustomId(item.id);
+    await setActiveCustomProviderId(item.id);
+    setCustomName(item.name);
+    setApiKey(item.apiKey);
+    setModel(item.model);
+    setVisionModel(item.visionModel);
+    setBaseUrl(item.baseUrl);
+    setStatus(null);
+    void fetchModels('openai_compatible', item.apiKey, item.baseUrl);
+  };
+
+  const handleDeleteCustomProvider = async () => {
+    if (!activeCustomId) return;
+    void selectionHaptic();
+    const res = await deleteCustomProvider(activeCustomId);
+    setCustomProviders(res.list);
+    await refreshConfiguredDots();
+    if (res.list.length > 0) {
+      const nextItem = res.list.find((c) => c.id === res.activeId) ?? res.list[0];
+      setActiveCustomId(nextItem.id);
+      setCustomName(nextItem.name);
+      setApiKey(nextItem.apiKey);
+      setModel(nextItem.model);
+      setVisionModel(nextItem.visionModel);
+      setBaseUrl(nextItem.baseUrl);
+      setStatus(null);
+      snackbar.show({ message: `Deleted "${customName}"`, tone: 'default' });
+    } else {
+      const presetCustom = getCloudProviderPreset('openai_compatible');
+      setActiveCustomId(createCustomProviderId());
+      setCustomName('Custom API');
+      setApiKey('');
+      setModel(presetCustom.defaultModel);
+      setVisionModel(presetCustom.defaultVisionModel);
+      setBaseUrl(presetCustom.defaultBaseUrl ?? '');
+      setStatus(null);
+      snackbar.show({ message: 'Custom provider removed', tone: 'default' });
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     try {
-      await Promise.all([
-        setActiveAiEngine(provider),
-        saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl }),
-      ]);
+      await persistCurrentSlot();
+      await setActiveAiEngine(provider);
       await refreshConfiguredDots();
-      snackbar.show({ message: `${preset.shortLabel} settings saved`, tone: 'income' });
+      const label = provider === 'openai_compatible' ? customName.trim() || 'Custom API' : preset.shortLabel;
+      snackbar.show({ message: `${label} settings saved`, tone: 'income' });
     } catch {
       snackbar.show({ message: 'Could not save provider settings', tone: 'expense' });
     } finally {
@@ -211,7 +359,7 @@ export default function CloudEngineSettingsScreen() {
     setStatus(null);
     try {
       const res = await testCloudProviderConnection({ provider, apiKey, model, baseUrl });
-      await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
+      await persistCurrentSlot();
       await setActiveAiEngine(provider);
       await refreshConfiguredDots();
       setStatus({ ok: true, message: `Verified with ${res.model} and saved.` });
@@ -272,9 +420,14 @@ export default function CloudEngineSettingsScreen() {
 
   const keyReady = preset.requiresApiKey ? Boolean(apiKey.trim()) : Boolean(baseUrl.trim());
 
-  const providerOptions = useMemo<SelectOption<CloudProviderId>[]>(
-    () =>
-      CLOUD_PROVIDER_PRESETS.map((item) => {
+  const selectedDropdownValue =
+    provider === 'openai_compatible' && activeCustomId && customProviders.some((c) => c.id === activeCustomId)
+      ? `custom:${activeCustomId}`
+      : provider;
+
+  const providerOptions = useMemo<SelectOption<string>[]>(
+    () => [
+      ...CLOUD_PROVIDER_PRESETS.filter((item) => item.id !== 'openai_compatible').map((item) => {
         const hasSavedKey = Boolean(configuredMap[item.id]);
         return {
           value: item.id,
@@ -284,7 +437,24 @@ export default function CloudEngineSettingsScreen() {
           tone: hasSavedKey ? colors.income : undefined,
         };
       }),
-    [colors.income, configuredMap],
+      ...customProviders.map((item) => {
+        const ready = Boolean(item.baseUrl.trim());
+        return {
+          value: `custom:${item.id}`,
+          label: item.name,
+          subtitle: item.baseUrl ? `${item.baseUrl} · Custom` : 'Custom OpenAI-compatible',
+          icon: 'server-outline' as const,
+          tone: ready ? colors.income : undefined,
+        };
+      }),
+      {
+        value: '__add_custom__',
+        label: 'Add custom provider',
+        subtitle: 'Groq, DeepSeek, Ollama, LM Studio, or any OpenAI API',
+        icon: 'add-circle-outline' as const,
+      },
+    ],
+    [colors.income, configuredMap, customProviders],
   );
 
   const hostOptions = useMemo<SelectOption<string>[]>(
@@ -338,16 +508,60 @@ export default function CloudEngineSettingsScreen() {
 
         <SelectField
           label="AI Provider"
-          value={provider}
+          value={selectedDropdownValue}
           options={providerOptions}
-          onChange={(next) => void handleProviderChange(next)}
+          onChange={(next) => void handleSelectDropdownValue(next)}
           icon={PROVIDER_ICON[provider]}
           sheetTitle="Choose AI Provider"
-          sheetDescription="Each provider stores its key and model routing privately."
+          sheetDescription="Switch between built-in providers or add multiple named custom endpoints."
         />
 
         {preset.supportsBaseUrl ? (
           <View style={{ gap: space.sm }}>
+            {customProviders.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipsRow}
+                style={{ flexGrow: 0 }}
+              >
+                {customProviders.map((item) => (
+                  <Chip
+                    key={item.id}
+                    label={item.name}
+                    icon="server-outline"
+                    compact
+                    selected={item.id === activeCustomId}
+                    onPress={() => void handleSelectCustomChip(item)}
+                  />
+                ))}
+                <Chip
+                  label="New"
+                  icon="add-outline"
+                  compact
+                  onPress={() => void handleAddCustomProvider()}
+                />
+              </ScrollView>
+            ) : null}
+
+            <TextField
+              label="Provider name"
+              value={customName}
+              onChangeText={setCustomName}
+              placeholder="e.g. Groq Fast, Home Ollama, DeepSeek"
+              autoCorrect={false}
+              icon="pricetag-outline"
+              trailing={
+                customProviders.some((c) => c.id === activeCustomId) ? (
+                  <IconButton
+                    icon="trash-outline"
+                    label="Delete custom provider"
+                    onPress={() => void handleDeleteCustomProvider()}
+                  />
+                ) : undefined
+              }
+            />
+
             <SelectField
               label="Host preset"
               value={baseUrl.trim().replace(/\/+$/, '')}
@@ -370,7 +584,7 @@ export default function CloudEngineSettingsScreen() {
                   void fetchModels(provider, apiKey, baseUrl, false);
                 }
               }}
-              placeholder="https://openrouter.ai/api/v1"
+              placeholder="https://api.groq.com/openai/v1"
               autoCapitalize="none"
               autoCorrect={false}
               icon="link-outline"
@@ -379,7 +593,7 @@ export default function CloudEngineSettingsScreen() {
         ) : null}
 
         <TextField
-          label={`${preset.shortLabel} API key${preset.requiresApiKey ? '' : ' (optional)'}`}
+          label={`${provider === 'openai_compatible' ? customName.trim() || 'Custom API' : preset.shortLabel} API key${preset.requiresApiKey ? '' : ' (optional)'}`}
           value={apiKey}
           onChangeText={(next) => {
             setApiKey(next);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -115,12 +115,15 @@ function formatSummaryPreview(log: AutomationLog): string {
 
 export default function AutomationHubScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string; filter?: string }>();
   const queryClient = useQueryClient();
   const { colors, locale } = useTheme();
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
 
-  const [tab, setTab] = useState<Tab>('PENDING');
+  const [tab, setTab] = useState<Tab>(() =>
+    params.tab?.toLowerCase() === 'history' ? 'HISTORY' : 'PENDING',
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -132,8 +135,21 @@ export default function AutomationHubScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [appFilter, setAppFilter] = useState<string>('ALL');
-  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('ALL');
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>(() => {
+    const f = params.filter?.toUpperCase();
+    return f === 'POSTED' || f === 'DRAFTED' || f === 'FAILED' || f === 'IGNORED' ? f : 'ALL';
+  });
   const [activeLogSheet, setActiveLogSheet] = useState<ResolvedHistoryItem | null>(null);
+
+  useEffect(() => {
+    const t = params.tab?.toLowerCase();
+    if (t === 'history') setTab('HISTORY');
+    else if (t === 'pending') setTab('PENDING');
+    const f = params.filter?.toUpperCase();
+    if (f === 'POSTED' || f === 'DRAFTED' || f === 'FAILED' || f === 'IGNORED' || f === 'ALL') {
+      setHistoryFilter(f);
+    }
+  }, [params.tab, params.filter]);
 
   const draftsQuery = useTransactionDrafts();
   const feedQuery = useTransactionFeed({ limit: 200 });

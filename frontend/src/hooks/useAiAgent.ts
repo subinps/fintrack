@@ -107,11 +107,18 @@ export interface StoredProviderEntry {
   baseUrl: string;
 }
 
+export interface StoredCustomProvider extends StoredProviderEntry {
+  id: string;
+  name: string;
+}
+
 export interface StoredAiAgentConfig {
   provider: WebLlmProviderId;
+  activeCustomProviderId?: string | null;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
   entries: Record<WebLlmProviderId, StoredProviderEntry>;
+  customProviders?: StoredCustomProvider[];
 }
 
 export interface SyncedAiSettings extends StoredAiAgentConfig {
@@ -472,11 +479,23 @@ function stripEntrySecrets(entry: StoredProviderEntry): StoredProviderEntry {
   };
 }
 
+export function createWebCustomProviderId(): string {
+  return `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function stripCustomEntrySecrets(entry: StoredCustomProvider): StoredCustomProvider {
+  return {
+    id: entry.id,
+    name: (entry.name || 'Custom API').trim().slice(0, 60) || 'Custom API',
+    ...stripEntrySecrets(entry),
+  };
+}
+
 export function loadStoredAiConfig(): StoredAiAgentConfig {
   const base = defaultStoredAiConfig();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return base;
+    if (!raw) return { ...base, customProviders: [], activeCustomProviderId: null };
     const parsed = JSON.parse(raw) as Partial<StoredAiAgentConfig>;
     const provider =
       parsed.provider && parsed.provider in base.entries ? parsed.provider : base.provider;
@@ -489,8 +508,29 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
           : writeMode === 'DRAFT'
             ? 'AUTO'
             : 'CONFIRM';
+    const legacyCustom = stripEntrySecrets({
+      ...base.entries.openai_compatible,
+      ...(parsed.entries?.openai_compatible ?? {}),
+    });
+    const rawCustom = Array.isArray(parsed.customProviders)
+      ? parsed.customProviders
+          .filter((c): c is StoredCustomProvider => Boolean(c && typeof c === 'object' && c.id))
+          .slice(0, 20)
+          .map(stripCustomEntrySecrets)
+      : [];
+    const customProviders =
+      rawCustom.length > 0
+        ? rawCustom
+        : legacyCustom.baseUrl?.trim() || legacyCustom.hasApiKey
+          ? [{ id: 'custom_default', name: 'Custom API', ...legacyCustom }]
+          : [];
+    const activeCustomProviderId =
+      parsed.activeCustomProviderId && customProviders.some((c) => c.id === parsed.activeCustomProviderId)
+        ? parsed.activeCustomProviderId
+        : (customProviders[0]?.id ?? null);
     return {
       provider,
+      activeCustomProviderId,
       writePolicy,
       writeMode,
       entries: {
@@ -499,21 +539,25 @@ export function loadStoredAiConfig(): StoredAiAgentConfig {
         nvidia: normalizeNvidiaEntry(stripEntrySecrets({ ...base.entries.nvidia, ...(parsed.entries?.nvidia ?? {}) })),
         openai: stripEntrySecrets({ ...base.entries.openai, ...(parsed.entries?.openai ?? {}) }),
         anthropic: stripEntrySecrets({ ...base.entries.anthropic, ...(parsed.entries?.anthropic ?? {}) }),
-        openai_compatible: stripEntrySecrets({
-          ...base.entries.openai_compatible,
-          ...(parsed.entries?.openai_compatible ?? {}),
-        }),
+        openai_compatible: legacyCustom,
       },
+      customProviders,
     };
   } catch {
-    return base;
+    return { ...base, customProviders: [], activeCustomProviderId: null };
   }
 }
 
 export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
   try {
+    const customProviders = (config.customProviders ?? []).slice(0, 20).map(stripCustomEntrySecrets);
+    const activeCustomProviderId =
+      config.activeCustomProviderId && customProviders.some((c) => c.id === config.activeCustomProviderId)
+        ? config.activeCustomProviderId
+        : (customProviders[0]?.id ?? null);
     const sanitized: StoredAiAgentConfig = {
       provider: config.provider,
+      activeCustomProviderId,
       writePolicy: config.writePolicy,
       writeMode: config.writeMode,
       entries: {
@@ -524,6 +568,7 @@ export function saveStoredAiConfig(config: StoredAiAgentConfig): void {
         anthropic: stripEntrySecrets(config.entries.anthropic),
         openai_compatible: stripEntrySecrets(config.entries.openai_compatible),
       },
+      customProviders,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
@@ -596,11 +641,21 @@ export function useSaveSyncedAiSettings() {
           },
         ]),
       );
+      const preparedCustom = (input.customProviders ?? []).slice(0, 20).map((entry) => ({
+        id: entry.id,
+        name: entry.name.trim() || 'Custom API',
+        apiKey: entry.apiKey.trim() ? entry.apiKey.trim() : entry.hasApiKey ? '__KEEP__' : '',
+        model: entry.model,
+        visionModel: entry.visionModel,
+        baseUrl: entry.baseUrl,
+      }));
       const res = await api.put<{ data: SyncedAiSettings }>('/ai/settings', {
         provider: input.provider,
+        activeCustomProviderId: input.activeCustomProviderId ?? null,
         writePolicy: input.writePolicy,
         writeMode: input.writeMode,
         entries: preparedEntries,
+        customProviders: preparedCustom,
         memories: input.memories,
       });
       return res.data.data;
@@ -631,6 +686,7 @@ export function useListAiModels() {
   return useMutation({
     mutationFn: async (input: {
       provider: WebLlmProviderId;
+      customProviderId?: string;
       apiKey?: string;
       baseUrl?: string;
     }) => {
@@ -646,6 +702,7 @@ export function useTestAiProvider() {
   return useMutation({
     mutationFn: async (input: {
       provider: WebLlmProviderId;
+      customProviderId?: string;
       apiKey?: string;
       model?: string;
       baseUrl?: string;
@@ -661,6 +718,7 @@ export function useTestAiProvider() {
 
 export interface RunAiAgentInput {
   provider: WebLlmProviderId;
+  customProviderId?: string;
   apiKey?: string;
   model?: string;
   visionModel?: string;

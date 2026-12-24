@@ -143,7 +143,8 @@ function PushNotificationBridge() {
   }, [token, isLocalMode]);
 
   useEffect(() => {
-    const navigateFromResponse = (response: Notifications.NotificationResponse | null) => {
+    let coldStartTimer: ReturnType<typeof setTimeout> | null = null;
+    const navigateFromResponse = (response: Notifications.NotificationResponse | null, fromColdStart = false) => {
       if (!response) return;
       const identifier = response.notification.request.identifier;
       if (handledResponseIdRef.current === identifier) return;
@@ -151,13 +152,19 @@ function PushNotificationBridge() {
 
       const data = response.notification.request.content.data as Record<string, unknown> | undefined;
       const target = routeFromNotificationData(data);
-      if (target) {
+      if (!target) return;
+      if (fromColdStart) {
+        // Wait for Expo Router stack + auth layout to mount on cold launch.
+        coldStartTimer = setTimeout(() => {
+          router.push(target as never);
+        }, 180);
+      } else {
         router.push(target as never);
       }
     };
 
     void Notifications.getLastNotificationResponseAsync()
-      .then((response) => navigateFromResponse(response))
+      .then((response) => navigateFromResponse(response, true))
       .catch(() => undefined);
 
     const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
@@ -171,14 +178,18 @@ function PushNotificationBridge() {
         client.invalidateQueries({ queryKey: ['transactions'] });
       } else if (type === 'budget') {
         client.invalidateQueries({ queryKey: ['budgets'] });
+      } else if (type === 'parsed_alert' || type === 'share_draft' || type === 'notification_parsed') {
+        client.invalidateQueries({ queryKey: ['transactions'] });
+        client.invalidateQueries({ queryKey: ['accounts'] });
       }
     });
 
     const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      navigateFromResponse(response);
+      navigateFromResponse(response, false);
     });
 
     return () => {
+      if (coldStartTimer) clearTimeout(coldStartTimer);
       receivedSub.remove();
       responseSub.remove();
     };

@@ -28,17 +28,26 @@ const ICONS: Record<string, { icon: string; key: string }> = {
   BUDGET: { icon: 'pie-chart', key: 'budget' },
   TRANSACTION: { icon: 'swap-horizontal', key: 'transaction' },
   ACCOUNT: { icon: 'wallet', key: 'account' },
+  SECURITY: { icon: 'shield-checkmark-outline', key: 'security' },
   RECURRING_CONFIRM: { icon: 'repeat', key: 'recurring' },
   RECURRING_POSTED: { icon: 'repeat', key: 'recurring' },
   RECURRING_REMINDER: { icon: 'alarm-outline', key: 'bills' },
+  RECURRING_FAILED: { icon: 'warning-outline', key: 'recurring' },
   AUTOMATION: { icon: 'flash-outline', key: 'automation' },
+  AUTOMATION_FAILED: { icon: 'warning-outline', key: 'automation' },
+  AUTOMATION_DISABLED: { icon: 'pause-circle-outline', key: 'automation' },
   JOB_FAILED: { icon: 'warning-outline', key: 'automation' },
+  PARSED_ALERT: { icon: 'sparkles-outline', key: 'automation' },
+  SHARE_DRAFT: { icon: 'document-text-outline', key: 'automation' },
+  SHARE_ERROR: { icon: 'alert-circle-outline', key: 'automation' },
+  SHARE_NEEDS_INPUT: { icon: 'chatbubble-ellipses-outline', key: 'automation' },
   SPLIT_INVITE: { icon: 'people-outline', key: 'splits' },
   SPLIT_INVITE_ACCEPTED: { icon: 'people-outline', key: 'splits' },
   SPLIT_INVITE_DECLINED: { icon: 'people-outline', key: 'splits' },
   SPLIT_APPROVAL: { icon: 'checkmark-done-outline', key: 'splits' },
   SPLIT_APPROVAL_REJECTED: { icon: 'close-circle-outline', key: 'splits' },
   SPLIT_EXPENSE: { icon: 'receipt-outline', key: 'splits' },
+  SPLIT_POST_FAILED: { icon: 'alert-circle-outline', key: 'splits' },
   SPLIT_SETTLEMENT: { icon: 'cash-outline', key: 'splits' },
 };
 
@@ -186,6 +195,8 @@ export default function NotificationsScreen() {
         const { item, position } = row;
         const group = groupOf(item.type);
         const isUnread = !item.readAt;
+        const target = routeFromNotificationData({ type: item.type, href: item.href });
+        const hasTarget = Boolean(target && target !== '/notifications');
         return (
           <GroupedItem position={position} gapAfter={space.sm}>
             <ListItem
@@ -194,10 +205,10 @@ export default function NotificationsScreen() {
               icon={group.icon as never}
               iconTone={isUnread ? colors.primary : colors.mutedForeground}
               meta={`${relativeTime(item.createdAt)}${isUnread ? ' · unread' : ''}`}
+              chevron={hasTarget}
               onPress={() => {
                 if (isUnread) void markRead.mutateAsync();
-                const target = routeFromNotificationData({ type: item.type, href: item.href });
-                if (target && target !== '/notifications') {
+                if (hasTarget) {
                   router.push(target as never);
                 }
               }}

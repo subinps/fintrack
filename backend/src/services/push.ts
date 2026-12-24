@@ -101,21 +101,67 @@ export function channelForNotificationType(type: string): string {
 
 export function routeForNotification(type: string, href?: string | null): string {
     const normalized = type.trim().toLowerCase();
+    const rawHref = (href ?? '').trim();
+    const [rawPath = '', rawQuery = ''] = rawHref.split('#')[0].split('?');
+    const pathLower = rawPath.toLowerCase();
+    const params = new URLSearchParams(rawQuery);
+    const txIdRaw = Number(params.get('draft') ?? params.get('tx'));
+    const txId = Number.isInteger(txIdRaw) && txIdRaw > 0 ? txIdRaw : null;
+
+    if (normalized === 'parsed_alert' || normalized === 'notification_parsed' || normalized === 'share_draft') {
+        return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions?view=drafts';
+    }
+    if (normalized === 'share_needs_input' || normalized === 'share_error') {
+        return '/automation/share-history';
+    }
+    if (normalized === 'share_needs_ai') return '/automation/engine-cloud';
     if (normalized.startsWith('split_')) return '/splits';
-    if (normalized === 'recurring_reminder' || normalized.startsWith('recurring')) {
+    if (normalized === 'recurring_confirm') {
+        return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions?view=drafts';
+    }
+    if (normalized === 'recurring_posted') {
+        return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions';
+    }
+    if (normalized === 'recurring_failed' || normalized === 'recurring_reminder' || normalized.startsWith('recurring')) {
         return '/recurring';
     }
     if (normalized === 'budget') return '/(tabs)/plan';
+    if (normalized === 'automation_failed' || normalized === 'automation_disabled') {
+        return '/automation?tab=history&filter=FAILED';
+    }
     if (normalized === 'automation' || normalized === 'job_failed') {
         return '/automation';
     }
+    if (normalized === 'security') {
+        return rawHref.toLowerCase().includes('connect-ai') || rawHref.toLowerCase().includes('mcp')
+            ? '/connect-ai'
+            : '/settings';
+    }
+    if (normalized === 'transaction') {
+        return txId ? `/edit-transaction/${txId}` : '/(tabs)/transactions';
+    }
+    if (normalized === 'account') return '/(tabs)/accounts';
+    if (normalized === 'networth') return '/(tabs)/';
+    if (normalized === 'price' || normalized === 'investment') return '/(tabs)/investments';
+    if (normalized === 'debt') return '/(tabs)/debts';
+    if (normalized === 'goal') return '/(tabs)/plan';
 
-    if (href) {
-        const lowerHref = href.toLowerCase();
-        if (lowerHref.includes('tab=shared') || lowerHref.includes('split')) return '/splits';
-        if (lowerHref.includes('recurring')) return '/recurring';
-        if (lowerHref.includes('tab=transactions')) return '/(tabs)/transactions';
-        if (lowerHref.includes('tab=budgets') || lowerHref.includes('plan')) return '/(tabs)/plan';
+    if (rawHref) {
+        const tab = (params.get('tab') ?? '').toLowerCase();
+        if (txId && (pathLower.startsWith('/edit-transaction/') || tab === 'transactions')) {
+            return `/edit-transaction/${txId}`;
+        }
+        if (pathLower === '/splits' || tab === 'shared' || pathLower.includes('split')) return '/splits';
+        if (pathLower === '/recurring' || tab === 'recurring') return '/recurring';
+        if (pathLower === '/settings' || tab === 'profile' || tab === 'settings') return '/settings';
+        if (pathLower === '/connect-ai' || tab === 'connect-ai') return '/connect-ai';
+        if (pathLower === '/ai-agent' || tab === 'ai-agent') return '/ai-agent';
+        if (pathLower === '/automation' || tab === 'automations') return '/automation';
+        if (tab === 'transactions') return '/(tabs)/transactions';
+        if (tab === 'budgets' || tab === 'goals' || pathLower.includes('plan')) return '/(tabs)/plan';
+        if (tab === 'accounts') return '/(tabs)/accounts';
+        if (tab === 'investments') return '/(tabs)/investments';
+        if (tab === 'debts') return '/(tabs)/debts';
     }
 
     return '/notifications';
