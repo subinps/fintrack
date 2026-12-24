@@ -34,7 +34,9 @@ import {
   ruleCreditAccount,
   ruleRows,
   parseIssue,
+  parseSignedIssue,
   toPaise,
+  toSignedPaise,
   toRupeeInput,
   type FrequencyKind,
   type SplitRow,
@@ -242,7 +244,7 @@ export function RuleEditorDialog({
       ? Math.round((totalPaise * Number(row.percent || '0')) / 100)
       : row.mode === 'BALANCE'
         ? 0
-        : Number(toPaise(row.amount))
+        : Number(toSignedPaise(row.amount))
   );
   const balanceIndex = state.rows.findIndex((row) => row.mode === 'BALANCE');
   const resolvedPaise = rowPaise.slice();
@@ -352,15 +354,17 @@ export function RuleEditorDialog({
   };
 
   const fixedIssue = (): string | null => {
-    const badAmount = state.rows.find((row) => row.mode === 'AMOUNT' && parseIssue(row.amount));
-    if (badAmount) return parseIssue(badAmount.amount);
+    const badAmount = state.rows.find((row) => row.mode === 'AMOUNT' && parseSignedIssue(row.amount));
+    if (badAmount) return parseSignedIssue(badAmount.amount);
     if (hasPercentRow && parseIssue(state.total)) return parseIssue(state.total);
     if (state.rows.some((row) => !row.accountId)) return 'Every account needs to be chosen';
     if (state.rows.some((row) => row.mode === 'PERCENT' && !(Number(row.percent) > 0 && Number(row.percent) <= 100))) {
       return 'Percent shares need a share between 0 and 100';
     }
     if (hasPercentRow && !(totalPaise > 0)) return 'Enter the total that the percentages split';
-    if (state.rows.some((row) => row.mode === 'AMOUNT' && !row.amount) || resolvedPaise.every((value) => value === 0)) {
+    if (state.rows.some((row) => row.mode === 'AMOUNT' && (!row.amount || Boolean(parseSignedIssue(row.amount)))) || resolvedPaise.every((value) => value === 0)) {
+      const badRow = state.rows.find((row) => row.mode === 'AMOUNT' && parseSignedIssue(row.amount));
+      if (badRow) return parseSignedIssue(badRow.amount)!;
       return 'Every account needs an amount';
     }
     if (!balanced) return 'Debits and credits must add up to zero';
@@ -946,8 +950,8 @@ export function RuleEditorDialog({
                     {balanced
                       ? 'Balanced: debits and credits add up to zero'
                       : resolvedPaise.every((value) => value === 0)
-                        ? 'Enter amounts that add up to zero: positive is a debit, negative a credit'
-                        : `Out by ${formatINR(Math.abs(total))} - the entry only saves once the amounts add up to zero`}
+                        ? 'Enter signed amounts that add up to zero: +amount is a debit, -amount is a credit (e.g. +100 and -100).'
+                        : `Out by ${formatINR(Math.abs(total))} - debits (+) and credits (-) must add up to zero`}
                   </p>
                 </div>
               )}

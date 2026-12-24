@@ -96,6 +96,34 @@ export const toRupeeInput = (paise: string) => {
  */
 export const toPaise = (rupees: string) => parseRupeesToPaiseString(rupees) ?? '0';
 
+/**
+ * Signed rupee field → paise string for balanced journal lines where positive
+ * is a debit and negative (`-` or Unicode `−`) is a credit.
+ */
+export const toSignedPaise = (rupees: string): string => {
+  const cleaned = rupees.trim().replace(/^([₹\s]*)/, '');
+  if (!cleaned) return '0';
+  const signChar = cleaned[0];
+  if (signChar === '-' || signChar === '\u2212') {
+    const abs = parseRupeesToPaiseString(cleaned.slice(1));
+    return abs && abs !== '0' ? `-${abs}` : '0';
+  }
+  const unsigned = signChar === '+' ? cleaned.slice(1) : cleaned;
+  return parseRupeesToPaiseString(unsigned) ?? '0';
+};
+
+export const parseSignedIssue = (rupees: string): string | null => {
+  const cleaned = rupees.trim().replace(/^([₹\s]*)/, '');
+  if (!cleaned) return null;
+  const unsigned =
+    cleaned[0] === '-' || cleaned[0] === '\u2212' || cleaned[0] === '+'
+      ? cleaned.slice(1)
+      : cleaned;
+  if (!unsigned.trim()) return 'Enter a valid amount';
+  const parsed = parseRupeesToPaiseDetailed(unsigned);
+  return parsed.ok ? null : PARSE_RUPEES_MESSAGES[parsed.reason];
+};
+
 export const parseIssue = (rupees: string): string | null => {
   if (!rupees.trim()) return null;
   const parsed = parseRupeesToPaiseDetailed(rupees);
