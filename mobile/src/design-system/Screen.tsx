@@ -403,7 +403,9 @@ export function Screen({
                 contentContainerStyle={[
                   {
                     paddingBottom:
-                      (insideTab ? space.giant + space.xxl : insets.bottom + space.giant) +
+                      (insideTab
+                        ? Math.max(insets.bottom, space.xs + 2) + 156
+                        : insets.bottom + space.giant + space.xl) +
                       extraPaddingBottom,
                   },
                   scrollContentStyle,
