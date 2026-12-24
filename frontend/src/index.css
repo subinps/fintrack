@@ -615,18 +615,18 @@
   /* ── Ambient glass shell & card primitives ────────────────────────── */
   .ft-topbar {
     border-radius: 26px;
-    border: 1px solid hsl(var(--border) / 0.72);
-    background: hsl(var(--card) / 0.86);
-    backdrop-filter: saturate(1.45) blur(16px);
-    -webkit-backdrop-filter: saturate(1.45) blur(16px);
+    border: 1px solid hsl(var(--border) / 0.78);
+    background: hsl(var(--card) / 0.97);
+    backdrop-filter: saturate(1.2) blur(16px);
+    -webkit-backdrop-filter: saturate(1.2) blur(16px);
     box-shadow:
       0 1px 0 0 hsl(var(--foreground) / 0.04) inset,
       0 10px 30px -14px hsl(0 0% 0% / 0.14);
   }
 
   .dark .ft-topbar {
-    background: hsl(var(--card) / 0.82);
-    border-color: hsl(var(--border) / 0.85);
+    background: hsl(var(--card) / 0.96);
+    border-color: hsl(var(--border) / 0.88);
     box-shadow:
       0 1px 0 0 hsl(0 0% 100% / 0.05) inset,
       0 14px 36px -14px hsl(0 0% 0% / 0.75);
@@ -634,17 +634,17 @@
 
   .ft-pod {
     border-radius: 24px;
-    border: 1px solid hsl(var(--border) / 0.74);
-    background: hsl(var(--card) / 0.90);
-    backdrop-filter: saturate(1.35) blur(12px);
-    -webkit-backdrop-filter: saturate(1.35) blur(12px);
+    border: 1px solid hsl(var(--border) / 0.78);
+    background: hsl(var(--card) / 0.97);
+    backdrop-filter: saturate(1.15) blur(12px);
+    -webkit-backdrop-filter: saturate(1.15) blur(12px);
     box-shadow:
       0 1px 0 0 hsl(var(--foreground) / 0.03) inset,
       0 12px 32px -18px hsl(0 0% 0% / 0.16);
   }
 
   .dark .ft-pod {
-    background: hsl(var(--card) / 0.88);
+    background: hsl(var(--card) / 0.96);
     box-shadow:
       0 1px 0 0 hsl(0 0% 100% / 0.04) inset,
       0 16px 36px -16px hsl(0 0% 0% / 0.82);
