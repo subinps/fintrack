@@ -146,9 +146,9 @@ export function Button({
               variant={labelVariant[size]}
               weight="600"
               color={palette.fg}
-              numberOfLines={1}
+              numberOfLines={2}
               adjustsFontSizeToFit
-              minimumFontScale={0.86}
+              minimumFontScale={0.75}
               style={styles.labelText}
             >
               {label}

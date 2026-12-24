@@ -426,30 +426,16 @@ export default function WelcomeScreen() {
       />
 
       {/* Top brand bar */}
-      <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-        <View style={styles.brandRow}>
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, space.md) + space.sm }]}>
+        <View style={[styles.brandRow, { flexShrink: 1, minWidth: 0 }]}>
           <View style={[styles.mark, { backgroundColor: colors.primarySolid }]}>
             <FyndMark size={18} color={colors.onPrimary} />
           </View>
-          <Text variant="title" style={{ letterSpacing: -0.3 }}>
+          <Text variant="title" numberOfLines={1} style={{ letterSpacing: -0.3, flexShrink: 1 }}>
             fynd.money
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Use offline"
-            onPress={() => {
-              void selectionHaptic();
-              router.push('/auth/local-setup');
-            }}
-            hitSlop={8}
-            style={[styles.iconPill, { backgroundColor: colors.card, borderColor: colors.border, paddingHorizontal: space.sm + 2, width: 'auto' }]}
-          >
-            <Text variant="caption" color={colors.primaryStrong}>
-              Skip intro
-            </Text>
-          </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexShrink: 0 }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={dark ? 'Switch to light preview' : 'Switch to dark preview'}
@@ -582,7 +568,12 @@ export default function WelcomeScreen() {
           },
         ]}
       >
-        <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: space.sm }}>
+        <Animated.ScrollView
+          style={{ maxHeight: 360 }}
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: space.sm }}
+        >
           <Button
             label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
             icon="logo-google"
@@ -594,7 +585,7 @@ export default function WelcomeScreen() {
           />
 
           <View style={styles.twoCol}>
-            <View style={{ flex: 1 }}>
+            <View style={styles.dockHalf}>
               <Button
                 label="Use offline"
                 variant="tonal"
@@ -603,7 +594,7 @@ export default function WelcomeScreen() {
                 onPress={() => router.push('/auth/local-setup')}
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.dockHalf}>
               <Button
                 label="Email sign in"
                 variant="outline"
@@ -630,7 +621,7 @@ export default function WelcomeScreen() {
               </Text>
             </Text>
           </Pressable>
-        </View>
+        </Animated.ScrollView>
       </Animated.View>
 
       <Dialog
@@ -774,6 +765,7 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  twoCol: { flexDirection: 'row', gap: space.sm },
+  twoCol: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  dockHalf: { flexGrow: 1, flexBasis: 140 },
   createLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingVertical: space.xs },
 });
