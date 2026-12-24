@@ -21,6 +21,7 @@ const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ defa
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
 const FinScriptManualPage = lazy(() => import('./pages/FinScriptManualPage').then((m) => ({ default: m.FinScriptManualPage })));
+const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const AdminApp = lazy(() => import('./pages/admin/AdminApp'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
@@ -84,6 +85,9 @@ function AppContent() {
         <Route path="/welcome" element={<LandingPage />} />
         <Route path="/api-docs" element={<ApiDocsPage />} />
         <Route path="/finscript" element={<FinScriptManualPage />} />
+        <Route path="/guide" element={<GuidePage />} />
+        <Route path="/docs" element={<GuidePage />} />
+        <Route path="/faq" element={<GuidePage />} />
         <Route path="/" element={user ? <Dashboard /> : <LandingPage />} />
         <Route path="/admin/*" element={user ? <AdminApp /> : <Navigate to="/login" />} />
         <Route path="*" element={<NotFoundPage />} />

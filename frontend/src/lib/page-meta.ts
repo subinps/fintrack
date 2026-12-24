@@ -32,6 +32,18 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     title: 'finScript manual · fynd.money',
     description: 'The finScript manual: automation language reference, examples and a live sandbox for your ledger.',
   },
+  '/guide': {
+    title: 'User guide & FAQ · fynd.money',
+    description: 'Complete plain-English guide to fynd.money: double-entry explained, Share to fynd.money, connecting Muse AI / Claude / ChatGPT over MCP, email-to-draft workflows, finScript, splits, self-hosting, and FAQ.',
+  },
+  '/docs': {
+    title: 'User guide & FAQ · fynd.money',
+    description: 'Complete plain-English guide to fynd.money: double-entry explained, Share to fynd.money, connecting Muse AI / Claude / ChatGPT over MCP, email-to-draft workflows, finScript, splits, self-hosting, and FAQ.',
+  },
+  '/faq': {
+    title: 'FAQ & user guide · fynd.money',
+    description: 'Frequently asked questions and complete plain-English guide to every feature in fynd.money.',
+  },
   '/terms': {
     title: 'Terms of service · fynd.money',
     description: 'Terms of service for fynd.money hosted service, mobile app, and PolyForm Noncommercial 1.0.0 source-available software.',

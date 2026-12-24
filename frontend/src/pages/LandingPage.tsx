@@ -244,13 +244,13 @@ function Hero() {
               Start for free
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
-            <a
-              href="#modules"
+            <Link
+              to="/guide"
               className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
             >
-              See how it works
+              Read the guide &amp; FAQ
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
+            </Link>
           </div>
 
           <dl className="mt-8 grid max-w-md grid-cols-3 gap-3 border-t border-[hsl(var(--ed-rule))] pt-4 sm:gap-4">

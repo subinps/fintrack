@@ -11,7 +11,14 @@ A double-entry personal finance app: a React web dashboard, an Expo mobile app (
   <img src="https://img.shields.io/badge/Expo-React%20Native-000.svg" alt="Expo" />
 </p>
 
-## Use hosted or self-host
+## Why fynd.money?
+
+Most people stop tracking expenses after a few days because manually typing every payment gets exhausting — and most trackers count **investments**, **credit card bill payments**, and **transfers** as expenses. fynd.money solves both:
+
+1. **Effortless multi-channel capture**: record expenses the way that takes the least effort — **Quick Entry**, **Share to fynd.money** (from GPay, PhonePe, Paytm, Slice, or any app), **built-in AI chat with receipt scanning**, **opt-in Android notification capture**, **CSV/XLSX/OFX imports**, or **connecting your email to an AI agent like Muse AI, Claude, or ChatGPT over MCP** to scan bank alert emails and draft entries automatically.
+2. **True double-entry accounting**: every transaction has two balanced sides stored in integer paise. Buying a mutual fund moves cash from Bank → Investment (not an "expense"), paying a credit card clears a liability instead of double-counting spending, and splitting dinner tracks exactly who owes what.
+
+## Use hosted, self-host, or run offline on mobile
 
 - **Hosted**: Sign up at **[https://fynd.money](https://fynd.money)** and connect the web app or Android/iOS mobile app directly.
 - **Self-hosted**: Run the single Docker image (or Node + PostgreSQL) on your own server, set `ALLOW_SIGNUP=first-user` for personal use, and point the mobile app at your server URL.
@@ -229,12 +236,21 @@ Every MCP token has a **write mode**:
 - **`DRAFT` (default)**: write tools create `DRAFT` transactions or pending proposals waiting for human approval in fynd.money. Tools that mutate posted data directly (such as `delete_transaction`, `approve_draft`, `commit_statement_import`, budget/goal mutations, or `AUTO_POST` rules) are denied with an explicit message.
 - **`DIRECT`**: writes immediately to the ledger, still bounded by the token's account allow-list, large-amount confirmation, and overdraft guards.
 
+### Connecting AI clients (Muse AI, Claude, ChatGPT, Cursor)
+
+- **Claude Desktop / Cursor**: Generate a `ft_pat_` key in **Connect AI**, paste the JSON snippet above into your MCP config (or run the generated `claude mcp add` command for Claude Code).
+- **ChatGPT (OAuth 2.1)**: In ChatGPT → *Apps & Connectors (Developer Mode)* → *Create connector*, paste `https://fynd.money/mcp` (or your self-hosted HTTPS URL) and pick **OAuth**. If registration fails behind a proxy, use **Generate ChatGPT OAuth Client** in **Connect AI**.
+- **Muse AI & Email-to-Draft workflow**: Add `https://fynd.money/mcp` as a remote HTTP MCP server in Muse AI (Bearer token or OAuth). Optionally connect your email inbox to Muse AI and ask: *"Check my bank and UPI alert emails from today, skip OTPs and promos, check for duplicates in fynd.money, and draft every new transaction."*
+
+See the complete plain-English walkthrough at **[https://fynd.money/guide](https://fynd.money/guide)** (also accessible at `/docs` and `/faq`).
+
 The server exposes **165 tools** (**77 read**, **88 write**) covering accounts, categories, transactions, history, attachments, budgets, goals, debts/loans, investments/market prices, recurring rules, automations/FinScript, reconciliation, statement imports/rules/saved views, shared splits, notifications, reports, tax, net worth, user preferences, and storage status. Call `tools/list` from your MCP client or view **Connect AI** / **`/api-docs#mcp`** for the live catalog.
 
 ## Documentation & legal pages
 
 | Document / Route | Purpose |
 | --- | --- |
+| [`/guide`](https://fynd.money/guide) | Complete plain-English User Guide & FAQ (double-entry, Share to, Muse AI / Claude / ChatGPT MCP, finScript, splits, self-hosting) |
 | [`/landing`](https://fynd.money/landing) | Product overview, modules, API/MCP highlights, and mobile app |
 | [`/api-docs`](https://fynd.money/api-docs) | REST API & MCP reference + parity-checked error codes |
 | [`/finscript`](https://fynd.money/finscript) | finScript language manual and live sandbox |

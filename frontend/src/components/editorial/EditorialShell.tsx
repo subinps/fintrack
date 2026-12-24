@@ -11,6 +11,7 @@ import { useHashScroll } from '@/hooks/useHashScroll';
 
 const NAV = [
   { label: 'Features', to: '/landing#modules' },
+  { label: 'Guide & FAQ', to: '/guide' },
   { label: 'Mobile app', to: '/landing#mobile' },
   { label: 'Developers', to: '/api-docs' },
 ];
@@ -64,8 +65,8 @@ export function EditorialShell({
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.88)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className={cn('flex h-14 items-center justify-between gap-2 sm:h-16 sm:gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
+      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.92)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        <div className={cn('flex min-h-[4rem] items-center justify-between gap-2 py-2.5 sm:min-h-[4.5rem] sm:gap-4 sm:py-3.5', wide ? 'ed-shell' : 'ed-shell-narrow')}>
           <div className="min-w-0 shrink">
             <Wordmark />
           </div>
@@ -104,7 +105,7 @@ export function EditorialShell({
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <ThemeToggle />
+            <ThemeToggle compact />
             <Link
               to={user ? '/' : '/login'}
               className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[8px] bg-primary-solid px-3 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
@@ -195,6 +196,8 @@ export function EditorialShell({
             <FooterColumn
               title="Product"
               links={[
+                { label: 'User guide & FAQ', to: '/guide' },
+                { label: 'Connect AI (MCP)', to: '/guide#what-is-mcp' },
                 { label: 'Overview', to: '/landing#ledger' },
                 { label: 'Budgets & goals', to: '/landing#budgets' },
                 { label: 'Investments', to: '/landing#investments' },
