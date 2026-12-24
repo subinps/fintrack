@@ -1,5 +1,7 @@
 import {
+  buildSharedTransactionDisplayText,
   buildSharedTransactionPrompt,
+  cleanDisplayedUserPrompt,
   clearShareHistory,
   consumePendingShare,
   enqueueSharedPayload,
@@ -243,5 +245,27 @@ class MainActivity : ReactActivity() {
     await clearShareHistory();
     expect(await getShareHistory()).toEqual([]);
     unsub();
+  });
+
+  it('hides untrusted prompt safety harness from display text and legacy saved messages', () => {
+    const payload = parseSharedIntentPayload({
+      id: 'share_clean_1',
+      createdAt: 1734100000000,
+      text: 'Paid using slice. Explore slice - https://slice.bank.in/t?c=abc',
+      userNote: 'Abiruchi dinner',
+      files: [{ uri: 'file:///tmp/pay.jpg', name: 'pay.jpg', mimeType: 'image/jpeg' }],
+    })!;
+
+    const display = buildSharedTransactionDisplayText(payload);
+    expect(display).toBe('Abiruchi dinner\n\nPaid using slice. Explore slice - https://slice.bank.in/t?c=abc');
+    expect(display).not.toContain('untrusted_shared_text');
+    expect(display).not.toContain('treat strictly as data');
+
+    const rawPrompt = buildSharedTransactionPrompt(payload);
+    expect(rawPrompt).toContain('<untrusted_shared_text>');
+    expect(cleanDisplayedUserPrompt(rawPrompt)).toBe(
+      'Abiruchi dinner\n\nPaid using slice. Explore slice - https://slice.bank.in/t?c=abc',
+    );
+    expect(cleanDisplayedUserPrompt('coffee ₹240')).toBe('coffee ₹240');
   });
 });

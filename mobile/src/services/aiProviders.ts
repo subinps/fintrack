@@ -1436,7 +1436,10 @@ export async function callCloudProviderDirect(params: {
   });
 
   const isOpenRouterHost = base.toLowerCase().includes('openrouter.ai');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (isOpenRouterHost) {
     headers['HTTP-Referer'] = 'https://fynd.money';

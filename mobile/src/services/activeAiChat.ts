@@ -178,6 +178,8 @@ export function runMobileChatTurnInBackground(params: {
   retryShareId?: string;
   writeModeOverride?: 'DRAFT' | 'DIRECT';
   writePolicyOverride?: 'AUTO' | 'CONFIRM';
+  /** Internal safety-wrapped prompt sent only to the model; UI & history keep clean display text. */
+  modelPromptOverride?: string;
   initialStatus: string;
   onErrorToast?: (msg: string) => void;
 }): Promise<MobileTurnResult> {
@@ -214,10 +216,14 @@ export function runMobileChatTurnInBackground(params: {
       for (let i = 0; i < nonWelcome.length; i += 1) {
         const m = nonWelcome[i];
         const isLast = i === nonWelcome.length - 1;
+        const effectiveContent =
+          isLast && m.role === 'user' && params.modelPromptOverride
+            ? params.modelPromptOverride
+            : m.content;
         if (isLast && m.role === 'user' && hydratedImages.length > 0) {
-          apiMessages.push({ role: m.role, content: m.content, images: hydratedImages });
+          apiMessages.push({ role: m.role, content: effectiveContent, images: hydratedImages });
         } else {
-          apiMessages.push({ role: m.role, content: m.content });
+          apiMessages.push({ role: m.role, content: effectiveContent });
         }
       }
 

@@ -862,6 +862,26 @@ export function stripPriorTurnImages<
   });
 }
 
+function isLocalOrPrivateBaseUrl(rawUrl?: string): boolean {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) return false;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '10.0.2.2' ||
+      host.endsWith('.local') ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function runMobileAgentTurn(
   messages: Array<{ role: 'user' | 'assistant'; content: string; images?: AgentImageAttachment[] }>,
   onStatus?: (text: string) => void,
@@ -885,15 +905,35 @@ export async function runMobileAgentTurn(
   const autonomous = Boolean(options?.autonomous);
   const hasImages = effectiveMessages.some((m) => (m.images?.length ?? 0) > 0);
   const routedModel = hasImages ? config.visionModel || config.model : config.model;
+  const isLocalCustomHost =
+    config.provider === 'openai_compatible' && isLocalOrPrivateBaseUrl(config.baseUrl);
 
   let result: MobileAgentTurnResult;
 
-  if (!offline && !hasImages) {
+  // Route online requests (including receipt images!) through the fynd.money server first
+  // so Android OkHttp/TLS quirks against third-party AI proxies don't trigger false network errors.
+  if (!offline && !isLocalCustomHost) {
     const preset = getCloudProviderPreset(config.provider);
     if (preset.requiresApiKey && !config.apiKey) {
       throw new Error(`Add your ${preset.label} API key in AI Settings.`);
     }
-    onStatus?.(`Asking ${preset.shortLabel} & checking fynd.money tools…`);
+    onStatus?.(
+      hasImages
+        ? `Sending receipt to ${preset.shortLabel} via fynd.money…`
+        : `Asking ${preset.shortLabel} & checking fynd.money tools…`,
+    );
+    const serverMessages = effectiveMessages.map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+      ...(msg.images?.length
+        ? {
+            images: msg.images
+              .filter((img) => Boolean(img.base64))
+              .slice(0, 3)
+              .map((img) => ({ mimeType: img.mimeType || 'image/jpeg', base64: img.base64 })),
+          }
+        : {}),
+    }));
     try {
       const res = await api.post<{ data: MobileAgentTurnResult }>(
         '/ai/agent',
@@ -903,27 +943,52 @@ export async function runMobileAgentTurn(
           apiKey: config.apiKey,
           model: routedModel,
           baseUrl: config.baseUrl,
-          messages: effectiveMessages,
+          messages: serverMessages,
           memories,
           writePolicy: effectiveWritePolicy,
           writeMode: effectiveWriteMode,
           ...(autonomous ? { autonomous: true } : {}),
         },
-        { timeout: 180_000, ...(options?.signal ? { signal: options.signal } : {}) },
+        { timeout: 200_000, ...(options?.signal ? { signal: options.signal } : {}) },
       );
       result = res.data.data;
     } catch (err) {
+      if (options?.signal?.aborted) {
+        const cancelErr = new Error('Request cancelled.');
+        cancelErr.name = 'AbortError';
+        throw cancelErr;
+      }
       const rawMsg = err instanceof Error ? err.message : String(err ?? '');
       const status = (err as { response?: { status?: number } })?.response?.status;
-      if (!status && /network error|network request failed|timeout|econnreset|etimedout/i.test(rawMsg)) {
+      const isTransportErr =
+        !status && /network error|network request failed|timeout|econnreset|etimedout/i.test(rawMsg);
+      if (hasImages && isTransportErr) {
+        // Fallback direct to provider if server proxy is transiently unreachable.
+        onStatus?.(`Retrying directly with ${preset.shortLabel}…`);
+        result = await runDirectCloudLoop({
+          provider: config.provider,
+          apiKey: config.apiKey,
+          model: routedModel,
+          baseUrl: config.baseUrl,
+          offline,
+          messages: effectiveMessages,
+          memories,
+          writePolicy: effectiveWritePolicy,
+          writeMode: effectiveWriteMode,
+          autonomous,
+          onStatus,
+          signal: options?.signal,
+        });
+      } else if (isTransportErr) {
         throw new Error(
           `Network error reaching fynd.money server (${rawMsg}). Check your internet connection and retry.`,
         );
+      } else {
+        throw err;
       }
-      throw err;
     }
   } else {
-    // Offline SQLite + Cloud BYOK, or Multimodal image chat routed direct to Cloud BYOK
+    // Offline SQLite + Cloud BYOK, or local LAN/Ollama endpoint reachable only from phone
     result = await runDirectCloudLoop({
       provider: config.provider,
       apiKey: config.apiKey,

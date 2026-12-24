@@ -743,18 +743,21 @@ describe('Mobile AI agent & BYOK providers', () => {
       },
     } as never);
 
-    const postSpy = jest.spyOn(api, 'post').mockResolvedValueOnce({
-      data: {
+    const postSpy = jest
+      .spyOn(api, 'post')
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({
         data: {
-          id: 'exec-1',
-          tool: 'search_transactions',
-          access: 'read',
-          arguments: { query: 'coffee' },
-          result: { count: 0, transactions: [] },
-          isError: false,
+          data: {
+            id: 'exec-1',
+            tool: 'search_transactions',
+            access: 'read',
+            arguments: { query: 'coffee' },
+            result: { count: 0, transactions: [] },
+            isError: false,
+          },
         },
-      },
-    } as never);
+      } as never);
 
     const providerSpy = jest
       .spyOn(aiProviders, 'callCloudProviderDirect')
@@ -777,8 +780,24 @@ describe('Mobile AI agent & BYOK providers', () => {
           images: [{ uri: 'file:///coffee.jpg', mimeType: 'image/jpeg', base64: 'YWJj' }],
         },
       ]);
+      expect(postSpy).toHaveBeenNthCalledWith(
+        1,
+        '/ai/agent',
+        expect.objectContaining({
+          provider: 'openai',
+          model: 'gpt-4o-mini',
+          messages: [
+            {
+              role: 'user',
+              content: 'Log this coffee receipt',
+              images: [{ mimeType: 'image/jpeg', base64: 'YWJj' }],
+            },
+          ],
+        }),
+        expect.objectContaining({ timeout: 200_000 }),
+      );
       expect(getSpy).toHaveBeenCalledWith('/ai/tools');
-      expect(postSpy).toHaveBeenCalledWith('/ai/tools/execute', {
+      expect(postSpy).toHaveBeenNthCalledWith(2, '/ai/tools/execute', {
         tool: 'search_transactions',
         arguments: { query: 'coffee', limit: 5 },
         writeMode: 'DRAFT',

@@ -441,6 +441,10 @@ router.post('/agent', writeLimiter, async (req: AuthRequest, res) => {
     const parsed = parseBody(agentSchema, req.body);
     if (!parsed.ok) return res.status(400).json(parsed.error);
 
+    // Exempt slow vision/agent turns from the global 30s server.requestTimeout kill.
+    req.setTimeout(0);
+    res.setTimeout?.(0);
+
     try {
         const apiKey = await resolveProviderApiKey(req.user!.id, parsed.data.provider, parsed.data.apiKey, parsed.data.baseUrl, parsed.data.customProviderId);
         const result = await runInHouseAgentTurn({

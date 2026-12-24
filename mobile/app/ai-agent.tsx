@@ -89,8 +89,10 @@ import {
   type AiEngineConfig,
 } from '../src/services/aiProviders';
 import {
+  buildSharedTransactionDisplayText,
   buildSharedTransactionPrompt,
   claimShareProcessing,
+  cleanDisplayedUserPrompt,
   consumeDeferredSharePayload,
   consumePendingShare,
   getShareHistory,
@@ -1171,6 +1173,7 @@ export default function AiAgentScreen() {
         retryShareId?: string;
         baseMessages?: ChatBubble[];
         userBubbleId?: string;
+        displayContent?: string;
       },
     ): Promise<{
       ok: boolean;
@@ -1230,7 +1233,7 @@ export default function AiAgentScreen() {
       const userMsg: ChatBubble = {
         id: userBubbleId,
         role: 'user',
-        content: prompt,
+        content: options?.displayContent ?? cleanDisplayedUserPrompt(prompt),
         createdAt: Date.now(),
         ...(hydratedImages.length > 0 ? { images: hydratedImages } : {}),
       };
@@ -1255,6 +1258,7 @@ export default function AiAgentScreen() {
         retryShareId: options?.retryShareId,
         writeModeOverride: options?.writeModeOverride,
         writePolicyOverride: options?.writePolicyOverride,
+        ...(options?.displayContent ? { modelPromptOverride: prompt } : {}),
         initialStatus:
           hydratedImages.length > 0
             ? 'Reading your uploaded screenshot…'
@@ -1311,7 +1315,7 @@ export default function AiAgentScreen() {
             {
               id: `user_share_${shared.id}`,
               role: 'user',
-              content: buildSharedTransactionPrompt(shared),
+              content: buildSharedTransactionDisplayText(shared),
               createdAt: shared.createdAt || Date.now(),
               ...(shared.files.length > 0
                 ? {
@@ -1473,6 +1477,7 @@ export default function AiAgentScreen() {
         retryShareId: shared.id,
         baseMessages: [WELCOME_BUBBLE],
         userBubbleId: `user_share_${shared.id}`,
+        displayContent: buildSharedTransactionDisplayText(shared),
       });
 
       if (!turnResult.ok) {
@@ -1553,7 +1558,7 @@ export default function AiAgentScreen() {
       if (!thread && histEntry) {
         const cid = histEntry.chatId ?? shareChatId(histEntry.id);
         const promptText = histEntry.retryPayload
-          ? buildSharedTransactionPrompt(histEntry.retryPayload)
+          ? buildSharedTransactionDisplayText(histEntry.retryPayload)
           : histEntry.previewText || histEntry.fileNames.join(', ') || histEntry.summary || 'Shared receipt';
         const reconstructed: ChatBubble[] = [
           WELCOME_BUBBLE,
@@ -2373,7 +2378,7 @@ export default function AiAgentScreen() {
                           ))}
                         </View>
                       ) : null}
-                      <ChatMarkdown content={msg.content} />
+                      <ChatMarkdown content={cleanDisplayedUserPrompt(msg.content)} />
                     </View>
                     {timeLabel ? (
                       <Text variant="caption" tone="muted" style={styles.msgTimestampRight}>
@@ -2499,7 +2504,7 @@ export default function AiAgentScreen() {
                           },
                         ]}
                       >
-                        <ChatMarkdown content={msg.content} />
+                        <ChatMarkdown content={cleanDisplayedUserPrompt(msg.content)} />
 
                         {msg.executedTools && msg.executedTools.length > 0 ? (
                           <View style={styles.toolChips}>

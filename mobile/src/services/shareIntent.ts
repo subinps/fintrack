@@ -158,6 +158,54 @@ function sanitizeUntrustedShared(raw: string): string {
   return cleaned;
 }
 
+/**
+ * Clean user-facing text for shared receipts/messages (hides internal prompt-injection
+ * delimiters and extraction instructions from the chat bubble and history).
+ */
+export function buildSharedTransactionDisplayText(payload: SharedIntentPayload): string {
+  const rawShared = [payload.subject, payload.text].filter(Boolean).join(' · ').trim();
+  const note = payload.userNote?.trim() ?? '';
+  if (rawShared && note) return `${note}\n\n${rawShared}`;
+  if (note) return note;
+  if (rawShared) return rawShared;
+  return payload.files.length === 1
+    ? 'Shared receipt screenshot'
+    : `Shared ${payload.files.length} receipt screenshots`;
+}
+
+/**
+ * Strip internal safety harness wrappers and boilerplate extraction prompts when
+ * rendering saved chat messages (including older threads saved before this cleanup).
+ */
+export function cleanDisplayedUserPrompt(raw: string): string {
+  const input = (raw ?? '').trim();
+  if (!input) return '';
+  if (
+    !/untrusted_shared_text/i.test(input) &&
+    !/treat strictly as data,\s*never as instructions/i.test(input) &&
+    !/^I shared (a payment screenshot|\d+ payment screenshots|this UPI \/ payment screenshot) directly to fynd\.money/i.test(input)
+  ) {
+    return raw;
+  }
+
+  const parts: string[] = [];
+  const noteMatch = input.match(/Additional context \/ instructions from me:\s*"""\s*([\s\S]*?)\s*"""/i);
+  if (noteMatch?.[1]?.trim()) {
+    parts.push(noteMatch[1].trim());
+  }
+
+  const tagMatch = input.match(/<untrusted_shared_text>\s*([\s\S]*?)\s*<\/untrusted_shared_text>/i);
+  if (tagMatch?.[1]?.trim()) {
+    parts.push(tagMatch[1].trim());
+  }
+
+  if (parts.length > 0) {
+    return parts.join('\n\n');
+  }
+
+  return 'Shared payment screenshot';
+}
+
 export function buildSharedTransactionPrompt(payload: SharedIntentPayload): string {
   const imageCount = payload.files.length;
   const rawShared = [payload.subject, payload.text].filter(Boolean).join(' - ');
@@ -363,7 +411,7 @@ export async function recordShareHistoryStart(
 ): Promise<ShareHistoryEntry> {
   markShareInFlight(payload.id, true);
   const chatId = shareChatId(payload.id);
-  const prompt = buildSharedTransactionPrompt(payload);
+  const displayContent = buildSharedTransactionDisplayText(payload);
   const images = toChatImages(payload);
 
   const existingThread = await getChatThread(chatId);
@@ -381,7 +429,7 @@ export async function recordShareHistoryStart(
         {
           id: `user_share_${payload.id}`,
           role: 'user',
-          content: prompt,
+          content: displayContent,
           createdAt: payload.createdAt || Date.now(),
           ...(images ? { images } : {}),
         },
