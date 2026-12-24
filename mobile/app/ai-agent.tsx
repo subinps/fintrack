@@ -237,7 +237,7 @@ function classifyChatError(message: string): ClassifiedChatError {
   if (/does not support image|image input|vision/.test(lower)) {
     return { badge: 'Vision unsupported', icon: 'eye-off-outline', isCancel: false, showSettings: true };
   }
-  if (/network request failed|failed to fetch|offline|connection/.test(lower)) {
+  if (/network error|network request failed|failed to fetch|offline|connection|econnreset|etimedout/.test(lower)) {
     return { badge: 'Network issue', icon: 'cloud-offline-outline', isCancel: false, showSettings: true };
   }
   if (/api key|unauthorized|http 401|http 403|invalid.*key|404|model/.test(lower)) {
@@ -1934,7 +1934,9 @@ export default function AiAgentScreen() {
         />
         <Text variant="caption" style={styles.providerStripText} numberOfLines={1}>
           {engineInfo?.ready
-            ? `${engineInfo.label} · ${activeModelShort}`
+            ? engineInfo.label.includes('·')
+              ? engineInfo.label
+              : `${engineInfo.label} · ${activeModelShort}`
             : 'No AI key connected · Tap to set up'}
         </Text>
         <View

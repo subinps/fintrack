@@ -238,15 +238,40 @@ async function executeServerTool(
   writeMode: AiWriteMode,
 ): Promise<MobileExecutedTool> {
   const mapped = mapServerToolAlias(tool, args);
-  const res = await api.post<{ data: MobileExecutedTool }>('/ai/tools/execute', {
+  const payload = {
     tool: mapped.tool,
     arguments: mapped.args,
     writeMode,
-  });
-  return {
-    ...res.data.data,
-    label: res.data.data.label ?? describeMobileToolActivity(mapped.tool, mapped.args, true),
   };
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await api.post<{ data: MobileExecutedTool }>('/ai/tools/execute', payload);
+      return {
+        ...res.data.data,
+        label: res.data.data.label ?? describeMobileToolActivity(mapped.tool, mapped.args, true),
+      };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      const transient =
+        !status && /network error|network request failed|timeout|econnreset|etimedout/i.test(msg);
+      if (attempt === 0 && transient) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
+      }
+      break;
+    }
+  }
+  const rawMsg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? '');
+  const status = (lastErr as { response?: { status?: number } })?.response?.status;
+  if (!status && /network error|network request failed|timeout|econnreset|etimedout/i.test(rawMsg)) {
+    throw new Error(
+      `Network error reaching fynd.money server while running ${mapped.tool} (${rawMsg}). Check your connection and retry.`,
+    );
+  }
+  throw lastErr;
 }
 
 function buildMemoryBlock(memories: string[]): string {
@@ -869,23 +894,34 @@ export async function runMobileAgentTurn(
       throw new Error(`Add your ${preset.label} API key in AI Settings.`);
     }
     onStatus?.(`Asking ${preset.shortLabel} & checking fynd.money tools…`);
-    const res = await api.post<{ data: MobileAgentTurnResult }>(
-      '/ai/agent',
-      {
-        provider: config.provider,
-        ...(config.customProviderId ? { customProviderId: config.customProviderId } : {}),
-        apiKey: config.apiKey,
-        model: routedModel,
-        baseUrl: config.baseUrl,
-        messages: effectiveMessages,
-        memories,
-        writePolicy: effectiveWritePolicy,
-        writeMode: effectiveWriteMode,
-        ...(autonomous ? { autonomous: true } : {}),
-      },
-      { timeout: 180_000, ...(options?.signal ? { signal: options.signal } : {}) },
-    );
-    result = res.data.data;
+    try {
+      const res = await api.post<{ data: MobileAgentTurnResult }>(
+        '/ai/agent',
+        {
+          provider: config.provider,
+          ...(config.customProviderId ? { customProviderId: config.customProviderId } : {}),
+          apiKey: config.apiKey,
+          model: routedModel,
+          baseUrl: config.baseUrl,
+          messages: effectiveMessages,
+          memories,
+          writePolicy: effectiveWritePolicy,
+          writeMode: effectiveWriteMode,
+          ...(autonomous ? { autonomous: true } : {}),
+        },
+        { timeout: 180_000, ...(options?.signal ? { signal: options.signal } : {}) },
+      );
+      result = res.data.data;
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (!status && /network error|network request failed|timeout|econnreset|etimedout/i.test(rawMsg)) {
+        throw new Error(
+          `Network error reaching fynd.money server (${rawMsg}). Check your internet connection and retry.`,
+        );
+      }
+      throw err;
+    }
   } else {
     // Offline SQLite + Cloud BYOK, or Multimodal image chat routed direct to Cloud BYOK
     result = await runDirectCloudLoop({
