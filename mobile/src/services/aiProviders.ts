@@ -840,13 +840,36 @@ export async function getActiveAiConfig(): Promise<AiEngineConfig> {
   };
 }
 
+const GEMINI_ALLOWED_SCHEMA_KEYS = new Set([
+  'type',
+  'format',
+  'title',
+  'description',
+  'nullable',
+  'enum',
+  'maxItems',
+  'minItems',
+  'properties',
+  'required',
+  'minProperties',
+  'maxProperties',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'example',
+  'items',
+  'minimum',
+  'maximum',
+  'propertyOrdering',
+]);
+
 function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
   if (!node || typeof node !== 'object' || Array.isArray(node)) {
     return { type: 'object', properties: {} };
   }
+  const source = node as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-    if (key === '$schema' || key === 'additionalProperties' || key === 'default') continue;
+  for (const [key, value] of Object.entries(source)) {
     if (key === 'type' && Array.isArray(value)) {
       const nonNull = value.filter((item) => item !== 'null');
       out.type = typeof nonNull[0] === 'string' ? nonNull[0] : 'string';
@@ -865,7 +888,48 @@ function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
       out.items = sanitizeGeminiSchema(value);
       continue;
     }
+    if ((key === 'anyOf' || key === 'oneOf') && Array.isArray(value)) {
+      const first = value.find(
+        (entry) => entry && typeof entry === 'object' && (entry as Record<string, unknown>).type !== 'null',
+      );
+      if (first) {
+        Object.assign(out, sanitizeGeminiSchema(first));
+        if (
+          value.some(
+            (entry) => entry && typeof entry === 'object' && (entry as Record<string, unknown>).type === 'null',
+          )
+        ) {
+          out.nullable = true;
+        }
+      }
+      continue;
+    }
+    if (key === 'exclusiveMinimum' && typeof value === 'number') {
+      if (out.minimum === undefined && source.minimum === undefined) out.minimum = value;
+      continue;
+    }
+    if (key === 'exclusiveMaximum' && typeof value === 'number') {
+      if (out.maximum === undefined && source.maximum === undefined) out.maximum = value;
+      continue;
+    }
+    if (key === 'const' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) {
+      out.enum = [String(value)];
+      if (!out.type) out.type = 'string';
+      continue;
+    }
+    if (!GEMINI_ALLOWED_SCHEMA_KEYS.has(key)) continue;
     out[key] = value;
+  }
+
+  if (Array.isArray(out.enum)) {
+    out.enum = out.enum.map((v) => String(v));
+    if (out.type !== 'string') out.type = 'string';
+  }
+  if (Array.isArray(out.required) && out.properties && typeof out.properties === 'object') {
+    const propKeys = new Set(Object.keys(out.properties as Record<string, unknown>));
+    const filtered = out.required.filter((k): k is string => typeof k === 'string' && propKeys.has(k));
+    if (filtered.length > 0) out.required = filtered;
+    else delete out.required;
   }
   return out;
 }

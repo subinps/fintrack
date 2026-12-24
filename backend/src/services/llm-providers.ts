@@ -196,16 +196,41 @@ export function validateProviderBaseUrl(rawUrl: string): string {
     });
 }
 
+const GEMINI_ALLOWED_SCHEMA_KEYS = new Set([
+    'type',
+    'format',
+    'title',
+    'description',
+    'nullable',
+    'enum',
+    'maxItems',
+    'minItems',
+    'properties',
+    'required',
+    'minProperties',
+    'maxProperties',
+    'minLength',
+    'maxLength',
+    'pattern',
+    'example',
+    'items',
+    'minimum',
+    'maximum',
+    'propertyOrdering',
+]);
+
 /**
- * Gemini's functionDeclaration parameter schema accepts a subset of OpenAPI 3.0.
+ * Gemini's functionDeclaration parameter schema accepts only a strict OpenAPI 3.0 subset
+ * (rejecting Draft-2020-12 keywords such as `exclusiveMinimum`, `exclusiveMaximum`,
+ * `propertyNames`, `additionalProperties`, `const`, `$schema`, etc.).
  */
 export function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
     if (!node || typeof node !== 'object' || Array.isArray(node)) {
         return { type: 'object', properties: {} };
     }
+    const source = node as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-        if (key === '$schema' || key === 'additionalProperties' || key === 'default') continue;
+    for (const [key, value] of Object.entries(source)) {
         if (key === 'type' && Array.isArray(value)) {
             const nonNull = value.filter((item) => item !== 'null');
             out.type = typeof nonNull[0] === 'string' ? nonNull[0] : 'string';
@@ -234,7 +259,33 @@ export function sanitizeGeminiSchema(node: unknown): Record<string, unknown> {
             }
             continue;
         }
+        if (key === 'exclusiveMinimum' && typeof value === 'number') {
+            if (out.minimum === undefined && source.minimum === undefined) out.minimum = value;
+            continue;
+        }
+        if (key === 'exclusiveMaximum' && typeof value === 'number') {
+            if (out.maximum === undefined && source.maximum === undefined) out.maximum = value;
+            continue;
+        }
+        if (key === 'const' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) {
+            out.enum = [String(value)];
+            if (!out.type) out.type = 'string';
+            continue;
+        }
+        if (!GEMINI_ALLOWED_SCHEMA_KEYS.has(key)) continue;
         out[key] = value;
+    }
+
+    // Gemini only supports enum on string types.
+    if (Array.isArray(out.enum)) {
+        out.enum = out.enum.map((v) => String(v));
+        if (out.type !== 'string') out.type = 'string';
+    }
+    if (Array.isArray(out.required) && out.properties && typeof out.properties === 'object') {
+        const propKeys = new Set(Object.keys(out.properties as Record<string, unknown>));
+        const filtered = out.required.filter((k): k is string => typeof k === 'string' && propKeys.has(k));
+        if (filtered.length > 0) out.required = filtered;
+        else delete out.required;
     }
 
     return out;
@@ -275,18 +326,49 @@ function isImageUnsupportedError(message: string): boolean {
     );
 }
 
+function isGenericProviderError(message: string): boolean {
+    return /provider returned error|no endpoints found|upstream|overloaded|rate.?limit|temporarily unavailable|service unavailable|bad gateway|gateway timeout|timed? ?out|HTTP (429|500|502|503|504)\b/i.test(
+        message,
+    );
+}
+
 async function readErrorBody(response: Response): Promise<string> {
     const raw = await response.text().catch(() => '');
     if (!raw) return `HTTP ${response.status}`;
     try {
-        const json = JSON.parse(raw) as { error?: { message?: string } | string; message?: string };
+        const json = JSON.parse(raw) as {
+            error?:
+                | string
+                | {
+                      message?: string;
+                      metadata?: { raw?: unknown; provider_name?: unknown };
+                  };
+            message?: string;
+        };
         if (typeof json.error === 'string') return json.error;
-        if (json.error && typeof json.error === 'object' && json.error.message) return json.error.message;
+        if (json.error && typeof json.error === 'object') {
+            const base = json.error.message ?? json.message;
+            const metadata = json.error.metadata;
+            const metaRaw =
+                typeof metadata?.raw === 'string'
+                    ? metadata.raw
+                    : metadata?.raw != null
+                      ? JSON.stringify(metadata.raw)
+                      : '';
+            const providerName =
+                typeof metadata?.provider_name === 'string' ? metadata.provider_name : '';
+            if (base) {
+                const detail = [providerName ? `via ${providerName}` : '', metaRaw ? metaRaw.slice(0, 280) : '']
+                    .filter(Boolean)
+                    .join(': ');
+                return detail ? `${base} (HTTP ${response.status}, ${detail})` : `${base} (HTTP ${response.status})`;
+            }
+        }
         if (json.message) return json.message;
     } catch {
         // Fall back to trimmed text
     }
-    return raw.slice(0, 260);
+    return raw.slice(0, 280);
 }
 
 interface OpenRouterCachedEntry {
@@ -689,22 +771,28 @@ async function callOpenAiCompatibleTurn(
     });
 
     const hasImages = messages.some((m) => (m.images?.length ?? 0) > 0);
+    const isOpenRouter = provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai');
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
     };
     if (apiKey) {
         headers.Authorization = `Bearer ${apiKey}`;
     }
+    if (isOpenRouter) {
+        headers['HTTP-Referer'] = 'https://fynd.money';
+        headers['X-Title'] = 'fynd.money';
+    }
 
     const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
 
-    const invoke = async (targetModel: string) => {
+    const invoke = async (targetModel: string, includeTools = true) => {
         const body: Record<string, unknown> = {
             model: targetModel,
             messages: mappedMessages,
             temperature: 0.2,
         };
-        if (tools.length > 0) {
+        if (includeTools && tools.length > 0) {
             body.tools = tools.map((tool) => ({
                 type: 'function',
                 function: {
@@ -767,28 +855,54 @@ async function callOpenAiCompatibleTurn(
     if (!attempt) {
         throw nvidiaAccountAccessError(404, triedModels, 'no model could be attempted');
     }
-    if (!attempt.ok && hasImages && isImageUnsupportedError(attempt.error)) {
-        const isOpenRouter = provider === 'openrouter' || baseUrl.toLowerCase().includes('openrouter.ai');
+    if (
+        !attempt.ok &&
+        hasImages &&
+        attempt.status !== 413 &&
+        (isImageUnsupportedError(attempt.error) || (isOpenRouter && isGenericProviderError(attempt.error)))
+    ) {
+        const firstError = attempt.error;
+        let lastError = attempt.error;
         if (isOpenRouter) {
             const preferFree = model.includes(':free') || model === 'openrouter/free';
-            const candidates = await fetchOpenRouterVisionFallbacks(
-                preferFree,
-                tools.length > 0,
-                model,
-                fetchImpl,
-            );
+            const candidates = (
+                await fetchOpenRouterVisionFallbacks(preferFree, tools.length > 0, model, fetchImpl)
+            ).slice(0, 3);
             for (const candidate of candidates) {
-                const retry = await invoke(candidate);
+                const retry = await invoke(candidate, true);
                 if (retry.ok) {
                     attempt = retry;
                     break;
                 }
+                lastError = retry.error;
+            }
+            if (!attempt.ok && tools.length > 0) {
+                // Free vision endpoints often reject large tool lists alongside images.
+                for (const candidate of [model, ...candidates.slice(0, 2)]) {
+                    const retry = await invoke(candidate, false);
+                    if (retry.ok) {
+                        attempt = retry;
+                        break;
+                    }
+                    lastError = retry.error;
+                }
             }
         }
         if (!attempt.ok) {
-            throw new Error(
-                `Model "${model}" does not support image input. Choose a vision-capable model (such as OpenRouter openrouter/free, Gemini 3.8 Flash, GPT-4.1 mini, or Claude) in AI Setup.`,
-            );
+            if (isImageUnsupportedError(firstError)) {
+                throw new Error(
+                    `Model "${model}" does not support image input. Choose a vision-capable model (such as OpenRouter openrouter/free, Gemini 3.8 Flash, GPT-4.1 mini, or Claude) in AI Setup.`,
+                );
+            }
+            throw new Error(`OpenRouter error: ${lastError}`);
+        }
+    } else if (!attempt.ok && isOpenRouter && !hasImages && model === 'openrouter/free' && isGenericProviderError(attempt.error)) {
+        // openrouter/free routes to a random upstream; retry once on transient provider errors.
+        const retry = await invoke(model, true);
+        if (retry.ok) {
+            attempt = retry;
+        } else {
+            throw new Error(`OpenRouter error: ${retry.error}`);
         }
     } else if (!attempt.ok) {
         if (provider === 'nvidia' && (attempt.status === 404 || attempt.status === 410)) {

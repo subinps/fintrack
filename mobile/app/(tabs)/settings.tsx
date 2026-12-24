@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -35,6 +35,7 @@ import {
   formatOtaStatusLabel,
   getOtaDiagnostics,
 } from '../../src/services/otaUpdates';
+import { useAlert } from '../../src/context/AlertContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
@@ -183,6 +184,7 @@ function QuickLaunchTile({
 function SettingsScreenContent() {
   const router = useRouter();
   const { section } = useLocalSearchParams<{ section?: string }>();
+  const { showAlert } = useAlert();
   const { isLocalMode } = useAuth();
   const { data: user, refetch: refetchUser, isRefetching: userRefreshing } = useGetUser();
   const { data: sessions } = useGetSessions();
@@ -228,7 +230,7 @@ function SettingsScreenContent() {
       if (res.status === 'downloaded') {
         setUpdateDownloaded(true);
         setUpdateStatusNote('Update ready · Tap to restart');
-        Alert.alert(
+        showAlert(
           'Update ready',
           'A newer version of fynd.money has been downloaded. Restart now to apply it?',
           [
@@ -251,7 +253,7 @@ function SettingsScreenContent() {
     } finally {
       setCheckingUpdate(false);
     }
-  }, [checkingUpdate, updateDownloaded]);
+  }, [checkingUpdate, showAlert, updateDownloaded]);
 
   useFocusEffect(
     useCallback(() => {
