@@ -1326,12 +1326,7 @@ export function EntryScreen({
                     autoFocus={mode === 'create' && !duplicateId}
                   />
 
-                  <ScrollView
-                    horizontal
-                    keyboardShouldPersistTaps="always"
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.chipRow}
-                  >
+                  <View style={styles.chipWrap}>
                     {quickChips.map((chip) => (
                       <Chip
                         key={chip.value}
@@ -1357,7 +1352,7 @@ export function EntryScreen({
                         }}
                       />
                     ) : null}
-                  </ScrollView>
+                  </View>
 
                   <View style={styles.transferStack}>
                     <AccountTrigger
@@ -2211,7 +2206,8 @@ const styles = StyleSheet.create({
   sectionCard: { gap: space.md },
   fields: { gap: space.sm },
   flex: { flex: 1, minWidth: 0 },
-  chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingRight: space.md },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs },
   transferStack: { gap: space.sm },
   swapRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.xxs },
   swapLine: { flex: 1, height: StyleSheet.hairlineWidth },

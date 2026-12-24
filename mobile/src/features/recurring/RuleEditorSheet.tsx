@@ -602,7 +602,7 @@ export function RuleEditorSheet({
             <Text variant="eyebrow" tone="muted">
               FREQUENCY
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <View style={styles.chipWrap}>
               {FREQS.map((item) => (
                 <Chip
                   key={item.value}
@@ -612,7 +612,7 @@ export function RuleEditorSheet({
                   onPress={() => setFreq(item.value)}
                 />
               ))}
-            </ScrollView>
+            </View>
           </View>
 
           {freq === 'WEEKLY' || freq === 'BIWEEKLY' ? (
@@ -620,7 +620,7 @@ export function RuleEditorSheet({
               <Text variant="eyebrow" tone="muted">
                 DAY OF WEEK
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              <View style={styles.chipWrap}>
                 {WEEKDAYS.map((day) => (
                   <Chip
                     key={day.value}
@@ -630,7 +630,7 @@ export function RuleEditorSheet({
                     onPress={() => setWeekday(day.value)}
                   />
                 ))}
-              </ScrollView>
+              </View>
             </View>
           ) : null}
 
@@ -876,7 +876,8 @@ const styles = StyleSheet.create({
   formGap: { gap: space.md, paddingBottom: space.xl },
   fieldGap: { gap: space.xs },
   flex: { flex: 1, minWidth: 0 },
-  chipRow: { flexDirection: 'row', gap: space.xs },
+  chipRow: { flexDirection: 'row', gap: space.xs, paddingRight: space.md },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   cellsRow: { flexDirection: 'row', gap: space.sm },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   inlineAccountBtn: {

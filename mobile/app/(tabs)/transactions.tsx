@@ -959,7 +959,7 @@ function Stat({ label, value, tone, signed }: { label: string; value: bigint; to
 const styles = StyleSheet.create({
   listWrap: { flex: 1, minHeight: 0, width: '100%' },
   filterStripScroll: { flexGrow: 0 },
-  chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
+  chipRow: { flexDirection: 'row', gap: space.sm, paddingLeft: 2, paddingRight: space.xl },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   dateRangeRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', marginTop: space.xs },
   amountRangeRow: { flexDirection: 'row', gap: space.sm },
