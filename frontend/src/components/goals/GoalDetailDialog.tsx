@@ -196,11 +196,17 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
           <section className="mt-3">
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="eyebrow text-muted-foreground">Contribution history</h3>
-              <span className="mono text-[11px] tabular-nums text-muted-foreground">{current.history.length} entries</span>
+              <span className="mono text-[11px] tabular-nums text-muted-foreground">
+                {current.history.length === 0 && Number(current.untrackedPaise) > 0
+                  ? 'Manual total'
+                  : `${current.history.length} ${current.history.length === 1 ? 'entry' : 'entries'}`}
+              </span>
             </div>
             {current.history.length === 0 ? (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                Nothing dated yet{Number(current.untrackedPaise) > 0 ? ` - ${rupees(current.untrackedPaise)} is held as a running total; link a savings account to record dated history` : ''}.
+                {Number(current.untrackedPaise) > 0
+                  ? `${rupees(current.untrackedPaise)} is tracked manually as a running total (manual additions update the total without separate dated entries). Link a savings account to log each contribution with a date.`
+                  : 'No contributions recorded yet.'}
               </p>
             ) : (
               <ul className="mt-1 divide-y divide-border/60">
