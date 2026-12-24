@@ -462,6 +462,9 @@ export default function SplitsScreen() {
                       onChangeText={(text) => updateRow(index, { email: text })}
                       keyboardType="email-address"
                       autoCapitalize="none"
+                      autoCorrect={false}
+                      spellCheck={false}
+                      autoComplete="email"
                     />
                   ) : null}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>

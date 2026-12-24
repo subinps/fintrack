@@ -1687,6 +1687,9 @@ export default function SplitGroupScreen() {
               onChangeText={setMemberEmail}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="email"
             />
           ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
@@ -2323,6 +2326,9 @@ export default function SplitGroupScreen() {
                   placeholder="friend@example.com"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  spellCheck={false}
+                  autoComplete="email"
                 />
               ) : null}
               {!isLocalMode && cleanEmail && selectable.length > 0 ? (
