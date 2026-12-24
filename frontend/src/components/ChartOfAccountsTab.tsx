@@ -22,6 +22,7 @@ import { LedgerViewDialog } from './LedgerViewDialog';
 import { IconBadge, type BadgeTone } from '@/components/system/IconBadge';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { formatINR } from '@/lib/finance';
+import { extractServerError } from '@/lib/server-error';
 import { toCsvLine } from '@/lib/safe-csv';
 import { accountCategoryKind } from '@/lib/categories';
 import {
@@ -276,6 +277,7 @@ export function ChartOfAccountsTab() {
         openingBalance: '',
     });
     const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
+    const [formError, setFormError] = useState<string | null>(null);
     const [subTypeOpen, setSubTypeOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -288,8 +290,11 @@ export function ChartOfAccountsTab() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!formData.name || !formData.type) {
-            toast.error('Please fill in required fields');
+        setFormError(null);
+        if (!formData.name.trim() || !formData.type) {
+            const msg = 'Please fill in required fields';
+            setFormError(msg);
+            toast.error(msg);
             return;
         }
 
@@ -322,7 +327,9 @@ export function ChartOfAccountsTab() {
             setOpen(false);
             resetForm();
         } catch (error) {
-            toast.error(editMode ? 'Failed to update account' : 'Failed to create account');
+            const msg = extractServerError(error, editMode ? 'Failed to update account' : 'Failed to create account').message;
+            setFormError(msg);
+            toast.error(msg);
         }
     };
 
@@ -331,6 +338,7 @@ export function ChartOfAccountsTab() {
         setEditingAccount(null);
         setFormData({ name: '', type: 'ASSET', subType: '', openingBalance: '' });
         setCategoryTerms(EMPTY_CATEGORY_TERMS);
+        setFormError(null);
     };
 
     const handleEdit = (account: Account) => {
@@ -697,6 +705,11 @@ export function ChartOfAccountsTab() {
                                             />
                                             <p className="text-xs text-muted-foreground">Initial balance (creates an Equity transaction)</p>
                                         </div>
+                                    )}
+                                    {formError && (
+                                        <p role="alert" className="rounded-control border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                                            {formError}
+                                        </p>
                                     )}
                                 </div>
                                 <DialogFooter>

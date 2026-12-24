@@ -12,6 +12,7 @@ import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, u
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { Plus, Wallet, Building2, Edit, Trash2, CreditCard, ArrowLeft, ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet } from 'lucide-react';
 import { formatINR } from '../lib/finance';
+import { extractServerError } from '@/lib/server-error';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
@@ -49,6 +50,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
     openingBalance: '',
   });
   const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
+  const [formError, setFormError] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<string | null>(initialType ?? null);
 
   // Six months of money in and out of liquid ASSET accounts, aggregated server-side.
@@ -79,8 +81,11 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.subType) {
-      toast.error('Please fill in all fields');
+    setFormError(null);
+    if (!formData.name.trim() || !formData.subType) {
+      const msg = 'Please fill in all fields';
+      setFormError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -115,8 +120,11 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       setEditingAccount(null);
       setFormData({ name: '', subType: 'savings', openingBalance: '' });
       setCategoryTerms(EMPTY_CATEGORY_TERMS);
+      setFormError(null);
     } catch (error) {
-      toast.error(editMode ? 'Failed to update account' : 'Failed to add account');
+      const msg = extractServerError(error, editMode ? 'Failed to update account' : 'Failed to add account').message;
+      setFormError(msg);
+      toast.error(msg);
     }
   };
 
@@ -129,6 +137,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       openingBalance: '', // Cannot edit opening balance easily after creation without complex logic
     });
     setCategoryTerms(termsFromAccount(account));
+    setFormError(null);
     setOpen(true);
   };
 
@@ -143,6 +152,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
       setEditingAccount(null);
       setFormData({ name: '', subType: 'savings', openingBalance: '' });
       setCategoryTerms(EMPTY_CATEGORY_TERMS);
+      setFormError(null);
     }
   };
 
@@ -251,6 +261,11 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                   editMode={editMode}
                   idPrefix="bank"
                 />
+                {formError && (
+                  <p role="alert" className="rounded-control border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {formError}
+                  </p>
+                )}
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => handleDialogClose(false)}>

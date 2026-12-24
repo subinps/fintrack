@@ -160,8 +160,8 @@ function CreateAccountDialog({
       setError(null);
       onCreated?.(account);
       onOpenChange(false);
-    } catch {
-      setError('Could not create the account. Try again.');
+    } catch (error) {
+      setError(extractServerError(error, 'Could not create the account. Try again.').message);
     }
   };
 
