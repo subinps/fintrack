@@ -489,11 +489,13 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         }
       }
     }
-    const timer = window.setTimeout(() => {
-      // Simple mode starts on the amount; multi starts on the first posting amount.
-      (amountRef.current ?? debitRef.current)?.focus();
-    }, 80);
-    return () => window.clearTimeout(timer);
+    // Only auto-focus on desktop; on mobile it pops the soft keyboard mid-transition and causes a jump.
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches) {
+      const timer = window.setTimeout(() => {
+        (amountRef.current ?? debitRef.current)?.focus();
+      }, 80);
+      return () => window.clearTimeout(timer);
+    }
   }, [open, transaction?.id, duplicateOf?.id, initialAttachment?.id, resetForms]);
 
   const askClose = () => {
@@ -884,20 +886,24 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       <DialogContent
         ref={contentRef}
         resizeKey="transaction"
+        mobileFullScreen
         showClose={false}
         container={typeof document === 'undefined' ? null : document.getElementById('main-content')}
-        className="flex h-[94dvh] max-h-[94dvh] w-full max-w-none flex-col gap-0 overflow-hidden p-0 pb-0 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:max-w-[38rem]"
+        className={cn(
+          'flex flex-col gap-0 overflow-hidden p-0 pb-0 sm:h-auto sm:max-h-[calc(100dvh-2.5rem)] sm:w-full',
+          mode === 'advanced' ? 'sm:max-w-[42rem]' : 'sm:max-w-[36rem]',
+        )}
         onEscapeKeyDown={(event) => {
           event.preventDefault();
-          if (createTarget !== null) return;
+          if (createTarget !== null || document.querySelector('[data-account-picker]')) return;
           askClose();
         }}
         onInteractOutside={(event) => {
           event.preventDefault();
-          if (createTarget !== null) return;
+          if (createTarget !== null || document.querySelector('[data-account-picker]')) return;
           // The account list and calendar portal to <body>, so Radix reports their
           // clicks as "outside". They belong to the sheet: never dismiss on them.
-          if ((event.target as HTMLElement | null)?.closest('[data-radix-popper-content-wrapper]')) return;
+          if ((event.target as HTMLElement | null)?.closest('[data-radix-popper-content-wrapper], [data-account-picker]')) return;
           askClose();
         }}
       >
@@ -940,7 +946,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           </div>
         ) : (
         <form onSubmit={(event) => void handleSubmit(event)} onKeyDown={onFormKeyDown} className="flex min-h-0 flex-1 flex-col">
-          <div data-sheet-body="" className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-y-contain px-4 py-3 [scroll-behavior:auto] sm:space-y-3 sm:px-5 sm:py-3">
+          <div data-sheet-body="" className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-y-contain scroll-pb-24 px-4 py-3 [scroll-behavior:auto] sm:space-y-3.5 sm:px-5 sm:py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div role="group" aria-label="Entry mode" className="grid w-full grid-cols-2 rounded-full border border-border bg-surface p-0.5 sm:inline-flex sm:w-auto">
                 {(['simple', 'advanced'] as const).map((entry) => {
@@ -953,9 +959,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       tabIndex={-1}
                       aria-pressed={mode === entry}
                       disabled={disabled}
-                      title={disabled ? 'This entry has more than two postings, so it needs the multi editor.' : undefined}
+                      title={disabled ? 'This entry has more than two lines, so it needs Multi-split.' : undefined}
                       className={cn(
-                        'min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 sm:px-3 sm:py-1',
+                        'min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 sm:px-3.5 sm:py-1.5',
                         mode === entry ? 'bg-primary-solid text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
                         disabled && 'cursor-not-allowed opacity-50',
                       )}
@@ -965,22 +971,17 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   );
                 })}
               </div>
-              <p className="hidden text-[11px] text-muted-foreground sm:block">
-                <kbd className="rounded border border-border bg-surface px-1 font-mono">Shift</kbd>
-                <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">←</kbd>
-                <kbd className="ml-0.5 rounded border border-border bg-surface px-1 font-mono">→</kbd> switches mode
-              </p>
-              {!canUseSimple && <p className="text-[11px] text-warning">Three or more postings - Multi-split only.</p>}
+              {!canUseSimple && <p className="text-[11px] text-warning">Three or more lines — Multi-split only.</p>}
             </div>
 
-            <div className="space-y-3.5 sm:space-y-3">
+            <div className="space-y-3.5">
               <div className="space-y-2.5">
                 {mode === 'simple' && (
-                  <div className="space-y-2.5 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
-                    <Label htmlFor="tx-amount" className="block text-center text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:sr-only">
+                  <div className="space-y-2.5 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:rounded-2xl sm:p-4">
+                    <Label htmlFor="tx-amount" className="block text-center text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:text-left">
                       Amount
                     </Label>
-                    <div className="flex h-14 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25 sm:h-12 sm:justify-start sm:rounded-control sm:px-3">
+                    <div className="flex h-14 items-center justify-center gap-1.5 rounded-2xl border border-input bg-card px-4 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25 sm:h-12 sm:justify-start sm:rounded-control sm:px-3.5">
                       <span className="font-mono text-2xl font-medium text-muted-foreground sm:text-xl" aria-hidden>₹</span>
                       <input
                         ref={amountRef}
@@ -999,9 +1000,8 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         aria-label="Amount"
                         aria-invalid={Boolean(fieldErrors.amount) || undefined}
                         aria-describedby={fieldErrors.amount ? 'tx-amount-error' : undefined}
-                        className="money-field h-12 min-w-0 flex-1 text-center font-mono text-[28px] font-semibold tracking-tight tabular-nums sm:h-11 sm:text-left sm:text-xl"
+                        className="money-field h-12 min-w-0 flex-1 text-center font-mono text-[28px] font-semibold tracking-tight tabular-nums sm:h-11 sm:text-left sm:text-[22px]"
                       />
-                      <span className="hidden text-[11px] text-muted-foreground sm:block">Tab next</span>
                     </div>
                     {fieldErrors.amount && (
                       <p id="tx-amount-error" role="alert" className="text-center text-xs text-destructive sm:text-left">{fieldErrors.amount}</p>
@@ -1049,7 +1049,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               <div className="space-y-2.5">
                 {mode === 'simple' ? (
                   <>
-                  <div className="relative grid gap-2 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+                  <div className="relative grid gap-2.5 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-2.5 sm:rounded-2xl sm:p-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="tx-from" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm sm:text-foreground">
                         <ArrowUpRight className="size-3.5 text-expense" aria-hidden /> Money leaves
@@ -1114,16 +1114,6 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   {fieldErrors.accounts && (
                     <p id="tx-accounts-error" role="alert" className="text-xs text-destructive">{fieldErrors.accounts}</p>
                   )}
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => requestCreate('from', '')}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary-strong hover:underline"
-                    >
-                      <Plus className="size-3.5" aria-hidden /> New account
-                    </button>
-                  </div>
                   {showSimpleUnitsInput && (
                     <div className="space-y-1.5 rounded-control border border-primary/25 bg-primary/10 p-3">
                       <Label htmlFor="tx-units">Quantity (units bought or sold)</Label>
@@ -1180,10 +1170,10 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                       </span>
                     </div>
                     <div className="space-y-2">
-                      <div className="hidden gap-x-2 px-2 text-[11px] font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]">
+                      <div className="hidden gap-x-2 px-2 text-[11px] font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_auto]">
                         <span>Account</span>
-                        <span>Debit (in)</span>
-                        <span>Credit (out)</span>
+                        <span>Debit</span>
+                        <span>Credit</span>
                         <span className="w-9" aria-hidden />
                       </div>
                       <div className="space-y-1.5">
@@ -1192,7 +1182,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                             key={index}
                             className="rounded-control border border-border bg-surface/60 p-2"
                           >
-                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_auto]">
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1fr)_7.5rem_7.5rem_auto]">
                               <div className="col-start-1 row-start-1 min-w-0">
                                 <Label htmlFor={`split-account-${index}`} className="sr-only">
                                   Account

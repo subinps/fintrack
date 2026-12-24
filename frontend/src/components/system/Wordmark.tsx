@@ -23,17 +23,17 @@ export function Wordmark({
         <span className="ft-live-dot absolute -right-0.5 -top-0.5 h-2 w-2 ring-2 ring-card" aria-hidden="true" />
       </span>
       {!compact && (
-        <span className="flex flex-col gap-0.5 whitespace-nowrap">
+        <span className="flex flex-col whitespace-nowrap">
           <span
             className={cn(
-              'block text-[15px] font-bold leading-[1.2] tracking-[-0.025em] text-foreground',
+              'block text-[16px] font-bold leading-[1.15] tracking-[-0.025em] text-foreground',
               serif && 'ed-serif font-semibold tracking-[-0.02em]',
             )}
           >
             fynd.money
           </span>
           {tagline ? (
-            <span className="hidden font-mono text-[11px] uppercase leading-[1.3] tracking-[0.18em] text-muted-foreground sm:block">
+            <span className="hidden text-[10px] font-normal leading-[1.2] tracking-[0.01em] text-muted-foreground/80 sm:block">
               {tagline}
             </span>
           ) : null}

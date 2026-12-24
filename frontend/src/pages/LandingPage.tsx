@@ -281,18 +281,7 @@ function Hero() {
             duration={6.2}
             className="pointer-events-none -left-6 bottom-6 opacity-40"
           />
-          <Frame
-            title="fynd.money · quick preview"
-            meta="demo"
-            caption="Add one expense and watch your category, budget, and bank balance update together."
-            className="ed-rise relative z-10"
-          >
-            <ProductDemo />
-          </Frame>
-          <p className="mt-3 flex items-start gap-2 text-[12px] text-muted-foreground">
-            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(var(--ed-accent))]" aria-hidden="true" />
-            Use it free online, completely offline on your phone, or host your own copy.
-          </p>
+          <ProductDemo className="ed-rise relative z-10" />
         </div>
       </div>
     </section>

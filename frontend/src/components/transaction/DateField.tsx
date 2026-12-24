@@ -142,7 +142,7 @@ export function DateField({ id, label, value, onChange, invalid }: DateFieldProp
             autoComplete="off"
             spellCheck={false}
             placeholder={formatDate(new Date())}
-            className="min-w-0 flex-1 bg-transparent text-sm tabular-nums text-foreground outline-none placeholder:text-muted-foreground/70"
+            className="min-w-0 flex-1 bg-transparent text-base tabular-nums text-foreground outline-none placeholder:text-muted-foreground/70 sm:text-sm"
           />
           <PopoverTrigger asChild>
             <button
