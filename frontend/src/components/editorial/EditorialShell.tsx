@@ -18,14 +18,14 @@ const NAV = [
 
 const REPO = REPO_URL;
 
-export function Wordmark({ small = false }: { small?: boolean }) {
+export function Wordmark({ small = false, className }: { small?: boolean; className?: string }) {
   return (
     <Link
       to="/landing"
       className="group rounded-[8px] py-1 pr-1 focus-visible:outline-none"
       aria-label="fynd.money home"
     >
-      <SharedWordmark serif compact={small} />
+      <SharedWordmark serif compact={small} className={className} />
     </Link>
   );
 }
