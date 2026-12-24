@@ -120,8 +120,8 @@ describe('callCloudProviderDirect transport hardening', () => {
         ],
       }),
     ).rejects.toThrow(/Network request failed while reaching OpenRouter.*image payload is 1\.9 MB/i);
-    // Must not loop across fallback models on network failure
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    // 1 transient retry on the same model, without looping across fallback models
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
   it('turns AbortError into a helpful timeout message instead of raw "Aborted"', async () => {

@@ -25,6 +25,7 @@ import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
 import { FloatingAiButton, shouldShowFloatingAi } from '../components/FloatingAiButton';
 import * as AuthContextModule from '../context/AuthContext';
+import { AlertProvider } from '../context/AlertContext';
 import { SwipeDeck } from './SwipeDeck';
 import { SwipeableRow } from './SwipeableRow';
 import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
@@ -104,7 +105,9 @@ function wrap(ui: React.ReactElement) {
   return render(
     <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
       <QueryClientProvider client={client}>
-        <ThemeProvider>{ui}</ThemeProvider>
+        <ThemeProvider>
+          <AlertProvider>{ui}</AlertProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>,
   );
