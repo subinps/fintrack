@@ -292,11 +292,10 @@ export function TransactionDetailDrawer({
 
           <section aria-labelledby="drawer-rule" className="space-y-1 rounded-control border border-border bg-surface/60 p-3">
             <h3 id="drawer-rule" className="eyebrow text-muted-foreground">
-              Why it is a double entry
+              How balances stay accurate
             </h3>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Every rupee that leaves one account lands in another, so debits and credits always add up to zero. That is what keeps
-              your reports reconciled.
+              Every transaction updates both where money came from and where it went, so your balances and reports always agree.
             </p>
           </section>
         </div>

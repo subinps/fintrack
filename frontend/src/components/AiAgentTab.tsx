@@ -1853,7 +1853,7 @@ export function AiAgentWorkspace({
                 </span>
                 <div className="min-w-0">
                   <h2 className="truncate text-[14px] font-semibold tracking-tight text-foreground">
-                    Provider &amp; Models (BYOK)
+                    AI Provider &amp; Key
                   </h2>
                   <p className="truncate text-[11px] text-muted-foreground">
                     Encrypted per user across Web &amp; Mobile

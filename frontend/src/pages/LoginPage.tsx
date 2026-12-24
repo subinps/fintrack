@@ -38,9 +38,9 @@ const signupSources = [
 ] as const;
 
 const guarantees = [
-  { icon: Server, label: 'Runs on your hardware', detail: 'Docker image or a Node process with Postgres or SQLite.' },
-  { icon: ShieldCheck, label: 'No third-party analytics', detail: 'The app talks to your API and the price provider you configure.' },
-  { icon: Activity, label: 'Readable state', detail: 'Every figure is derived from posted ledger entries, not typed twice.' },
+  { icon: ShieldCheck, label: 'Private & ad-free', detail: 'No ads, no trackers, and we never sell your financial data.' },
+  { icon: Activity, label: 'Everything in one place', detail: 'Track banks, cards, cash, investments, budgets, and shared bills.' },
+  { icon: Server, label: 'Always stays accurate', detail: 'Every balance updates automatically whenever you add an expense.' },
 ];
 
 /** Google's brand mark, drawn inline so it keeps its colours in both themes. */
@@ -334,12 +334,12 @@ export function LoginPage() {
                                 className="relative z-10 max-w-sm"
                             >
                                 <h2 className="text-[2rem] font-extrabold uppercase leading-[1.08] tracking-[-0.03em] text-white">
-                                    {isLogin ? 'Welcome back' : 'Start your ledger'}
+                                    {isLogin ? 'Welcome back' : 'Start tracking free'}
                                 </h2>
                                 <p className="mt-3 text-[13.5px] leading-relaxed text-white/85">
                                     {isLogin
-                                        ? 'fynd.money finds where your money went - your balances, cash flow and investments wait on your ledger.'
-                                        : 'fynd.money finds where your money went. One clean workspace for daily spending, accounts, budgets and holdings.'}
+                                        ? 'Your balances, spending, budgets, and investments are right where you left them.'
+                                        : 'One calm place for daily spending, bank accounts, budgets, investments, and shared bills.'}
                                 </p>
 
                                 <ul className="mt-7 space-y-2.5">
@@ -359,7 +359,7 @@ export function LoginPage() {
                         </AnimatePresence>
 
                         <p className="relative z-10 font-mono text-[10px] uppercase tracking-[0.14em] text-white/75">
-                            No telemetry · Export everything
+                            No ads · Export anytime
                         </p>
                     </section>
 
@@ -383,7 +383,7 @@ export function LoginPage() {
                         <div className="mb-6 flex items-center justify-between lg:hidden">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-primary-strong">
                                 <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                                {isLogin ? 'Returning session' : 'New ledger'}
+                                {isLogin ? 'Returning session' : 'New account'}
                             </span>
                             <button
                                 type="button"
@@ -407,8 +407,8 @@ export function LoginPage() {
                                 </h1>
                                 <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                                     {isLogin
-                                        ? 'Enter your credentials to open your fynd.money workspace.'
-                                        : 'Set up your personal double-entry ledger in seconds.'}
+                                        ? 'Enter your email and password to sign in.'
+                                        : 'Create your free fynd.money account in seconds.'}
                                 </p>
                             </div>
 

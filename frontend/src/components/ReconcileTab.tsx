@@ -252,7 +252,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
             <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
               {selected.size} selected
             </span>
-            <div className="ml-auto flex flex-1 items-center gap-2 sm:flex-none">
+            <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-none sm:flex-nowrap">
               <Label htmlFor="statement-balance" className="whitespace-nowrap text-xs text-muted-foreground">
                 Statement closing
               </Label>
@@ -262,7 +262,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
                 placeholder="e.g. 48250.75"
                 value={statementBalance}
                 onChange={(event) => setStatementBalance(event.target.value)}
-                className="h-9 w-36 font-mono text-sm"
+                className="h-9 min-w-[7rem] flex-1 font-mono text-sm sm:w-36 sm:flex-none"
               />
               <Button size="sm" onClick={handleComplete} disabled={selected.size === 0 || complete.isPending}>
                 {complete.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <BadgeCheck className="mr-1.5 h-3.5 w-3.5" />}
@@ -691,7 +691,7 @@ function RulesPanel() {
                 <SelectContent>
                   <SelectItem value="CONTAINS">Contains</SelectItem>
                   <SelectItem value="EQUALS">Equals</SelectItem>
-                  <SelectItem value="REGEX">Regex</SelectItem>
+                  <SelectItem value="REGEX">Pattern (regex)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -19,17 +19,17 @@ const STEPS = [
   {
     id: 'quick-add',
     icon: ReceiptText,
-    caption: 'Log an expense in seconds. Amount, category, account, done.',
+    caption: 'Log an expense in seconds — amount, category, and account.',
   },
   {
     id: 'journal',
     icon: Scale,
-    caption: 'Every entry posts both sides. Debits equal credits, always.',
+    caption: 'Both sides update automatically so your balances stay accurate.',
   },
   {
     id: 'balance',
     icon: Wallet,
-    caption: 'Balances and net worth update from the ledger, never typed twice.',
+    caption: 'Your budget, spending, and net worth update right away.',
   },
 ] as const;
 
@@ -55,7 +55,7 @@ function QuickAddState() {
       </div>
       <div className="flex items-center gap-2 rounded-[8px] bg-[hsl(var(--ed-accent-wash))] px-3 py-2 text-[12px] font-medium text-foreground">
         <Check className="h-3.5 w-3.5 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
-        Dinner with friends, saved to your ledger
+        Dinner with friends, saved automatically
       </div>
     </div>
   );
@@ -63,14 +63,14 @@ function QuickAddState() {
 
 function JournalState() {
   const lines = [
-    { account: 'Food & Dining', side: 'Dr', amount: '₹450.00' },
-    { account: 'Savings account', side: 'Cr', amount: '₹450.00' },
+    { account: 'Food & Dining', side: 'Spent', amount: '₹450.00' },
+    { account: 'Savings account', side: 'Paid', amount: '₹450.00' },
   ];
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
-        <span className="ed-label text-[10px]">Journal</span>
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Entry posted</span>
+        <span className="ed-label text-[10px]">Auto-tracked</span>
+        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Recorded</span>
       </div>
       <div className="divide-y divide-[hsl(var(--ed-rule))] rounded-[8px] border border-[hsl(var(--ed-rule))]">
         {lines.map((line) => (
@@ -83,12 +83,12 @@ function JournalState() {
           </div>
         ))}
         <div className="flex items-center justify-between bg-foreground/[0.03] px-3 py-2.5 text-[12px]">
-          <span className="text-muted-foreground">Difference</span>
+          <span className="text-muted-foreground">Mismatch</span>
           <span className="font-mono font-medium text-foreground">₹0.00</span>
         </div>
       </div>
       <p className="text-[12px] leading-relaxed text-muted-foreground">
-        One dinner, two sides, an entry that balances to zero.
+        Your category and bank balance move together every single time.
       </p>
     </div>
   );

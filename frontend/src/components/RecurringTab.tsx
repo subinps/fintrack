@@ -457,7 +457,7 @@ export function RecurringTab() {
                     <span className="mono text-[13px] font-medium text-foreground">
                       {rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(amount)}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-0.5 sm:flex-nowrap sm:gap-1">
                       <Button
                         variant="ghost"
                         size="icon"

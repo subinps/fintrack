@@ -185,7 +185,7 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                         <Filter className="h-4 w-4" />
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-80 p-4">
+                <PopoverContent className="w-[min(20rem,calc(100vw-2rem))] p-4">
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <h4 className="font-medium leading-none">Filter {title}</h4>
@@ -291,14 +291,14 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                                     )}
                                 </Button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
+                            <PopoverContent className="w-auto max-w-[calc(100vw-1.5rem)] p-0" align="start">
                                 <Calendar
                                     initialFocus
                                     mode="range"
                                     defaultMonth={dateRange?.from}
                                     selected={dateRange}
                                     onSelect={(range: DateRange | undefined) => setDateRange(range)}
-                                    numberOfMonths={2}
+                                    numberOfMonths={typeof window !== 'undefined' && window.innerWidth < 640 ? 1 : 2}
                                 />
                             </PopoverContent>
                         </Popover>

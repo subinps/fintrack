@@ -10,9 +10,9 @@ import { Wordmark as SharedWordmark } from '@/components/system/Wordmark';
 import { useHashScroll } from '@/hooks/useHashScroll';
 
 const NAV = [
-  { label: 'Product', to: '/landing' },
-  { label: 'API reference', to: '/api-docs' },
-  { label: 'finScript', to: '/finscript' },
+  { label: 'Features', to: '/landing#modules' },
+  { label: 'Mobile app', to: '/landing#mobile' },
+  { label: 'Developers', to: '/api-docs' },
 ];
 
 const REPO = REPO_URL;
@@ -64,9 +64,11 @@ export function EditorialShell({
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.86)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        <div className={cn('flex h-16 items-center justify-between gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
-          <Wordmark />
+      <header className="sticky top-0 z-40 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.88)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        <div className={cn('flex h-14 items-center justify-between gap-2 sm:h-16 sm:gap-4', wide ? 'ed-shell' : 'ed-shell-narrow')}>
+          <div className="min-w-0 shrink">
+            <Wordmark />
+          </div>
 
           <nav className={cn('hidden items-center gap-1 md:flex', open && 'md:hidden')} aria-label="Primary">
             {NAV.map((item) => {
@@ -77,8 +79,8 @@ export function EditorialShell({
                   to={item.to}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'relative rounded-[8px] px-3 py-2 text-[13.5px] transition-colors',
-                    active ? 'text-foreground font-medium' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
+                    'relative whitespace-nowrap rounded-[8px] px-3 py-2 text-[13.5px] transition-colors',
+                    active ? 'font-medium text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
                   )}
                 >
                   {item.label}
@@ -95,19 +97,26 @@ export function EditorialShell({
               href={REPO}
               target="_blank"
               rel="noreferrer"
-              className="ml-1 inline-flex items-center gap-1 rounded-[8px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+              className="ml-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] px-3 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
             >
               GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ThemeToggle />
             <Link
               to={user ? '/' : '/login'}
-              className="inline-flex h-9 items-center rounded-[8px] bg-primary-solid px-3.5 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[8px] bg-primary-solid px-3 text-[13px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:px-4"
             >
-              {user ? 'Open dashboard' : 'Sign in'}
+              {user ? (
+                <>
+                  <span className="sm:hidden">Open app</span>
+                  <span className="hidden sm:inline">Open dashboard</span>
+                </>
+              ) : (
+                'Sign in'
+              )}
             </Link>
             <button
               type="button"
@@ -115,7 +124,7 @@ export function EditorialShell({
               aria-expanded={open}
               aria-controls="editorial-menu"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-foreground transition-colors hover:bg-foreground/[0.07] md:hidden"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-foreground transition-colors hover:bg-foreground/[0.07] sm:h-10 sm:w-10 md:hidden"
             >
               {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -178,9 +187,9 @@ export function EditorialShell({
             <div>
               <Wordmark small />
               <p className="ed-prose mt-3 max-w-[34ch] text-[13.5px]">
-                Double-entry personal finance. One ledger behind the dashboard, the phone app, the API and the MCP server.
+                Personal finance without ads or clutter. Track banks, cards, budgets, investments, and shared bills on web and mobile.
               </p>
-              <p className="ed-label mt-4 text-[10.5px]">Hosted or self-hosted · Postgres · PolyForm Noncommercial 1.0.0</p>
+              <p className="ed-label mt-4 text-[10.5px]">Free to use · Private &amp; ad-free · Web &amp; Android</p>
             </div>
 
             <FooterColumn

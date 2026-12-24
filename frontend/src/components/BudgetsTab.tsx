@@ -139,8 +139,7 @@ function LineRow({
   const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
   return (
     <div
-      className={cn('group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed', depth > 0 && 'ml-5')}
-      style={depth > 0 ? { marginLeft: `${depth * 20}px` } : undefined}
+      className={cn('group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed', depth > 0 && 'ml-3 sm:ml-5')}
     >
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
@@ -179,7 +178,7 @@ function LineRow({
             {rupees(line.spentPaise)} of {rupees(line.effectiveTargetPaise)} · {rupees(line.remainingPaise)} left
           </p>
         </div>
-        <div className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted sm:w-28" aria-hidden="true">
+        <div className="hidden h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted sm:block sm:w-28" aria-hidden="true">
           <div
             className={cn(
               'h-full rounded-full',
@@ -192,7 +191,7 @@ function LineRow({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 w-8 shrink-0 p-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+          className="h-8 w-8 shrink-0 p-0 opacity-100 transition-opacity focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
           onClick={() => onEdit(line)}
           aria-label={`Edit ${title}`}
         >

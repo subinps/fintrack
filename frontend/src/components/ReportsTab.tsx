@@ -100,7 +100,7 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-full border border-border bg-card p-0.5">
+            <div className="flex max-w-full overflow-x-auto rounded-full border border-border bg-card p-0.5">
               {rangePresets.map((item) => (
                 <button
                   key={item.id}
@@ -108,7 +108,7 @@ export function ReportsTab({ initialReport }: { initialReport?: { id: string; at
                   onClick={() => choose(item.id)}
                   aria-pressed={preset === item.id}
                   className={cn(
-                    'rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     preset === item.id ? 'bg-primary-soft text-primary-strong' : 'text-muted-foreground hover:text-foreground'
                   )}
                 >

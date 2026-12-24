@@ -480,13 +480,14 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                         <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary-strong border-primary/20" onClick={() => handleEdit(account)}>
                           <Edit className="mr-2 h-4 w-4" /> Edit
                         </Button>
-                        <Button variant="outline" size="sm" className="flex-1 hover:bg-primary/10 hover:text-primary-strong border-primary/20" onClick={() => handleHistory(account)}>
-                          <History className="mr-2 h-4 w-4" /> History
+                        <Button variant="outline" size="sm" className="min-w-[4.5rem] flex-1 hover:bg-primary/10 hover:text-primary-strong border-primary/20" onClick={() => handleHistory(account)}>
+                          <History className="mr-1.5 h-3.5 w-3.5" /> History
                         </Button>
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button variant="outline" size="sm" className="flex-1 border-destructive/50 text-destructive hover:bg-destructive/10">
-                              <Trash2 className="mr-2 h-4 w-4" /> Delete
+                            <Button variant="outline" size="sm" className="shrink-0 border-destructive/50 px-2.5 text-destructive hover:bg-destructive/10 sm:flex-1 sm:px-3" aria-label={`Delete ${account.name}`}>
+                              <Trash2 className="h-3.5 w-3.5 sm:mr-1.5" />
+                              <span className="hidden sm:inline">Delete</span>
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>

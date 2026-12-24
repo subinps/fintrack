@@ -1600,7 +1600,7 @@ function AutomationEditor({
 
               {triggerType === 'WEBHOOK' ? (
                 <div className="flex flex-1 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <code className="rounded border border-border bg-background/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
+                  <code className="break-all rounded border border-border bg-background/60 px-2 py-1 font-mono text-[10.5px] text-foreground">
                     POST /api/automations/hooks/{savedId ?? '<id>'}
                   </code>
                   {webhookSecret ? (

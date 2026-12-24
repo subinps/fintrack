@@ -295,13 +295,13 @@ export function TransactionsTab({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow mb-2">Ledger</p>
+          <p className="eyebrow mb-2">History</p>
           <div className="flex items-center gap-2">
-            <h1 className="text-display-sm">Journal</h1>
-            <PageHelpButton pageKey="transactions" label="Journal" className="mt-1" />
+            <h1 className="text-display-sm">Transactions</h1>
+            <PageHelpButton pageKey="transactions" label="Transactions" className="mt-1" />
             <RefreshingIndicator isFetching={transactionsFetching} isLoading={transactionsLoading} />
           </div>
-          <p className="mt-1.5 text-sm text-muted-foreground">Double-entry ledger of every posted transaction.</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">Every income, expense, and transfer in one place.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={handleExport}>
@@ -328,18 +328,18 @@ export function TransactionsTab({
             onClick={() => setView('ledger')}
             aria-pressed={view === 'ledger'}
             className={cn(
-              'min-h-[36px] rounded-full px-3 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
+              'min-h-[36px] whitespace-nowrap rounded-full px-2 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'ledger' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            Ledger
+            All
           </button>
           <button
             type="button"
             onClick={() => setView('drafts')}
             aria-pressed={view === 'drafts'}
             className={cn(
-              'flex min-h-[36px] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
+              'flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'drafts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -358,7 +358,7 @@ export function TransactionsTab({
             onClick={() => setView('receipts')}
             aria-pressed={view === 'receipts'}
             className={cn(
-              'flex min-h-[36px] items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
+              'flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 transition-all sm:min-h-0 sm:px-3.5',
               view === 'receipts' ? 'bg-card text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
             )}
           >
@@ -739,7 +739,7 @@ export function TransactionsTab({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Posting</Label>
+                <Label>When due</Label>
                 <Select value={recurMode} onValueChange={(value) => setRecurMode(value as 'AUTO_POST' | 'CONFIRM')}>
                   <SelectTrigger>
                     <SelectValue />

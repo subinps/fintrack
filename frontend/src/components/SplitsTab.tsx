@@ -2663,7 +2663,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     ) : null}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Simplifies multi-person debt chains into direct net payments and generates balanced counterparty ledger adjustments.
+                    Simplifies who-owes-whom chains into fewer direct payments and keeps everyone&apos;s balances in sync.
                   </p>
                 </div>
                 {group.crossNet?.needsAdjustment ? (
@@ -2673,14 +2673,14 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     onClick={async () => {
                       try {
                         await applyCrossNet.mutateAsync({ groupId, postToBooks: true });
-                        toast.success('Cross-net adjustment applied and posted to ledger');
+                        toast.success('Simplified settlement applied and saved');
                       } catch {
                         /* handled in hook */
                       }
                     }}
                   >
                     {applyCrossNet.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                    Apply &amp; post adjustment to ledger
+                    Apply simplified settlement
                   </Button>
                 ) : null}
               </div>
@@ -2690,7 +2690,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   <div className="grid gap-3 md:grid-cols-2">
                     <div className="space-y-1.5 rounded-panel border border-border bg-surface p-3">
                       <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                        Before cross-net (direct payables)
+                        Before simplifying (direct IOUs)
                       </p>
                       <ul className="space-y-1 text-xs">
                         {group.crossNet.directTransfers.map((t) => (
@@ -3103,7 +3103,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
               <section className="panel space-y-3 p-5" aria-labelledby="posting-heading">
                 <div className="flex items-center gap-2">
                   <h2 id="posting-heading" className="text-sm font-semibold text-foreground">
-                    Posting &amp; settlement rules
+                    Saving &amp; settlement rules
                   </h2>
                   <InfoButton
                     label={FIELD_HELP.postingMode.label}
@@ -3117,7 +3117,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     updateGroup.mutate({ groupId, postingMode: value as SplitPostingMode })
                   }
                 >
-                  <SelectTrigger aria-label="Posting mode">
+                  <SelectTrigger aria-label="How group expenses are saved">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -3137,12 +3137,12 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     onCheckedChange={(checked) =>
                       updateGroup.mutate({ groupId, crossNetEnabled: Boolean(checked) })
                     }
-                    aria-label="Enable cross-net settlement"
+                    aria-label="Simplify debts across members"
                     className="mt-0.5"
                   />
                   <span className="text-xs leading-relaxed text-foreground">
                     <span className="inline-flex items-center gap-1.5 font-medium">
-                      Cross-net settlement
+                      Simplify debts
                       <InfoButton
                         label={FIELD_HELP.crossNet.label}
                         summary={FIELD_HELP.crossNet.summary}
@@ -3150,7 +3150,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       />
                     </span>
                     <span className="block text-[11px] text-muted-foreground">
-                      Simplifies chains (A owes B, B owes C → A pays C) and posts balanced counterparty GL entries.
+                      Reduces chains (A owes B, B owes C → A pays C) and updates balances automatically.
                     </span>
                   </span>
                 </label>
@@ -3160,7 +3160,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
             <section className="panel space-y-2 p-5" aria-labelledby="my-account-heading">
               <div className="flex items-center gap-2">
                 <h2 id="my-account-heading" className="text-sm font-semibold text-foreground">
-                  My posting account
+                  My default account
                 </h2>
                 <InfoButton
                   label={FIELD_HELP.myPostingAccount.label}

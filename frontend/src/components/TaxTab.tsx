@@ -289,7 +289,7 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
           Proceeds {money(gains.totals.proceeds)} − cost {money(gains.totals.cost)} = {money(gains.totals.gain)} · STCG{' '}
           {money(gains.totals.shortTerm)} · LTCG {money(gains.totals.longTerm)}. {gains.note}
         </p>
-        {gains.skippedLegs > 0 ? <p className="mt-1">{gains.skippedLegs} leg(s) without units could not be matched to a lot.</p> : null}
+        {gains.skippedLegs > 0 ? <p className="mt-1">{gains.skippedLegs} {gains.skippedLegs === 1 ? 'entry is' : 'entries are'} missing unit counts and couldn&apos;t be matched to a purchase date.</p> : null}
       </div>
       {gains.sales.length === 0 ? (
         <p className="text-[11px] text-muted-foreground">No investment sales this fiscal year - nothing to tax yet.</p>

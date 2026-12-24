@@ -786,7 +786,7 @@ export function ProfileTab({
           </TabsTrigger>
           <TabsTrigger value="data" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
             <Database className="h-4 w-4" />
-            <span>Data & Danger</span>
+            <span>Backup &amp; reset</span>
           </TabsTrigger>
         </TabsList>
 
@@ -955,10 +955,10 @@ export function ProfileTab({
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base font-semibold">
                 <Globe className="h-4 w-4 text-primary" />
-                Timezone & Ledger Clock
+                Timezone
               </CardTitle>
               <CardDescription>
-                Used across web, mobile, and MCP/AI entries so today&apos;s date and chronological sort match your local clock.
+                Keeps dates consistent across web, phone, and AI entries so &quot;today&quot; always matches your local time.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1477,10 +1477,10 @@ export function ProfileTab({
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-foreground">
-                    {exporting ? 'Preparing backup...' : 'Export JSON backup'}
+                    {exporting ? 'Preparing backup...' : 'Download backup file'}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Saves every account, category, and split transaction to your device.
+                    Saves all your accounts, categories, and transactions to your device.
                   </p>
                 </div>
               </button>
@@ -1496,10 +1496,10 @@ export function ProfileTab({
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-foreground">
-                    {importing ? 'Importing backup...' : 'Import JSON backup'}
+                    {importing ? 'Restoring backup...' : 'Restore from backup'}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Adds accounts and transactions from a fynd.money JSON export.
+                    Brings back accounts and transactions from a fynd.money backup file.
                   </p>
                 </div>
               </button>

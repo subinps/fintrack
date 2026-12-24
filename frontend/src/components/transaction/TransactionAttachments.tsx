@@ -464,7 +464,7 @@ function LinkSavedReceiptPopover({
           <Link2 className="size-3" /> {label}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 p-2">
+      <PopoverContent align="end" className="w-[min(18rem,calc(100vw-2rem))] p-2">
         <div className="space-y-2">
           <div className="relative">
             <Search className="absolute left-2 top-2 size-3.5 text-muted-foreground" />
@@ -927,7 +927,7 @@ function LinkToTransactionPopover({
           <Link2 className="size-3" /> Link
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-2">
+      <PopoverContent align="start" className="w-[min(18rem,calc(100vw-2rem))] p-2">
         <div className="space-y-2">
           <div className="relative">
             <Search className="absolute left-2 top-2 size-3.5 text-muted-foreground" />

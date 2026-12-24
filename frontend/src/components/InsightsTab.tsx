@@ -172,7 +172,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
             <p className="text-sm text-muted-foreground">The digest is not available right now.</p>
           ) : (
             <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <DigestStat label="In" value={money(digest.income)} tone="positive" />
                 <DigestStat label="Out" value={money(digest.expense)} />
                 <DigestStat label="Net" value={money(digest.net, { signed: true })} tone={Number(digest.net) >= 0 ? 'positive' : 'warning'} />

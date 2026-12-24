@@ -41,189 +41,142 @@ const SHOWCASE: {
     id: 'overview',
     n: '01',
     name: 'Overview',
-    line: 'Net worth, momentum and the four pulse figures, all rebuilt from the ledger on every load.',
-    reads: 'assets · liabilities · postings',
-    figure: 'net worth over the period',
+    line: 'See your net worth, monthly spending, and cash left in one calm glance.',
+    reads: 'banks · cards · investments',
+    figure: 'your real net worth over time',
     specimen: <NetWorthSpecimen />,
     frame: { title: 'Overview · net worth', meta: '12 months' },
-    caption: 'The chart is a month-end rebuild from postings, not a stored snapshot - a corrected entry moves history with it.',
+    caption: 'Your history stays accurate automatically — fix an old entry and every chart updates with it.',
   },
   {
     id: 'budgets',
     n: '02',
     name: 'Budgets',
-    line: 'Plan income into lines, cap each line, and see pace against the month rather than a bare percentage.',
-    reads: 'budget plans · expense postings',
+    line: 'Set monthly limits for food, bills, or shopping and see if you are on track before you overspend.',
+    reads: 'your plans · everyday spend',
     figure: 'spent vs limit, with today’s pace',
     specimen: <BudgetSpecimen />,
     frame: { title: 'Budgets · this month', meta: '3 lines' },
-    caption: 'A budget line groups accounts, so a plan with sub-lines is still one record - the grouped spend is never counted twice.',
+    caption: 'Track individual expenses or entire categories in one place — your spending is never counted twice.',
   },
   {
     id: 'goals',
     n: '03',
     name: 'Goals',
-    line: 'A target, a linked account and a contribution history; the projected date comes from your actual pace.',
-    reads: 'goal · linked asset account',
-    figure: 'progress and the date you will finish',
+    line: 'Save for a trip, emergency fund, or big purchase and see the real date you will reach it.',
+    reads: 'target · savings account',
+    figure: 'progress and projected finish date',
     specimen: <GoalsSpecimen />,
     frame: { title: 'Goals · in progress', meta: '3 goals' },
-    caption: 'Contributions are dated ledger movements against the goal’s account, so progress and bank balance can never disagree.',
+    caption: 'Every contribution connects straight to your real savings, so your goal and bank balance always match.',
   },
   {
     id: 'investments',
     n: '04',
     name: 'Investments',
-    line: 'Holdings valued at the latest price, allocation by asset class, and return measured as XIRR, not a guess.',
-    reads: 'investment accounts · market prices',
-    figure: 'value, allocation and return',
+    line: 'Track stocks, mutual funds, gold, and crypto with live prices, allocation, and true returns.',
+    reads: 'holdings · live prices',
+    figure: 'current value, mix and return',
     specimen: <InvestmentsSpecimen />,
     frame: { title: 'Investments · portfolio', meta: '4 holdings' },
-    caption: 'Prices are cached and refreshed on request; the holding itself is an account, so units and cost basis are ledger facts.',
+    caption: 'Refresh market prices anytime and see both what you invested and how much you have actually gained.',
   },
   {
     id: 'shared',
     n: '05',
-    name: 'Shared',
-    line: 'Split a bill across people and settle up - each settlement posts two ledger lines instead of editing the original.',
-    reads: 'groups · receivable accounts',
+    name: 'Shared bills',
+    line: 'Split trips, rent, and dinners with friends and settle up without spreadsheets or awkward math.',
+    reads: 'groups · friends',
     figure: 'who owes whom, and what is settled',
     specimen: <SplitsSpecimen />,
     frame: { title: 'Shared · Goa trip', meta: '4 people' },
-    caption: 'A settlement moves value between you and a person, so the group balance and your bank balance move together.',
+    caption: 'Record a trip once and settle up cleanly later — your personal balances stay in sync automatically.',
   },
   {
     id: 'reports',
     n: '06',
-    name: 'Reports',
-    line: 'Cash flow, profit and loss, balance sheet and category breakdown for any range - printable and exportable.',
-    reads: 'every posting in the range',
-    figure: 'P&L, balance sheet, cash flow',
+    name: 'Reports & tax',
+    line: 'Understand where your money went each month with clean charts, summaries, and easy CSV or PDF exports.',
+    reads: 'selected date range',
+    figure: 'income, expenses, and savings',
     specimen: <ReportsSpecimen />,
     frame: { title: 'Reports · FY 2026–27', meta: 'CSV · PDF' },
-    caption: 'Every report is the same query with a different grouping; the tax view reuses the income lines rather than re-deriving them.',
+    caption: 'Export clean summaries for tax season, your accountant, or your own records in one click.',
   },
 ];
 
 const REMAINING: { name: string; group: string; line: string }[] = [
   {
     name: 'Income & Expenses',
-    group: 'Position',
-    line: 'Inflows by source against outflows by category, with drill-ins that list the postings behind each figure.',
+    group: 'Overview',
+    line: 'Compare what comes in against what goes out, and tap any category to see the exact entries.',
   },
   {
     name: 'Bank & Cash',
-    group: 'Position',
-    line: 'Liquid balances, per-account history, and transfers between your own accounts in one step.',
+    group: 'Overview',
+    line: 'Keep all your savings accounts, wallets, and cash balances in one place with easy transfers.',
   },
   {
     name: 'Insights',
-    group: 'Position',
-    line: 'Savings rate, runway, anomalies and a monthly digest - each signal links to the entries it came from.',
+    group: 'Overview',
+    line: 'Spot savings rate, spending trends, unusual charges, and a quick monthly recap.',
   },
   {
     name: 'Transactions',
-    group: 'Ledger',
-    line: 'Every posted entry: filters, splits, tags, attachments, bulk edits and a drawer showing the journal lines.',
+    group: 'Daily',
+    line: 'Search, filter, tag, attach receipts, and edit entries quickly — individually or in bulk.',
   },
   {
     name: 'Reconcile',
-    group: 'Ledger',
-    line: 'Match a bank statement against postings, and keep only the difference as an adjustment.',
+    group: 'Daily',
+    line: 'Compare your bank statement against your app entries so nothing goes missing.',
   },
   {
-    name: 'Recurring',
-    group: 'Ledger',
-    line: 'Rules for scheduled money, a forecast of what is coming, and a reminder on the due day.',
+    name: 'Recurring bills',
+    group: 'Daily',
+    line: 'Track rent, EMIs, and subscriptions with due-date reminders and upcoming cash forecasts.',
   },
   {
     name: 'Automations',
-    group: 'Ledger',
-    line: 'finScript on a schedule or a trigger, running against the same modules the manual documents.',
+    group: 'Smart',
+    line: 'Set custom checks and smart reminders for budgets, goals, and routine entries.',
   },
   {
-    name: 'Chart of Accounts',
-    group: 'Ledger',
-    line: 'The account tree, with the categories features depend on locked to the feature that owns them.',
+    name: 'Categories',
+    group: 'Daily',
+    line: 'Organize your accounts and spending categories the way you actually think about money.',
   },
   {
     name: 'Trash',
-    group: 'Ledger',
-    line: 'Voided entries stay visible and restorable - voiding reverses, it never erases history.',
+    group: 'Daily',
+    line: 'Deleted entries stay safe here so you can restore mistakes anytime.',
   },
   {
-    name: 'Debts',
+    name: 'Debts & loans',
     group: 'Commitments',
-    line: 'Loans and cards with EMI, amortisation, the interest split and due dates that feed the forecast.',
+    line: 'Track EMIs, credit cards, interest, and due dates so you always know what is left to pay.',
   },
   {
-    name: 'Tax',
-    group: 'Books',
-    line: 'Old against new regime, deductions and advance tax, for the financial year you pick.',
+    name: 'Tax helper',
+    group: 'Reports',
+    line: 'Compare tax regimes, track deductions, and estimate what you owe for the year.',
   },
   {
-    name: 'Import',
-    group: 'Ledger',
-    line: 'CSV and bank exports mapped onto accounts and categories, with a dry run before anything posts.',
+    name: 'Import statements',
+    group: 'Daily',
+    line: 'Bring in CSV bank exports and preview everything before saving.',
   },
   {
-    name: 'Notifications',
+    name: 'Alerts',
     group: 'Account',
-    line: 'Budget alerts, due dates and reconciliation nudges - clear them one by one or all at once.',
+    line: 'Get timely nudges when a budget gets close, a bill is due, or a friend adds a split.',
   },
   {
-    name: 'Connect AI',
-    group: 'Account',
-    line: 'MCP keys with scopes, draft-only writes, an account allow-list and an activity log you can revoke.',
+    name: 'AI Assistant',
+    group: 'Smart',
+    line: 'Type "Coffee ₹240" or snap a receipt photo — review the draft and approve in one tap.',
   },
 ];
-
-const LEDGER_MAP = [
-  { screen: 'Budgets', writes: 'expense lines grouped by plan', shows: 'spent, limit and pace' },
-  { screen: 'Goals', writes: 'dated contribution to an asset', shows: 'progress and projected date' },
-  { screen: 'Investments', writes: 'holding units and cost basis', shows: 'market value and XIRR' },
-  { screen: 'Shared', writes: 'receivable from a person', shows: 'who owes whom' },
-  { screen: 'Debts', writes: 'liability, interest, principal', shows: 'EMI and payoff date' },
-  { screen: 'Tax', writes: 'income and deduction accounts', shows: 'taxable income estimate' },
-];
-
-const SPLIT_ENTRY = `POST /api/transactions
-{
-  "date": "2026-12-05",
-  "description": "Dinner at Toit, split four ways",
-  "splits": [
-    { "accountId": 8,  "amount": "248000" },
-    { "accountId": 12, "amount": "-186000" },
-    { "accountId": 21, "amount": "-62000" }
-  ]
-}
-
-201 Created
-{ "id": 9182, "status": "POSTED", "splits": [ … ] }`;
-
-const AUTOMATION_SCRIPT = `#finScript
-// Every Monday: which budgets need attention?
-for b in budgets
-  if b.percentUsed >= 80
-    log("Watch: " + b.name + " is at " + text(round(b.percentUsed)) + "%")
-  end
-end
-
-// And a reminder that reads the same goal record the Goals tab draws
-let japan = goal("Japan, April")
-if japan.monthsLeft <= 4 and japan.requiredMonthlyPaise > 1200000
-  log(japan.name + " needs " + formatINR(japan.requiredMonthlyPaise) + " a month")
-end`;
-
-const MCP_CONFIG = `{
-  "mcpServers": {
-    "fynd": {
-      "type": "http",
-      "url": "https://your-host/mcp",
-      "headers": { "Authorization": "Bearer ftk_live_…" }
-    }
-  }
-}`;
 
 const CURL = `curl https://your-host/api/health
 # { "status": "ok", "service": "fynd-api" }
@@ -252,12 +205,10 @@ export function LandingPage() {
         <Figures />
         <Doctrine />
         <Showcase />
-        <LedgerMap />
-        <Automations />
         <Assistant />
         <Pocket />
-        <Developers />
         <Trust />
+        <Developers />
         <Closing />
       </>
     </EditorialShell>
@@ -269,80 +220,78 @@ export function LandingPage() {
 function Hero() {
   return (
     <section className="ed-arena relative overflow-hidden border-b border-[hsl(var(--ed-rule))]">
-      <div className="ed-shell grid items-start gap-12 py-14 md:py-20 lg:grid-cols-[1.02fr_0.98fr] lg:gap-16">
-        <div className="ed-rise">
+      <div className="ed-shell grid items-start gap-10 py-10 sm:py-14 md:py-20 lg:grid-cols-[1.02fr_0.98fr] lg:gap-16">
+        <div className="ed-rise min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="ed-chip">
               <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
-              Ledger · live
+              Free on web &amp; Android
             </span>
-            <span className="ed-label text-[10px]">v1.0</span>
           </div>
-          <p className="ed-eyebrow mt-4">fynd.money · product guide · API · MCP</p>
           <h1 className="ed-display mt-4 text-foreground">
-            fynd.money finds <em>where your money went.</em>
+            Finally know <em>where your money goes.</em>
           </h1>
-          <p className="ed-lede mt-6">
-            One double-entry ledger core for accounts, budgets, goals, loans, cards and shared splits. Walk the
-            modules, then call the same data over HTTP or MCP on your own server.
+          <p className="ed-lede mt-5">
+            Track every bank account, card, UPI spend, investment, and shared bill in one calm app. Snap a receipt
+            or type &ldquo;Coffee ₹240&rdquo; &mdash; fynd.money handles the rest.
           </p>
 
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
-              to="/landing#modules"
-              className="group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
+              to="/login?mode=register"
+              className="group inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-6 text-[14.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
             >
-              Explore the modules
+              Start for free
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
-            <Link
-              to="/api-docs"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
+            <a
+              href="#modules"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
             >
-              API reference
+              See how it works
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            </a>
           </div>
 
-          <dl className="mt-10 grid max-w-md grid-cols-3 gap-4 border-t border-[hsl(var(--ed-rule))] pt-4">
+          <dl className="mt-8 grid max-w-md grid-cols-3 gap-3 border-t border-[hsl(var(--ed-rule))] pt-4 sm:gap-4">
             {[
-              { term: 'Web', detail: 'React + Vite' },
-              { term: 'Phone', detail: 'Expo · SQLite' },
-              { term: 'API', detail: 'REST + MCP' },
+              { term: 'Private', detail: 'No ads ever' },
+              { term: 'Offline', detail: 'Works on phone' },
+              { term: 'Smart AI', detail: 'Receipt scan' },
             ].map((item) => (
-              <div key={item.term}>
+              <div key={item.term} className="min-w-0">
                 <dt className="ed-label text-[10px]">{item.term}</dt>
-                <dd className="mt-1 text-[12.5px] text-foreground">{item.detail}</dd>
+                <dd className="mt-1 text-[12px] text-foreground sm:text-[12.5px]">{item.detail}</dd>
               </div>
             ))}
           </dl>
         </div>
 
-        <div className="relative">
+        <div className="relative min-w-0">
           <FloatingOrb
             size={150}
             variant="subtle"
             duration={7.8}
-            className="-right-12 -top-10 opacity-45"
+            className="pointer-events-none -right-12 -top-10 opacity-45"
           />
           <FloatingOrb
             size={62}
             variant="subtle"
             delay={0.7}
             duration={6.2}
-            className="-left-6 bottom-6 opacity-40"
+            className="pointer-events-none -left-6 bottom-6 opacity-40"
           />
           <Frame
-            title="fynd.money · in twelve seconds"
-            meta="live demo"
-            caption="An illustrative ledger: log an expense, watch both sides post, see the balance move."
+            title="fynd.money · quick preview"
+            meta="demo"
+            caption="Add one expense and watch your category, budget, and bank balance update together."
             className="ed-rise relative z-10"
           >
             <ProductDemo />
           </Frame>
-          <p className="mt-3 flex items-start gap-2 font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">
-            <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-[hsl(var(--ed-accent))]" aria-hidden="true" />
-            Hosted at fynd.money or self-hosted · Postgres · PolyForm Noncommercial 1.0.0
+          <p className="mt-3 flex items-start gap-2 text-[12px] text-muted-foreground">
+            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(var(--ed-accent))]" aria-hidden="true" />
+            Use it free online, completely offline on your phone, or host your own copy.
           </p>
         </div>
       </div>
@@ -354,10 +303,10 @@ function Hero() {
 
 function Figures() {
   const figures = [
-    { value: '18', label: 'modules', note: 'from overview to admin' },
-    { value: '165', label: 'MCP tools', note: '77 read · 88 write' },
-    { value: '3', label: 'modes', note: 'hosted, self-hosted, local' },
-    { value: '1', label: 'ledger', note: 'behind all of them' },
+    { value: '18', label: 'tools', note: 'budgets, goals, splits & more' },
+    { value: '0', label: 'ads', note: 'private by design' },
+    { value: '100%', label: 'offline', note: 'works without internet' },
+    { value: '1', label: 'tap', note: 'to approve AI drafts' },
   ];
   return (
     <section className="border-y border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))]">
@@ -380,17 +329,17 @@ function Figures() {
 
 function Doctrine() {
   const principles = [
-    { n: '01', title: 'Post, never overwrite', body: 'An edit is a reversal plus a repost. The Trash tab is a ledger view, not an undo stack.' },
-    { n: '02', title: 'Every line balances', body: 'A transaction is refused when its lines do not sum to zero - in the service, and again at the database.' },
-    { n: '03', title: 'One write path', body: 'Budgets, goals, splits and scripts call the same services as the REST API. MCP included.' },
+    { n: '01', title: 'Nothing gets lost', body: 'Changed your mind or deleted an entry by mistake? You can always check history or restore it from Trash.' },
+    { n: '02', title: 'Every rupee adds up', body: 'Transfers, card payments, and split bills update both sides automatically so your balances never drift.' },
+    { n: '03', title: 'Private by default', body: 'No ads, no spam, and no selling your spending history to anyone.' },
   ];
   return (
-    <section className="ed-shell grid gap-10 py-16 md:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16">
+    <section className="ed-shell grid gap-10 py-14 md:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16">
       <figure className="m-0">
         <div className="relative overflow-hidden rounded-[14px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))]">
           <img
             src="/stock/ledger-pages.jpg"
-            alt="The open pages of a handwritten ledger, rows of figures in blue ink on ruled paper"
+            alt="The open pages of a neat notebook tracking daily expenses"
             width={1280}
             height={851}
             loading="lazy"
@@ -401,23 +350,21 @@ function Doctrine() {
           <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,hsl(var(--background)/0.15),transparent_35%,hsl(var(--background)/0.85))]" />
         </div>
         <figcaption className="mt-2.5 max-w-[46ch] text-[12px] leading-relaxed text-muted-foreground">
-          Ledgers have kept books since 1494 because the method, not the software, is what survives. <span aria-hidden="true" className="text-[hsl(var(--ed-rule-strong))]">·</span>{' '}
-          Photo by cpastrick / Pixabay
+          Simple habits beat complicated spreadsheets.
         </figcaption>
       </figure>
 
       <div>
-        <p className="ed-eyebrow">Doctrine</p>
-        <h2 className="ed-h2 mt-3 text-foreground">A total is a claim. A posting is a fact.</h2>
+        <p className="ed-eyebrow">Why fynd.money</p>
+        <h2 className="ed-h2 mt-3 text-foreground">Your numbers always match reality.</h2>
         <div className="ed-prose mt-5">
           <p>
-            Most finance apps store totals and hope they stay true. fynd.money stores postings - a date, an account, a
-            side - and derives every figure on screen from them. Change how a month is read and the numbers change;
-            nothing is nudged to fit a chart.
+            Most money apps guess your totals or count transfers twice. fynd.money tracks where every rupee came from
+            and where it went, so your budgets, reports, and bank balances always tell the same story.
           </p>
           <p>
-            That single decision is why a budget, a report, a spreadsheet export and an AI assistant can disagree
-            about layout but never about money.
+            Whether you check your phone every morning or review everything once a month, it just works without
+            accounting jargon.
           </p>
         </div>
 
@@ -482,11 +429,11 @@ function Showcase() {
       <div className="ed-shell py-16 md:py-20">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <p className="ed-eyebrow">The index · 01–06</p>
-            <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Six screens, and what each one owes the ledger.</h2>
+            <p className="ed-eyebrow">Features · 01–06</p>
+            <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Everything you need to stay on top of your money.</h2>
           </div>
           <p className="ed-prose max-w-[34ch] text-[13.5px]">
-            Pick a module to see the interface it draws and the figure it can defend.
+            Tap any feature to see how it looks inside the app.
           </p>
         </div>
 
@@ -570,8 +517,8 @@ function Showcase() {
 
         <div className="mt-16">
           <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-[hsl(var(--ed-rule-strong))] pt-4">
-            <h3 className="ed-serif text-[24px] leading-tight text-foreground">The rest of the book</h3>
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">{REMAINING.length} more modules</p>
+            <h3 className="ed-serif text-[24px] leading-tight text-foreground">And plenty more inside</h3>
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-muted-foreground">{REMAINING.length} extra tools</p>
           </div>
           <dl className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
             {REMAINING.map((item) => (
@@ -590,136 +537,7 @@ function Showcase() {
   );
 }
 
-/* ── 5. One book, many views ──────────────────────────────────────────────── */
-
-function LedgerMap() {
-  return (
-    <section id="ledger" className="ed-shell scroll-mt-16 py-16 md:py-20">
-      <div className="grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-16">
-        <div>
-          <p className="ed-eyebrow">The mechanism</p>
-          <h2 className="ed-h2 mt-3 max-w-[22ch] text-foreground">Every screen is a view of the same book.</h2>
-          <div className="ed-prose mt-5">
-            <p>
-              A budget does not hold a total; it holds a plan and reads expense postings. A goal does not hold a
-              balance; it points at an account. A split does not adjust an expense; it posts a receivable. Ask any two
-              screens the same question and you get the same answer.
-            </p>
-            <p>
-              This is also what the API exposes: the same services the interface calls, over HTTP, with the same
-              validation and the same ledger guarantees.
-            </p>
-          </div>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Link to="/api-docs#transactions" className="ed-chip no-underline transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-[hsl(var(--ed-accent))]">
-              POST /api/transactions
-            </Link>
-            <Link to="/api-docs#budgets" className="ed-chip no-underline transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-[hsl(var(--ed-accent))]">
-              GET /api/budgets
-            </Link>
-            <Link to="/api-docs#mcp" className="ed-chip no-underline transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-[hsl(var(--ed-accent))]">
-              POST /mcp
-            </Link>
-          </div>
-
-          <ul className="mt-8 grid gap-2.5 border-t border-[hsl(var(--ed-rule))] pt-5">
-            {[
-              { title: 'Owned accounts only', body: 'Every line is checked against the signed-in user before it posts.' },
-              { title: 'Posted through services', body: 'Routes hand off to the ledger service; no handler writes a row.' },
-              { title: 'A refusal names the rule', body: 'A 409 carries the constraint that stopped the write.' },
-            ].map((item) => (
-              <li key={item.title} className="grid grid-cols-[1rem_1fr] gap-2.5">
-                <Check className="mt-0.5 h-3.5 w-3.5 text-[hsl(var(--ed-signal))]" aria-hidden="true" />
-                <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-                  <span className="font-medium text-foreground">{item.title}.</span> {item.body}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[420px] border-collapse text-left">
-            <caption className="sr-only">Which accounts each screen reads and writes</caption>
-            <thead>
-              <tr className="border-y border-[hsl(var(--ed-rule-strong))]">
-                <th scope="col" className="py-2 pr-3 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Screen</th>
-                <th scope="col" className="py-2 pr-3 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Posts to</th>
-                <th scope="col" className="py-2 font-mono text-[9.5px] font-normal uppercase tracking-[0.14em] text-muted-foreground">Shows</th>
-              </tr>
-            </thead>
-            <tbody>
-              {LEDGER_MAP.map((row) => (
-                <tr key={row.screen} className="border-b border-[hsl(var(--ed-rule))] align-top">
-                  <th scope="row" className="ed-serif py-3 pr-3 text-[15px] font-medium text-foreground">{row.screen}</th>
-                  <td className="py-3 pr-3 text-[12.5px] leading-relaxed text-muted-foreground">{row.writes}</td>
-                  <td className="py-3 text-[12.5px] leading-relaxed text-muted-foreground">{row.shows}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <CodeBlock code={SPLIT_ENTRY} label="one dinner, three lines, zero" className="mt-6" dense />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ── 6. Automations ───────────────────────────────────────────────────────── */
-
-function Automations() {
-  return (
-    <section id="automations" className="scroll-mt-16 border-y border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))]">
-      <div className="ed-shell grid gap-10 py-16 md:py-20 lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-16">
-        <div>
-          <p className="ed-eyebrow">finScript</p>
-          <h2 className="ed-h2 mt-3 max-w-[20ch] text-foreground">A language for your own bookkeeping.</h2>
-          <div className="ed-prose mt-5">
-            <p>
-              Automations are not a rule builder with four dropdowns. They are short scripts in finScript, a small
-              language with English keywords, no JavaScript and no network: a parser, an interpreter and a set of data
-              modules - <code>accounts</code>, <code>budgets</code>, <code>transactions()</code>, <code>spending()</code>, <code>goals</code>,
-              <code>loans</code>.
-            </p>
-            <p>
-              A script reads what the screens read. When it acts - <code>post()</code>, <code>transfer()</code>, <code>goalContribute()</code> - it
-              goes through the same services, so every line it writes balances like any other.
-            </p>
-          </div>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              to="/finscript"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
-            >
-              <Braces className="h-4 w-4" aria-hidden="true" /> Read the manual
-            </Link>
-            <Link
-              to="/finscript#sandbox"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
-            >
-              <Terminal className="h-4 w-4" aria-hidden="true" /> Try the sandbox
-            </Link>
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <CodeBlock code={AUTOMATION_SCRIPT} label="monday-check.fin" />
-          <ul className="mt-4 grid gap-2 sm:grid-cols-3">
-            {['No eval, no host objects', 'Writes go through services', 'Errors name the line'].map((item) => (
-              <li key={item} className="flex items-start gap-1.5 text-[11.5px] leading-snug text-muted-foreground">
-                <Check className="mt-0.5 h-3 w-3 shrink-0 text-[hsl(var(--income))]" aria-hidden="true" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ── 7. The assistant ─────────────────────────────────────────────────────── */
+/* ── 5. The assistant ─────────────────────────────────────────────────────── */
 
 function Assistant() {
   return (
@@ -727,24 +545,24 @@ function Assistant() {
       <div className="ed-shell py-16 md:py-20">
         <div className="grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16">
           <div>
-            <p className="ed-eyebrow">Connect AI</p>
-            <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your ledger, on the other side of the protocol.</h2>
+            <p className="ed-eyebrow">AI Assistant</p>
+            <h2 className="ed-h2 mt-3 max-w-[22ch] text-foreground">Snap a receipt. Let AI draft the entry.</h2>
             <div className="ed-prose mt-5">
               <p>
-                fynd.money speaks MCP over OAuth 2.1 or Bearer tokens. One key gives Claude, Cursor or any MCP client a scoped view of your money:
-                <strong> 165 tools</strong> (77 read, 88 write) covering accounts, transactions, budgets, goals, splits, imports, reconciliation, automations, attachments and tax.
+                Hate typing expenses manually? Share a payment screenshot, snap a bill photo, or just chat &mdash;
+                &ldquo;Lunch ₹320 on card.&rdquo; fynd.money AI reads the details and creates a ready-to-approve draft.
               </p>
               <p>
-                Writes land as drafts by default and wait for your approval in the app. A key can be read-only, limited
-                to named accounts, expired on a date, and revoked in one tap - and every call is logged in Connect AI.
+                Nothing is saved permanently until you say so. Use Gemini, OpenRouter, Claude, OpenAI, or any custom AI
+                provider with your own key.
               </p>
             </div>
             <ul className="mt-6 grid gap-2.5 sm:grid-cols-2">
               {[
-                { icon: Shield, label: 'Draft-first writes' },
-                { icon: BookOpen, label: 'Activity log per call' },
-                { icon: Check, label: 'Account allow-list' },
-                { icon: Terminal, label: 'One endpoint, /mcp' },
+                { icon: Shield, label: 'Drafts wait for your tap' },
+                { icon: BookOpen, label: 'Reads bills & screenshots' },
+                { icon: Check, label: 'Bring your own AI key' },
+                { icon: Terminal, label: 'Works with Claude & Cursor' },
               ].map((item) => (
                 <li key={item.label} className="flex items-center gap-2 border-t border-[hsl(var(--ed-rule))] pt-2 text-[13px] text-foreground">
                   <item.icon className="h-3.5 w-3.5 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
@@ -752,16 +570,15 @@ function Assistant() {
                 </li>
               ))}
             </ul>
-            <Link to="/api-docs#mcp" className="mt-6 inline-flex items-center gap-1.5 text-[13.5px] font-medium text-foreground underline decoration-[hsl(var(--ed-accent))] decoration-1 underline-offset-4 hover:text-[hsl(var(--ed-accent))]">
-              MCP reference and every tool <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <Link to="/login?mode=register" className="mt-6 inline-flex items-center gap-1.5 text-[13.5px] font-medium text-foreground underline decoration-[hsl(var(--ed-accent))] decoration-1 underline-offset-4 hover:text-[hsl(var(--ed-accent))]">
+              Try fynd.money AI free <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
 
           <div className="min-w-0">
-            <Frame tone="ink" title="assistant · mcp session" meta="streamable http">
+            <Frame tone="ink" title="fynd.money AI · receipt & chat" meta="draft mode">
               <McpSpecimen />
             </Frame>
-            <CodeBlock code={MCP_CONFIG} label="client config · claude desktop, cursor" className="mt-4" dense />
           </div>
         </div>
       </div>
@@ -778,12 +595,12 @@ function Pocket() {
       <div className="ed-shell grid gap-12 py-16 md:py-20 lg:grid-cols-[0.8fr_1.2fr] lg:items-center lg:gap-16">
         <PhoneSpecimen />
         <div>
-          <p className="ed-eyebrow">Expo · iOS &amp; Android</p>
-          <h2 className="ed-h2 mt-3 max-w-[22ch] text-foreground">The same book, in a smaller room.</h2>
+          <p className="ed-eyebrow">Mobile app · Android &amp; web</p>
+          <h2 className="ed-h2 mt-3 max-w-[22ch] text-foreground">Your finances in your pocket, even offline.</h2>
           <div className="ed-prose mt-5">
             <p>
-              The phone app is not a viewer. It keeps a local SQLite ledger so an entry written on a train survives the
-              tunnel, then syncs when the connection returns - with the same categories, budgets and splits as the web.
+              Log expenses on the train, share a receipt straight from WhatsApp or Gallery, and stay in sync automatically
+              whenever you are back online. No internet required.
             </p>
           </div>
           {!pwaInstall.standalone ? (
@@ -794,17 +611,17 @@ function Pocket() {
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-card px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-surface"
               >
                 <Smartphone className="h-4 w-4 text-[hsl(var(--ed-accent))]" />
-                {pwaInstall.isIos ? 'Install web app on iPhone / iPad' : 'Install web app on this device'}
+                {pwaInstall.isIos ? 'Install app on iPhone / iPad' : 'Install app on this device'}
               </button>
             </div>
           ) : null}
           <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
           <ul className="mt-7 divide-y divide-[hsl(var(--ed-rule))] border-t border-[hsl(var(--ed-rule))]">
             {[
-              { icon: Phone, title: 'Offline-first & Local Mode', body: 'Run completely offline in an encrypted SQLCipher SQLite database, or sync against fynd.money / your own server with an offline outbox.' },
-              { icon: Shield, title: 'Biometric unlock & secure storage', body: 'Platform Keychain/Keystore hold keys; Auto Backup is disabled and unlock uses Face ID or fingerprint.' },
-              { icon: BookOpen, title: 'Share receipts & text straight in', body: 'Use Android Share to fynd.money with an optional note to auto-draft entries in the background, with full share history.' },
-              { icon: Check, title: 'Pluggable receipt storage', body: 'Keep receipts on server storage (local disk or R2), or opt in to your own Google Drive or Telegram storage.' },
+              { icon: Phone, title: 'Works completely offline', body: 'Use it locally on your phone with no account required, or sign in to sync across devices.' },
+              { icon: Shield, title: 'Protected with fingerprint or Face ID', body: 'Lock the app automatically and keep your financial data encrypted on your device.' },
+              { icon: BookOpen, title: 'Share receipts straight in', body: 'Share any bill or payment screenshot directly to fynd.money and let AI draft the entry in the background.' },
+              { icon: Check, title: 'Choose where receipts are stored', body: 'Use built-in storage, connect your Google Drive, or back up receipts to Telegram.' },
             ].map((item) => (
               <li key={item.title} className="grid grid-cols-[1.6rem_1fr] gap-3 py-3.5">
                 <item.icon className="mt-0.5 h-4 w-4 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
@@ -828,8 +645,11 @@ function Developers() {
     <section id="developers" className="ed-shell scroll-mt-16 py-16 md:py-20">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="ed-eyebrow">Developers</p>
-          <h2 className="ed-h2 mt-3 max-w-[26ch] text-foreground">Two doors: the REST API, and the language behind the automations.</h2>
+          <p className="ed-eyebrow">For developers &amp; self-hosters</p>
+          <h2 className="ed-h2 mt-3 max-w-[26ch] text-foreground">Power under the hood when you want it.</h2>
+          <p className="ed-prose mt-2 text-[14px]">
+            Most users never need this &mdash; but if you love automating, self-hosting, or connecting tools like Claude and Cursor, everything is open and documented.
+          </p>
         </div>
       </div>
 
@@ -893,8 +713,8 @@ function Trust() {
       <div className="ed-shell py-16 md:py-20">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="ed-eyebrow">Trust</p>
-            <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your money stays on hardware you chose.</h2>
+            <p className="ed-eyebrow">Privacy</p>
+            <h2 className="ed-h2 mt-3 max-w-[24ch] text-foreground">Your financial data belongs only to you.</h2>
           </div>
           <a
             href={REPO_URL}
@@ -902,7 +722,7 @@ function Trust() {
             rel="noreferrer"
             className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-4 text-[13px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
           >
-            <Github className="h-4 w-4" aria-hidden="true" /> Read the source
+            <Github className="h-4 w-4" aria-hidden="true" /> View source code
           </a>
         </div>
 
@@ -912,10 +732,10 @@ function Trust() {
 
         <dl className="mt-8 grid gap-x-10 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { term: 'Postgres, self-hosted', detail: 'One database you run, back up and can inspect with psql.' },
-            { term: 'bcrypt at cost 12', detail: 'Passwords hashed; unknown emails pay the same work as known ones.' },
-            { term: 'Rotating refresh tokens', detail: 'Short-lived access tokens, hashed refresh tokens, one per session.' },
-            { term: 'Scoped assistant access', detail: 'Read-only or write, per-account allow-lists, expiry, revocation.' },
+            { term: 'Zero ads or trackers', detail: 'We never show ads, share data, or track your spending for marketing.' },
+            { term: 'Encrypted sign-in', detail: 'Your password and sessions are encrypted and protected at every step.' },
+            { term: 'Export anytime', detail: 'Download all your transactions and reports in CSV or JSON whenever you want.' },
+            { term: 'You control AI access', detail: 'Draft-first approvals, revocable keys, and full activity history.' },
           ].map((item) => (
             <div key={item.term} className="border-t border-[hsl(var(--ed-rule))] pt-3">
               <dt className="text-[13px] font-medium text-foreground">{item.term}</dt>
@@ -935,26 +755,26 @@ function Closing() {
     <section className="ed-shell py-16 md:py-24">
       <div className="grid gap-8 border-t border-[hsl(var(--ed-rule-strong))] pt-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
         <div>
-          <p className="ed-eyebrow">Start</p>
-          <h2 className="ed-display mt-3 max-w-[16ch] text-[clamp(2.1rem,1.5rem+2.4vw,3.4rem)] text-foreground">
+          <p className="ed-eyebrow">Get started</p>
+          <h2 className="ed-display mt-3 max-w-[16ch] text-[clamp(2rem,1.4rem+2.4vw,3.4rem)] text-foreground">
             Start with <em>one entry.</em>
           </h2>
           <p className="ed-lede mt-4 text-[15px]">
-            fynd.money finds where your money went. Sign in, add an account, post one entry - everything else reads from that row.
+            Take control of your money in under a minute. Add your accounts, log your first expense, and watch everything organize itself.
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row lg:justify-end">
           <Link
-            to="/login"
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[8px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
+            to="/login?mode=register"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
           >
-            Sign in to fynd.money <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            Create free account <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
           <Link
-            to="/api-docs"
-            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
+            to="/login"
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-6 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
           >
-            Read the API <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            Sign in <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
       </div>

@@ -347,14 +347,14 @@ export function AccountsCard({
           <span key={row.label} className="h-full" style={{ width: `${(Math.max(0, row.value) / barTotal) * 100}%`, background: row.color }} />
         ))}
       </div>
-      <dl className="mt-3 grid grid-cols-3 gap-2">
+      <dl className="mt-3 grid grid-cols-3 gap-x-2 gap-y-2 sm:gap-2">
         {rows.map((row) => (
-          <div key={row.label}>
+          <div key={row.label} className="min-w-0">
             <dt className="mono flex items-center gap-1 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: row.color }} aria-hidden="true" />
-              {row.label}
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: row.color }} aria-hidden="true" />
+              <span className="truncate">{row.label}</span>
             </dt>
-            <dd className="tabular mt-1 font-mono text-[11px] text-foreground">{formatINR(row.value, { compact: true })}</dd>
+            <dd className="tabular mt-1 truncate font-mono text-[11px] text-foreground">{formatINR(row.value, { compact: true })}</dd>
           </div>
         ))}
       </dl>

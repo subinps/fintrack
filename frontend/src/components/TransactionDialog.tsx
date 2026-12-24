@@ -713,7 +713,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
       } else {
         const rows = advancedSplits.filter((split) => split.accountId && (split.debit || split.credit));
         if (rows.length < 2) {
-          failWith('A double entry needs at least two postings.', 'splits');
+          failWith('Add at least two lines to balance this transaction.', 'splits');
           setMode('advanced');
           return;
         }
@@ -722,13 +722,13 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
           const bad = rows[invalidIndex];
           const parsed = parseRupeesToPaiseDetailed(bad.debit || bad.credit);
           failWith(
-            `Posting ${invalidIndex + 1}: ${parsed.ok ? 'every posting needs an amount.' : PARSE_RUPEES_MESSAGES[parsed.reason]}`,
+            `Line ${invalidIndex + 1}: ${parsed.ok ? 'enter an amount for every line.' : PARSE_RUPEES_MESSAGES[parsed.reason]}`,
             'splits',
           );
           return;
         }
         if (!totals.balanced) {
-          failWith(`Debits and credits differ by ${formatINR(Math.abs(totals.differencePaise))}.`, 'splits');
+          failWith(`Money in and money out differ by ${formatINR(Math.abs(totals.differencePaise))}.`, 'splits');
           return;
         }
 
@@ -911,7 +911,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                 ? 'Audit trail of changes made to this entry.'
                 : mode === 'simple'
                   ? 'Tap an amount, pick accounts, and record.'
-                  : 'Every posting needs an account; debits must equal credits.'}
+                  : 'Split across multiple accounts. Both sides must match.'}
             </DialogDescription>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -1213,7 +1213,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                               <div className="col-span-2 row-start-2 grid grid-cols-2 gap-2 sm:contents">
                                 <div className="space-y-1 sm:space-y-0">
                                   <Label htmlFor={`split-debit-${index}`} className="text-[11px] text-muted-foreground sm:sr-only">
-                                    Debit (in)
+                                    Debit
                                   </Label>
                                   <Input
                                     id={`split-debit-${index}`}
@@ -1230,7 +1230,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                                 </div>
                                 <div className="space-y-1 sm:space-y-0">
                                   <Label htmlFor={`split-credit-${index}`} className="text-[11px] text-muted-foreground sm:sr-only">
-                                    Credit (out)
+                                    Credit
                                   </Label>
                                   <Input
                                     id={`split-credit-${index}`}
@@ -1252,7 +1252,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                                 tabIndex={-1}
                                 onClick={() => removeSplit(index)}
                                 disabled={advancedSplits.length <= 2}
-                                aria-label={`Remove posting ${index + 1}`}
+                                aria-label={`Remove line ${index + 1}`}
                                 className="col-start-2 row-start-1 justify-self-end sm:col-start-4"
                               >
                                 <Trash2 className="size-4 text-destructive" aria-hidden />
@@ -1265,7 +1265,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                                 value={split.units}
                                 onChange={(event) => updateSplit(index, 'units', event.target.value)}
                                 className="mt-1.5 font-mono tabular-nums"
-                                aria-label={`Posting ${index + 1} units`}
+                                aria-label={`Line ${index + 1} units`}
                               />
                             )}
                           </div>
@@ -1277,7 +1277,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                     )}
                     <div className="flex items-center gap-2">
                       <Button type="button" variant="outline" size="sm" tabIndex={-1} onClick={addSplit} className="flex-1">
-                        <PlusCircle className="size-4" aria-hidden /> Add posting
+                        <PlusCircle className="size-4" aria-hidden /> Add line
                       </Button>
                       <Button
                         type="button"
@@ -1290,9 +1290,9 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                           !remainder
                             ? 'Already balanced'
                             : remainder.action === 'add'
-                              ? `Add a posting of ${formatINR(remainder.paise)} to balance`
+                              ? `Add a line of ${formatINR(remainder.paise)} to balance`
                               : remainder.action === 'adjust'
-                                ? `Adjust posting ${remainder.index + 1} to ${formatINR(remainder.paise)} to balance`
+                                ? `Adjust line ${remainder.index + 1} to ${formatINR(remainder.paise)} to balance`
                                 : `Put ${formatINR(remainder.paise)} on posting ${remainder.index + 1}`
                         }
                       >

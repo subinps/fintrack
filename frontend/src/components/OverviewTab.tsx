@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, Compass, FileSpreadsheet, Landmark, LayoutGrid, ReceiptText, Sparkles, Target, Wallet } from 'lucide-react';
+import { Check, Compass, Landmark, LayoutGrid, ReceiptText, Sparkles, Target, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FeatureCard } from '@/components/system/FeatureCard';
 import { useGetAccounts, useGetNetWorthBreakdown, useGetNetWorthHistory, useGetOverviewAnalytics, type Account, type NetWorthSnapshot } from '../hooks/useQueries';
@@ -476,22 +476,14 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
               <Compass className="h-3.5 w-3.5" aria-hidden="true" />
               First run
             </span>
-            <h2 className="mt-4 text-display-sm">Welcome back{firstName ? `, ${firstName}` : ''}!</h2>
+            <h2 className="mt-4 text-display-sm">Welcome{firstName ? `, ${firstName}` : ''}!</h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              Add your bank accounts, common income &amp; expense ledgers, or import from an Excel sheet in two minutes. Nothing leaves your server.
+              Add your bank accounts and spending categories, or import a spreadsheet in two minutes. Everything stays private and ad-free.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <Button size="sm" variant="cta" onClick={() => setOnboardingOpen(true)}>
                 <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                 Start guided setup
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setOnboardingOpen(true)}
-              >
-                <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Import Excel / templates
               </Button>
               <Button
                 size="sm"
@@ -519,8 +511,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
               watermark={ReceiptText}
               label="Daily habit"
               title="Log your first transaction"
-              body="Two lines, a date and a category. The ledger takes care of the double entry."
-              action={{ label: 'Open the ledger', onClick: () => onNavigate?.('transactions') }}
+              body="Pick an amount, account, and category — balances update automatically."
+              action={{ label: 'Open transactions', onClick: () => onNavigate?.('transactions') }}
             />
             <FeatureCard
               tone="violet"
@@ -860,8 +852,8 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
           className="flex-1"
         />
         <p className="mono max-w-md text-[10px] leading-relaxed text-muted-foreground sm:text-right">
-          Spending mixes current-month debits; cash flow uses posted splits; recurring charges need three
-          steady monthly payments. Snapshot may lag by one day during market sessions.
+          Numbers update automatically from your saved transactions. Recurring bills are detected after
+          three steady monthly payments, and investment totals may lag by a day on weekends or holidays.
         </p>
       </div>
     </div>

@@ -629,7 +629,7 @@ export function InvestmentsTab() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="text-4xl font-bold">
+          <div className="tabular break-words text-2xl font-bold sm:text-3xl lg:text-4xl">
             {portfolio.data
               ? formatCurrency(Number(portfolio.data.totals.marketValue) * 100)
               : formatCurrency(totalValue)}
@@ -795,9 +795,11 @@ export function InvestmentsTab() {
                             <p className="font-medium">{investment.units?.toFixed(4)}</p>
                           </div>
                           <div className="text-right">
-                            <p className="text-[10px] text-muted-foreground">Live Price</p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {marketPrice ? 'Live Price' : investment.lastMarketPrice ? 'Last saved price' : 'Live Price'}
+                            </p>
                             <p className="font-medium text-primary">
-                              {marketPrice ? formatCurrency(marketPrice * 100) : (investment.lastMarketPrice ? formatCurrency(Number(investment.lastMarketPrice) * 100) + '*' : '-')}
+                              {marketPrice ? formatCurrency(marketPrice * 100) : (investment.lastMarketPrice ? formatCurrency(Number(investment.lastMarketPrice) * 100) : '-')}
                             </p>
                             {priceState.stale && (
                               <span

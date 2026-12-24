@@ -151,7 +151,7 @@ const navigation = [
   {
     group: 'Account',
     items: [
-      { id: 'ai-agent', label: 'fynd.money AI', icon: AiAssistantMark, hint: 'In-house assistant with BYOK' },
+      { id: 'ai-agent', label: 'fynd.money AI', icon: AiAssistantMark, hint: 'Chat & scan receipts with AI' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
       { id: 'profile', label: 'Settings', icon: UserRound, hint: 'Workspace, appearance, security & data' },
     ],
@@ -578,7 +578,7 @@ export function Dashboard() {
 
   const mobileDockItems = [
     { id: 'overview', label: 'Overview', icon: Compass },
-    { id: 'transactions', label: 'Ledger', icon: ReceiptText },
+    { id: 'transactions', label: 'Transactions', icon: ReceiptText },
     { id: 'accounts', label: 'Accounts', icon: Landmark },
     { id: 'budgets', label: 'Budgets', icon: Target },
   ].filter((d) => isWebTabEnabled(d.id, workspacePrefs));
@@ -730,11 +730,12 @@ export function Dashboard() {
               </Sheet>
 
               <div className="flex min-w-0 items-center gap-2 lg:hidden">
-                <Brand />
+                <span className="sm:hidden"><Brand compact /></span>
+                <span className="hidden sm:inline-flex"><Brand /></span>
                 {!mobileNavOpen && (
                   <>
                     <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border-strong" />
-                    <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                    <span className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                       {activeItem.label}
                     </span>
                   </>
@@ -1040,19 +1041,19 @@ export function Dashboard() {
           <footer className="border-t border-border px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
             <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-3 sm:flex-row sm:gap-2">
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
-                fynd.money · Self-hosted ledger
+                fynd.money · Private personal finance
               </span>
               <div className="flex items-center gap-4">
                 <button
                   type="button"
                   onClick={() => setShortcutsOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-sm font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="hidden items-center gap-1.5 rounded-sm font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
                 >
                   Keyboard shortcuts
                   <kbd className="rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none">?</kbd>
                 </button>
                 <span className="whitespace-nowrap font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
-                  Data stays on your server
+                  No ads · Private
                 </span>
               </div>
             </div>
@@ -1190,7 +1191,7 @@ export function Dashboard() {
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out of fynd.money?</AlertDialogTitle>
             <AlertDialogDescription>
-              You will be returned to the sign-in screen. Your ledger stays on your server.
+              You will be returned to the sign-in screen. Your data stays safe and synced.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -576,7 +576,7 @@ export function ChartOfAccountsTab() {
                             <DialogHeader>
                                 <DialogTitle>{editMode ? 'Edit Account' : 'Create New Account'}</DialogTitle>
                                 <DialogDescription>
-                                    Define a new account for your double-entry system.
+                                    Add an account or category to track your money.
                                 </DialogDescription>
                             </DialogHeader>
                             <form onSubmit={handleSubmit}>
@@ -610,7 +610,7 @@ export function ChartOfAccountsTab() {
                                         </Select>
                                     </div>
                                     <div className="space-y-2 flex flex-col">
-                                        <Label htmlFor="subType">Sub Type / Ledger Group</Label>
+                                        <Label htmlFor="subType">Group / Category</Label>
                                         <Popover open={subTypeOpen} onOpenChange={setSubTypeOpen}>
                                             <PopoverTrigger asChild>
                                                 <Button
@@ -623,7 +623,7 @@ export function ChartOfAccountsTab() {
                                                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                                 </Button>
                                             </PopoverTrigger>
-                                            <PopoverContent className="w-[400px] p-0" align="start">
+                                            <PopoverContent className="w-[min(400px,calc(100vw-2rem))] p-0" align="start">
                                                 <Command>
                                                     <CommandInput
                                                         placeholder="Search sub-type..."

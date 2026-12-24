@@ -375,7 +375,7 @@ export function DebtsTab() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="amount">Amount (₹)</Label>
+                  <Label htmlFor="amount">Original loan amount (₹)</Label>
                   <Input
                     id="amount"
                     type="number"
@@ -384,11 +384,11 @@ export function DebtsTab() {
                     value={formData.amount}
                     onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                   />
-                  <p className="text-xs text-muted-foreground">Initial amount (Note: Balance is updated via transactions)</p>
+                  <p className="text-xs text-muted-foreground">Total amount originally borrowed or lent</p>
                 </div>
                 {!editMode && (
                   <div className="space-y-2">
-                    <Label htmlFor="openingBalance">Opening Balance (₹)</Label>
+                    <Label htmlFor="openingBalance">Current amount still owed (₹)</Label>
                     <Input
                       id="openingBalance"
                       type="number"
@@ -397,7 +397,7 @@ export function DebtsTab() {
                       value={formData.openingBalance}
                       onChange={(e) => setFormData({ ...formData, openingBalance: e.target.value })}
                     />
-                    <p className="text-xs text-muted-foreground">Initial balance if different from Amount</p>
+                    <p className="text-xs text-muted-foreground">Leave blank if the full amount is still owed</p>
                   </div>
                 )}
                 {accountCategoryKind(formData.isReceivable ? 'ASSET' : 'LIABILITY', formData.isReceivable ? 'receivable' : formData.subType) ? (
@@ -462,7 +462,7 @@ export function DebtsTab() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-4xl font-bold text-destructive">{formatCurrency(totalDebt)}</div>
+            <div className="tabular break-words text-2xl font-bold text-destructive sm:text-3xl lg:text-4xl">{formatCurrency(totalDebt)}</div>
             <p className="text-sm text-muted-foreground mt-2">{liabilities.length} debt account{liabilities.length === 1 ? '' : 's'}</p>
           </CardContent>
         </Card>
@@ -475,14 +475,14 @@ export function DebtsTab() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="tabular text-3xl font-semibold tracking-[-0.02em] text-success">{formatCurrency(totalReceivables)}</div>
+            <div className="tabular break-words text-2xl font-semibold tracking-[-0.02em] text-success sm:text-3xl lg:text-4xl">{formatCurrency(totalReceivables)}</div>
             <p className="text-sm text-muted-foreground mt-2">{assets.length} receivable accounts</p>
           </CardContent>
         </Card>
       </div>
 
       <Tabs defaultValue="debts" className="space-y-4">
-        <TabsList>
+        <TabsList className="scrollbar-hide h-auto w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="debts">Debts ({liabilities.length})</TabsTrigger>
           <TabsTrigger value="receivables">Receivables ({assets.length})</TabsTrigger>
           <TabsTrigger value="people">People ({people?.length ?? 0})</TabsTrigger>
@@ -540,8 +540,8 @@ export function DebtsTab() {
                         {formatCurrency(Math.abs(Number(person.balancePaise)))}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {person.transactionCount} ledger {person.transactionCount === 1 ? 'entry' : 'entries'} ·{' '}
-                        {receivable ? 'receivable while the balance stays positive' : settled ? 'flips once someone owes' : 'payable while the balance is negative'}
+                        {person.transactionCount} shared {person.transactionCount === 1 ? 'entry' : 'entries'} ·{' '}
+                        {receivable ? 'They owe you' : settled ? 'All settled up' : 'You owe them'}
                       </p>
                       <div className="flex flex-wrap gap-2 pt-2">
                         {!settled && person.myMemberId ? (
