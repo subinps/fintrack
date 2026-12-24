@@ -51,6 +51,7 @@ import * as Notifications from 'expo-notifications';
 import { runMobileAgentTurn } from '../aiAgent';
 import { getActiveAiConfig } from '../aiProviders';
 import { processSharedPayloadInBackground } from '../headlessShareTask';
+import { getChatThread, shareChatId } from '../chatHistory';
 import {
   consumeDeferredSharePayload,
   getShareHistory,
@@ -163,7 +164,9 @@ describe('headlessShareTask background drafting', () => {
       writePolicy: 'AUTO',
       writeMode: 'DRAFT',
     });
-    (runMobileAgentTurn as jest.Mock).mockRejectedValueOnce(new Error('Network offline'));
+    const err = new Error('Network offline') as Error & { errorDetails?: string };
+    err.errorDetails = 'Route: Server proxy -> Direct fallback\nProxy error: Network Error';
+    (runMobileAgentTurn as jest.Mock).mockRejectedValueOnce(err);
 
     const payload = {
       id: 'share_retry_1',
@@ -181,6 +184,9 @@ describe('headlessShareTask background drafting', () => {
       message: 'Network offline',
     });
     expect(history[0].retryPayload?.id).toBe('share_retry_1');
+    const thread = await getChatThread(shareChatId('share_retry_1'));
+    const errBubble = thread?.messages.find((m) => m.isError);
+    expect(errBubble?.errorDetails).toContain('Proxy error: Network Error');
   });
 
   it('defers shared receipt cleanly when user is not authenticated', async () => {

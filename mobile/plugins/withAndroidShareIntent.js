@@ -480,7 +480,7 @@ class FyndShareHeadlessService : HeadlessJsTaskService() {
     return HeadlessJsTaskConfig(
       "FyndShareHeadlessJs",
       Arguments.fromBundle(extras),
-      120000L,
+      210000L,
       true
     )
   }

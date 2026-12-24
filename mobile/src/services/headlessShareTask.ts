@@ -473,6 +473,8 @@ export async function processSharedPayloadInBackground(
     return 'needs_input';
   } catch (err) {
     const message = err instanceof Error && err.message ? err.message : 'Could not process shared receipt.';
+    const rawDetails = (err as { errorDetails?: unknown })?.errorDetails;
+    const errorDetails = typeof rawDetails === 'string' && rawDetails.trim() ? rawDetails.trim() : undefined;
     await saveDeferredSharePayload(payload);
     await appendChatMessages(
       chatId,
@@ -483,6 +485,7 @@ export async function processSharedPayloadInBackground(
           content: message,
           createdAt: Date.now(),
           isError: true,
+          ...(errorDetails ? { errorDetails } : {}),
           retryShareId: payload.id,
         },
       ],

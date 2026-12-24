@@ -1119,6 +1119,7 @@ export async function runMobileAgentTurn(
       if (hasImages && isTransportErr) {
         // Fallback direct to provider if server proxy is transiently unreachable.
         onStatus?.(`Retrying directly with ${preset.shortLabel}…`);
+        const directStartedAt = Date.now();
         try {
           result = await runDirectCloudLoop({
             provider: config.provider,
@@ -1135,7 +1136,10 @@ export async function runMobileAgentTurn(
             signal: options?.signal,
           });
         } catch (fallbackErr) {
+          const directElapsed = `${((Date.now() - directStartedAt) / 1000).toFixed(1)}s`;
           const fbMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr ?? 'Unknown error');
+          const fbCause = (fallbackErr as { rawCause?: unknown })?.rawCause;
+          const directRaw = typeof fbCause === 'string' && fbCause.trim() ? fbCause.trim() : undefined;
           throw buildDetailedAiError(fbMsg, {
             Provider: preset.label,
             Model: routedModel,
@@ -1143,7 +1147,10 @@ export async function runMobileAgentTurn(
             'API host': safeApiHost,
             Route: 'Server proxy -> Direct fallback',
             'Proxy duration': proxyElapsed,
+            'Proxy code': info.serverCode,
             'Proxy error': info.rawMessage,
+            'Direct duration': directElapsed,
+            'Direct raw error': directRaw,
             'Direct error': fbMsg,
             Images: `${attachedImages.length} (${totalImageKB} KB)`,
             Time: new Date().toISOString(),
@@ -1207,6 +1214,8 @@ export async function runMobileAgentTurn(
         throw cancelErr;
       }
       const info = extractAxiosErrorInfo(directErr);
+      const rawCause = (directErr as { rawCause?: unknown })?.rawCause;
+      const directRaw = typeof rawCause === 'string' && rawCause.trim() ? rawCause.trim() : undefined;
       const display = info.serverError || info.rawMessage || 'Direct AI request failed.';
       throw buildDetailedAiError(display, {
         Provider: getCloudProviderPreset(config.provider).label,
@@ -1215,6 +1224,7 @@ export async function runMobileAgentTurn(
         Route: offline ? 'Offline direct' : 'Local custom host direct',
         'HTTP status': info.status,
         'Error code': info.serverCode,
+        'Direct raw error': directRaw,
         'Raw error': info.rawMessage,
         Images: hasImages ? `${attachedImages.length} (${totalImageKB} KB)` : 'None',
         Time: new Date().toISOString(),
