@@ -74,6 +74,7 @@ export function LoginPage() {
     const [passwordSetupEmail, setPasswordSetupEmail] = useState<string | null>(null);
     const [setupLinkSending, setSetupLinkSending] = useState(false);
     const [setupLinkSent, setSetupLinkSent] = useState(false);
+    const [authError, setAuthError] = useState<string | null>(null);
     const [shake, setShake] = useState(false);
     const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
     const [waveActive, setWaveActive] = useState(false);
@@ -89,6 +90,7 @@ export function LoginPage() {
         setPasswordSetupEmail(null);
         setSetupLinkSent(false);
         setShowResendVerification(false);
+        setAuthError(null);
 
         if (reduceMotion) {
             setIsLogin(nextIsLogin);
@@ -198,6 +200,7 @@ export function LoginPage() {
         setShowResendVerification(false);
         setPasswordSetupEmail(null);
         setSetupLinkSent(false);
+        setAuthError(null);
 
         try {
             const endpoint = isLogin ? '/auth/login' : '/auth/register';
@@ -235,10 +238,18 @@ export function LoginPage() {
             // Login failures are a uniform 401 by design: the server
             // does not say whether the email exists, the password was
             // wrong, or the account is unverified, so the UI must not
-            // branch on codes either. Show the server's message and offer
-            // the same neutral next steps for every failure.
-            const errorMessage = error.response?.data?.error || 'Something went wrong. Try again.';
+            // branch on codes either. Show an inline error immediately
+            // while keeping the form and Sign in button in view, and
+            // keep secondary recovery steps collapsed below the button.
+            const rawMsg = error.response?.data?.error;
+            const errorMessage =
+                isLogin && error.response?.status === 401
+                    ? rawMsg && /invalid|incorrect|wrong/i.test(rawMsg)
+                        ? rawMsg
+                        : 'Incorrect email or password.'
+                    : rawMsg || 'Something went wrong. Try again.';
             triggerShake();
+            setAuthError(errorMessage);
 
             if (isLogin && error.response?.status === 401) {
                 setShowResendVerification(true);
@@ -454,7 +465,7 @@ export function LoginPage() {
                                             inputMode="email"
                                             placeholder="you@example.com"
                                             value={email}
-                                            onChange={(e) => setEmail(e.target.value)}
+                                            onChange={(e) => { setEmail(e.target.value); if (authError) setAuthError(null); }}
                                             required
                                             className="h-11 pl-10"
                                         />
@@ -487,7 +498,7 @@ export function LoginPage() {
                                             hidePasswordToggle
                                             autoComplete={isLogin ? 'current-password' : 'new-password'}
                                             value={password}
-                                            onChange={(e) => setPassword(e.target.value)}
+                                            onChange={(e) => { setPassword(e.target.value); if (authError) setAuthError(null); }}
                                             required
                                             className="h-11 pl-10 pr-11"
                                         />
@@ -533,60 +544,13 @@ export function LoginPage() {
                                     </motion.div>
                                 )}
 
-                                {passwordSetupEmail && (
-                                    <div className="space-y-2.5 rounded-control border border-primary/35 bg-primary/10 p-3.5">
-                                        <div className="space-y-1">
-                                            <p className="text-xs font-semibold text-foreground">
-                                                Signed up with Google?
-                                            </p>
-                                            <p className="text-[12px] leading-relaxed text-muted-foreground">
-                                                {setupLinkSent
-                                                    ? 'If that email has an account, a one-time setup link is on its way. Open it to create a password, then sign in with email.'
-                                                    : 'Accounts created with Google have no password until you set one. Send a setup link, or continue with Google.'}
-                                            </p>
-                                        </div>
-                                        <div className="flex flex-col gap-2 sm:flex-row">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                onClick={handleSendPasswordSetup}
-                                                disabled={setupLinkSending || setupLinkSent}
-                                                className="flex-1"
-                                            >
-                                                {setupLinkSending ? 'Sending…' : setupLinkSent ? 'Setup link sent' : 'Send create-password link'}
-                                            </Button>
-                                            {googleEnabled && (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={handleGoogle}
-                                                    disabled={loading || setupLinkSending}
-                                                    className="flex-1"
-                                                >
-                                                    Continue with Google
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {showResendVerification && (
-                                    <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
-                                        <p className="text-[12px] leading-relaxed text-warning">
-                                            Still waiting on a verification email? Send the link again — it only reaches the inbox if the account needs it.
-                                        </p>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={handleResendVerification}
-                                            disabled={loading}
-                                            className="mt-2.5 w-full border-warning/40"
-                                        >
-                                            {loading ? 'Sending…' : 'Resend verification email'}
-                                        </Button>
-                                    </div>
+                                {authError && (
+                                    <p
+                                        role="alert"
+                                        className="rounded-control border border-destructive/35 bg-destructive/10 px-3 py-2 text-[13px] font-medium text-destructive"
+                                    >
+                                        {authError}
+                                    </p>
                                 )}
 
                                 <Button type="submit" variant="cta" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.99]" disabled={loading}>
@@ -602,6 +566,71 @@ export function LoginPage() {
                                         </>
                                     )}
                                 </Button>
+
+                                {(passwordSetupEmail || showResendVerification) && (
+                                    <details className="rounded-control border border-border bg-surface/60 px-3.5 py-2.5 text-xs">
+                                        <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
+                                            Trouble signing in? (Google account or unverified email)
+                                        </summary>
+                                        <div className="mt-3 space-y-2.5">
+                                            {passwordSetupEmail && (
+                                                <div className="space-y-2 rounded-control border border-primary/35 bg-primary/10 p-3">
+                                                    <div className="space-y-1">
+                                                        <p className="text-xs font-semibold text-foreground">
+                                                            Signed up with Google?
+                                                        </p>
+                                                        <p className="text-[12px] leading-relaxed text-muted-foreground">
+                                                            {setupLinkSent
+                                                                ? 'If that email has an account, a one-time setup link is on its way. Open it to create a password, then sign in with email.'
+                                                                : 'Accounts created with Google have no password until you set one. Send a setup link, or continue with Google.'}
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex flex-col gap-2 sm:flex-row">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={handleSendPasswordSetup}
+                                                            disabled={setupLinkSending || setupLinkSent}
+                                                            className="flex-1"
+                                                        >
+                                                            {setupLinkSending ? 'Sending…' : setupLinkSent ? 'Setup link sent' : 'Send create-password link'}
+                                                        </Button>
+                                                        {googleEnabled && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={handleGoogle}
+                                                                disabled={loading || setupLinkSending}
+                                                                className="flex-1"
+                                                            >
+                                                                Continue with Google
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {showResendVerification && (
+                                                <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
+                                                    <p className="text-[12px] leading-relaxed text-warning">
+                                                        Still waiting on a verification email? Send the link again — it only reaches the inbox if the account needs it.
+                                                    </p>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={handleResendVerification}
+                                                        disabled={loading}
+                                                        className="mt-2.5 w-full border-warning/40"
+                                                    >
+                                                        {loading ? 'Sending…' : 'Resend verification email'}
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </details>
+                                )}
                             </form>
 
                             {googleEnabled === null ? (
