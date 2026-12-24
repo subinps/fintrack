@@ -1106,7 +1106,9 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
       toast.success('Plan created');
       onClose();
     } catch (error) {
-      setFormError(extractServerError(error, 'Could not create the plan').message);
+      const msg = extractServerError(error, 'Could not create the plan').message;
+      setFormError(msg);
+      toast.error(msg);
     }
   };
 
@@ -1150,7 +1152,12 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
             Roll unspent amounts into the next month by default
           </label>
         </div>
-        <DialogFooter>
+        <DialogFooter className="mt-4">
+          {formError && (
+            <p role="alert" className="mr-auto self-center text-xs text-destructive sm:hidden">
+              {formError}
+            </p>
+          )}
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
