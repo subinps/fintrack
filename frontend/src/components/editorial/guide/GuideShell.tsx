@@ -52,7 +52,7 @@ function ContentsList({
 }: {
   features: GuideFeature[];
   activeId: string;
-  onNavigate: () => void;
+  onNavigate: (id: string) => void;
 }) {
   const groups = useMemo(() => {
     const map = new Map<string, GuideFeature[]>();
@@ -84,10 +84,10 @@ function ContentsList({
                 <li key={feature.id}>
                   <a
                     href={`#${feature.id}`}
-                    onClick={onNavigate}
+                    onClick={() => onNavigate(feature.id)}
                     aria-current={active ? 'location' : undefined}
                     className={cn(
-                      '-ml-px flex min-h-[40px] items-center border-l-2 py-2 pl-3 pr-2 text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]',
+                      '-ml-px flex min-h-[38px] items-center border-l-2 py-1.5 pl-3 pr-2 text-left text-[13px] leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]',
                       active
                         ? 'border-[hsl(var(--ed-accent))] font-medium text-foreground'
                         : 'border-transparent text-muted-foreground hover:border-[hsl(var(--ed-rule-strong))] hover:text-foreground',
@@ -124,20 +124,39 @@ export function GuideShell({
     [features, deferredQuery, haystacks],
   );
 
+  const handleNavigate = (id: string) => {
+    setActiveId(id);
+    setDrawerOpen(false);
+  };
+
   useEffect(() => {
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-guide-section]'));
-    if (nodes.length === 0) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]?.target.id) setActiveId(visible[0].target.id);
-      },
-      { rootMargin: '-110px 0px -62% 0px', threshold: 0 },
-    );
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
+    let frame = 0;
+    const updateActive = () => {
+      frame = 0;
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-guide-section]'));
+      if (nodes.length === 0) return;
+      const readingLine = 148;
+      let current = nodes[0].id;
+      for (const node of nodes) {
+        if (node.getBoundingClientRect().top <= readingLine) {
+          current = node.id;
+        } else {
+          break;
+        }
+      }
+      setActiveId((prev) => (prev === current ? prev : current));
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(updateActive);
+    };
+    updateActive();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   }, [filtered]);
 
   useEffect(() => {
@@ -168,13 +187,13 @@ export function GuideShell({
     <>
       {hero}
 
-      <div className="ed-shell pb-20 pt-5 lg:pt-8">
-        <div className="grid gap-8 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-12">
+      <div className="ed-shell pb-20 pt-5 lg:pt-10">
+        <div className="grid gap-8 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-12">
           <aside className="hidden lg:block">
-            <div className="sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto pr-2">
+            <div className="ed-scroll sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-4">
               <SearchField id="guide-search-desktop" value={query} onChange={setQuery} />
-              <div className="mt-5">
-                <ContentsList features={filtered} activeId={activeId} onNavigate={() => setDrawerOpen(false)} />
+              <div className="mt-6">
+                <ContentsList features={filtered} activeId={activeId} onNavigate={handleNavigate} />
               </div>
               <a
                 href="#guide-top"
@@ -186,7 +205,7 @@ export function GuideShell({
             </div>
           </aside>
 
-          <div className="min-w-0">
+          <div className="min-w-0 max-w-[780px] w-full">
             <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mx-4 mb-5 flex items-center gap-2 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.94)] px-4 py-2.5 backdrop-blur-xl sm:top-[calc(4.5rem+env(safe-area-inset-top))] lg:hidden">
               <button
                 type="button"
@@ -271,9 +290,9 @@ export function GuideShell({
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <div className="ed-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
               {resultLabel ? <p className="mb-4 text-[12px] text-muted-foreground">{resultLabel}</p> : null}
-              <ContentsList features={filtered} activeId={activeId} onNavigate={() => setDrawerOpen(false)} />
+              <ContentsList features={filtered} activeId={activeId} onNavigate={handleNavigate} />
             </div>
           </div>
         </div>

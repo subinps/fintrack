@@ -163,6 +163,10 @@
   text-wrap: pretty;
 }
 
+.ed-prose.max-w-none {
+  max-width: none;
+}
+
 .ed-prose strong,
 .ed-prose b {
   color: hsl(var(--foreground));
@@ -404,4 +408,31 @@
     width: 1px;
     background: linear-gradient(hsl(var(--ed-rule)), hsl(var(--ed-rule) / 0));
   }
+}
+
+/* Slim, dark-aware scrollbar for editorial sidebars */
+@supports not selector(::-webkit-scrollbar) {
+  .ed-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--ed-rule-strong)) transparent;
+  }
+}
+
+.ed-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ed-scroll::-webkit-scrollbar-track,
+.ed-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.ed-scroll::-webkit-scrollbar-thumb {
+  background: hsl(var(--ed-rule-strong) / 0.75);
+  border-radius: 999px;
+}
+
+.ed-scroll::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--ed-ink-soft) / 0.55);
 }

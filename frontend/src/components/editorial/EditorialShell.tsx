@@ -88,7 +88,7 @@ export function EditorialShell({
                   {active ? (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-3 -bottom-[9px] h-[2px] rounded-full bg-[hsl(var(--ed-accent))]"
+                      className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[hsl(var(--ed-accent))]"
                     />
                   ) : null}
                 </Link>
