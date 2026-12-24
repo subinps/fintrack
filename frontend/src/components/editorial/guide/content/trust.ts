@@ -180,6 +180,9 @@ npm run dev
     facts: [
       { label: 'Paise', value: 'One hundredth of a rupee. Fynd.Money stores every amount as whole paise so nothing is lost to rounding.' },
       { label: 'Ledger', value: 'The complete record of all transactions, like a notebook of every movement of money.' },
+      { label: 'Ledger account', value: 'An account in the ledger that money is posted to. In Fynd.Money every account you add — each bank account, cash wallet, card, loan or investment — is its own ledger account with its own balance, and so is each expense ledger such as Swiggy or Zomato. A transaction writes to two of them so the books balance.' },
+      { label: 'Category', value: 'A group of ledger accounts with the same purpose. Several bank ledgers can sit under Savings; a Swiggy ledger and a Zomato ledger can both sit under Food. Fynd.Money provides predefined categories (each with a purpose, some locked because a feature reads them) and you can create your own.' },
+      { label: 'Chart of accounts', value: 'The full list of all your ledger accounts and the categories that group them, under Accounts / Chart of accounts.' },
       { label: 'Double-entry', value: 'The rule that every transaction has two sides: where money came from and where it went. It keeps balances and reports correct.' },
       { label: 'Debit and credit', value: 'Two sides of a ledger line. For an expense category, the debit is the spending; for your bank account, the credit is money leaving.' },
       { label: 'Asset and liability', value: 'An asset is something you own (bank balance, investment); a liability is something you owe (loan, credit card balance).' },
@@ -204,7 +207,11 @@ npm run dev
       { label: 'Webhook', value: 'A web address that another program can call to start something, such as running an automation.' },
       { label: 'PWA', value: 'Progressive Web App: a website that can be installed on a phone or computer like an app.' },
     ],
-    keywords: ['glossary', 'dictionary', 'meaning', 'term', 'what is', 'paise', 'cron', 'oauth', 'mcp'],
+    related: [
+      { label: 'Ledgers, accounts and categories explained', id: 'accounts-categories' },
+      { label: 'Recording transactions', id: 'transactions' },
+    ],
+    keywords: ['glossary', 'dictionary', 'meaning', 'term', 'what is', 'ledger', 'ledger account', 'category', 'chart of accounts', 'paise', 'cron', 'oauth', 'mcp'],
   },
   {
     id: 'common-fixes',
