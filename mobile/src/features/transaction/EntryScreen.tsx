@@ -150,7 +150,11 @@ const abs = (value: Paise): Paise => (value < 0n ? -value : value);
 
 function formatDisplayDate(iso: string, locale: string) {
   const parsed = parseLocalIsoDate(iso);
-  return parsed.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+  try {
+    return parsed.toLocaleDateString(locale || 'en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  } catch {
+    return toLocalIsoDate(parsed);
+  }
 }
 
 function cleanDecimalDisplay(value: Paise, currency: string): string {
@@ -345,7 +349,9 @@ export function EntryScreen({
         commitUnitsNow(draft.units ?? '');
         if (Array.isArray(draft.rows) && draft.rows.length >= 2) commitRowsNow(draft.rows);
         setDescription(draft.description ?? '');
-        if (draft.date) setDate(draft.date);
+        if (typeof draft.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(draft.date)) {
+          setDate(draft.date.slice(0, 10));
+        }
         setTagList(Array.isArray(draft.tagList) ? draft.tagList : []);
         setDraftRestored(true);
       } catch {
@@ -437,7 +443,8 @@ export function EntryScreen({
       return;
     }
     setDescription(transaction.description ?? '');
-    setDate(mode === 'edit' ? (transaction.date ?? todayIso()).slice(0, 10) : todayIso());
+    const rawDate = typeof transaction.date === 'string' ? transaction.date : '';
+    setDate(mode === 'edit' && /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : todayIso());
     const loadedTags = Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : [];
     setTagList(loadedTags);
     if (loadedTags.length > 0) setShowTags(true);
