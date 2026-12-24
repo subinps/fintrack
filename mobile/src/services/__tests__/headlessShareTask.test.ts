@@ -114,7 +114,7 @@ describe('headlessShareTask background drafting', () => {
           images: [expect.objectContaining({ uri: 'file:///tmp/upi.jpg', base64: 'YmFzZTY0LWltYWdl' })],
         }),
       ],
-      undefined,
+      expect.any(Function),
       {
         writePolicy: 'AUTO',
         writeMode: 'DRAFT',

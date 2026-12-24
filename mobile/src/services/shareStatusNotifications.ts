@@ -61,7 +61,7 @@ export async function updateShareLiveNotification(params: {
 
   try {
     await ensureNotificationChannelsAsync();
-    if (!isProgress) {
+    if (!isProgress && typeof Notifications.dismissNotificationAsync === 'function') {
       // Clear ongoing sticky progress before posting the final dismissible alert
       // on the regular channel (Android channels cannot change per-update).
       await Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
@@ -104,7 +104,9 @@ export async function dismissShareLiveNotification(shareId: string): Promise<voi
   if (Platform.OS === 'web') return;
   lastProgressTextByShare.delete(shareId);
   try {
-    await Notifications.dismissNotificationAsync(notificationIdForShare(shareId));
+    if (typeof Notifications.dismissNotificationAsync === 'function') {
+      await Notifications.dismissNotificationAsync(notificationIdForShare(shareId));
+    }
   } catch {
     // Ignore missing/denied notification errors.
   }
