@@ -21,6 +21,8 @@ jest.mock('expo-file-system', () => ({
 
 jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
+  dismissNotificationAsync: jest.fn(async () => undefined),
+  getPresentedNotificationsAsync: jest.fn(async () => []),
   AndroidNotificationPriority: { LOW: 'low', DEFAULT: 'default' },
 }));
 
@@ -53,6 +55,10 @@ import * as Notifications from 'expo-notifications';
 import { runMobileAgentTurn } from '../aiAgent';
 import { getActiveAiConfig } from '../aiProviders';
 import { processSharedPayloadInBackground } from '../headlessShareTask';
+import {
+  resetShareLiveStatusCacheForTests,
+  updateShareLiveNotification,
+} from '../shareStatusNotifications';
 import { getChatThread, shareChatId } from '../chatHistory';
 import {
   consumeDeferredSharePayload,
@@ -66,6 +72,7 @@ describe('headlessShareTask background drafting', () => {
     mockSecureStore.clear();
     mockFiles.clear();
     resetShareIntentStateForTests();
+    resetShareLiveStatusCacheForTests();
     jest.clearAllMocks();
   });
 
@@ -239,5 +246,47 @@ describe('headlessShareTask background drafting', () => {
         }),
       }),
     );
+  });
+
+  it('drops stale progress notifications queued right before done and dismisses lingering progress alerts', async () => {
+    (Notifications.getPresentedNotificationsAsync as jest.Mock).mockResolvedValueOnce([
+      {
+        request: {
+          identifier: 'share-live-orphan-1',
+          content: { data: { shareId: 'share_race_1', type: 'share_progress' } },
+        },
+      },
+    ]);
+
+    const p1 = updateShareLiveNotification({
+      shareId: 'share_race_1',
+      title: 'Processing shared receipt…',
+      body: 'Checking accounts…',
+      route: '/ai-agent?chatId=chat_share_race_1',
+      phase: 'progress',
+    });
+    const p2 = updateShareLiveNotification({
+      shareId: 'share_race_1',
+      title: 'Draft saved · ₹240',
+      body: 'Tap to review in Drafts',
+      route: '/edit-transaction/1',
+      phase: 'done',
+      type: 'share_draft',
+      transactionId: 1,
+    });
+
+    await Promise.all([p1, p2]);
+
+    // Progress call was superseded and skipped before posting
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: 'share-live-share_race_1',
+        content: expect.objectContaining({ title: 'Draft saved · ₹240' }),
+      }),
+    );
+    // Both the primary identifier and any orphaned share_progress notification are dismissed
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('share-live-share_race_1');
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith('share-live-orphan-1');
   });
 });

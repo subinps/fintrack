@@ -332,6 +332,7 @@ export function runMobileChatTurnInBackground(params: {
           draftTransactionIds: completedTx.map((d) => d.id),
           retryPayload: null,
         });
+        void dismissShareLiveNotification(persistedThread.shareId);
       }
       if (params.shareId) {
         if (posted.length > 0 || drafted.length > 0) {

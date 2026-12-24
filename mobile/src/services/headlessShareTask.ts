@@ -324,6 +324,13 @@ export async function processSharedPayloadInBackground(
         message: readErr,
         retryPayload: payload,
       });
+      await notifyShareResult({
+        title: 'Could not read shared receipt',
+        body: readErr,
+        route: `/ai-agent?chatId=${encodeURIComponent(chatId)}`,
+        shareId: payload.id,
+        type: 'share_error',
+      });
       return 'error';
     }
 
