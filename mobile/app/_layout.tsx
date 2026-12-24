@@ -30,6 +30,7 @@ import { useSplitGroups } from '../src/hooks/useSplits';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import BiometricLock from '../src/components/BiometricLock';
 import { AppVersionPrompt } from '../src/components/AppVersionPrompt';
+import { OtaUpdatePrompt } from '../src/components/OtaUpdatePrompt';
 import StoreRecoveryGate from '../src/components/StoreRecoveryGate';
 import LocalMigrationDialog from '../src/components/LocalMigrationDialog';
 import { initConnectivity } from '../src/services/connectivity';
@@ -452,6 +453,7 @@ function Shell() {
         </Stack>
       </AppErrorBoundary>
       <FloatingAiButton />
+      <OtaUpdatePrompt />
       <PortalHost />
     </View>
   );

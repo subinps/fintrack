@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -29,6 +29,12 @@ import { alpha, motion, radius, space } from '../../src/design-system/tokens';
 import { useAttachmentUsage, useGetSessions, useGetUser, usePushPreferences } from '../../src/hooks/useQueries';
 import { DEFAULT_PUSH_PREFERENCES } from '../../src/services/pushNotifications';
 import { getActiveAiConfig, getCloudProviderPreset } from '../../src/services/aiProviders';
+import {
+  applyOtaUpdate,
+  checkAndFetchOtaUpdate,
+  formatOtaStatusLabel,
+  getOtaDiagnostics,
+} from '../../src/services/otaUpdates';
 import { useAuth } from '../../src/context/AuthContext';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
@@ -203,7 +209,49 @@ function SettingsScreenContent() {
   const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
   const [search, setSearch] = useState('');
   const [aiReady, setAiReady] = useState<boolean | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusNote, setUpdateStatusNote] = useState<string | null>(null);
+  const [updateDownloaded, setUpdateDownloaded] = useState(false);
+  const otaDiag = useMemo(() => getOtaDiagnostics(), []);
   const hasInteractedTab = useRef(false);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    if (updateDownloaded) {
+      await applyOtaUpdate();
+      return;
+    }
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateStatusNote('Checking for updates…');
+    try {
+      const res = await checkAndFetchOtaUpdate();
+      if (res.status === 'downloaded') {
+        setUpdateDownloaded(true);
+        setUpdateStatusNote('Update ready · Tap to restart');
+        Alert.alert(
+          'Update ready',
+          'A newer version of fynd.money has been downloaded. Restart now to apply it?',
+          [
+            { text: 'Later', style: 'cancel' },
+            {
+              text: 'Restart',
+              onPress: () => {
+                void applyOtaUpdate();
+              },
+            },
+          ],
+        );
+      } else if (res.status === 'up_to_date') {
+        setUpdateStatusNote('Up to date');
+      } else if (res.status === 'disabled') {
+        setUpdateStatusNote(res.reason);
+      } else {
+        setUpdateStatusNote(res.message);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, updateDownloaded]);
 
   useFocusEffect(
     useCallback(() => {
@@ -685,9 +733,33 @@ function SettingsScreenContent() {
             </AnimatedGroup>
           ))}
 
+          <AnimatedGroup index={groupedSettings.length} reduceMotion={reduceMotion}>
+            <GroupLabel title="App & updates" />
+            <Card padding={0}>
+              <ListItem
+                title={
+                  updateDownloaded
+                    ? 'Restart to apply update'
+                    : checkingUpdate
+                      ? 'Checking for updates…'
+                      : 'Check for updates'
+                }
+                subtitle={
+                  updateStatusNote ??
+                  `Runtime ${otaDiag.runtimeVersion} · ${otaDiag.channel}${otaDiag.shortUpdateId && !otaDiag.isEmbeddedLaunch ? ` · ${otaDiag.shortUpdateId}` : ''}`
+                }
+                icon={updateDownloaded ? 'sparkles-outline' : 'refresh-circle-outline'}
+                iconTone={updateDownloaded ? colors.income : colors.primary}
+                meta={`v${otaDiag.appVersion}`}
+                chevron
+                onPress={() => void handleCheckForUpdates()}
+              />
+            </Card>
+          </AnimatedGroup>
+
           <View style={styles.footer}>
             <Text variant="caption" tone="muted">
-              fynd.money v1.0.0 · {isLocalMode ? 'Encrypted SQLCipher vault' : 'Cloud synced'}
+              fynd.money {formatOtaStatusLabel(otaDiag)} · {isLocalMode ? 'Encrypted SQLCipher vault' : 'Cloud synced'}
             </Text>
             <View style={styles.footerLinks}>
               <Pressable
