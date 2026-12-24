@@ -3,29 +3,36 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
-import { useAlert } from '../../src/context/AlertContext';
 import { Button, Text, TextField, useTheme } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { AuthScaffold } from '../../src/features/auth/AuthScaffold';
 
 export default function LocalSetup() {
   const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { enterLocalMode } = useAuth();
   const router = useRouter();
-  const { showAlert } = useAlert();
   const { colors } = useTheme();
 
   const handleContinue = async () => {
     if (!name.trim()) {
-      showAlert('Error', 'Please enter your name to continue.');
+      setNameError('Please enter your name to continue.');
+      setSubmitError(null);
       return;
     }
+    setNameError(null);
+    setSubmitError(null);
     setLoading(true);
     try {
       await enterLocalMode(name.trim());
-    } catch {
-      showAlert('Error', 'Could not set up the offline profile.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not set up the offline profile. Please try again.';
+      setSubmitError(msg);
     } finally {
       setLoading(false);
     }
@@ -57,12 +64,26 @@ export default function LocalSetup() {
         icon="person-outline"
         placeholder="What should the ledger call you?"
         value={name}
-        onChangeText={setName}
+        error={nameError ?? undefined}
+        onChangeText={(next) => {
+          setName(next);
+          if (nameError && next.trim()) setNameError(null);
+          if (submitError) setSubmitError(null);
+        }}
         autoCapitalize="words"
         autoComplete="name"
         returnKeyType="done"
         onSubmitEditing={() => void handleContinue()}
       />
+
+      {submitError ? (
+        <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'flex-start' }}>
+          <Ionicons name="alert-circle" size={16} color={colors.expense} />
+          <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite" style={{ flex: 1 }}>
+            {submitError}
+          </Text>
+        </View>
+      ) : null}
 
       <Button
         label={loading ? 'Setting up…' : 'Start with this device'}

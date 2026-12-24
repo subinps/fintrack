@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
@@ -37,24 +37,37 @@ type CustomAlertProps = {
  */
 export default function CustomAlert({ visible, title, message, buttons, onClose }: CustomAlertProps) {
   const { colors, reduceMotion } = useTheme();
-  const scale = useSharedValue(reduceMotion ? 1 : 0.95);
-  const opacity = useSharedValue(reduceMotion ? 1 : 0);
+  const scale = useSharedValue(1);
 
   useEffect(() => {
     if (!visible) return;
     if (reduceMotion) {
       scale.value = 1;
-      opacity.value = 1;
       return;
     }
-    scale.value = 0.95;
-    opacity.value = 0;
-    scale.value = withTiming(1, { duration: 170, easing: EASE_OUT });
-    opacity.value = withTiming(1, { duration: 150, easing: EASE_OUT });
-  }, [visible, reduceMotion, scale, opacity]);
+    scale.value = 0.96;
+    scale.value = withTiming(1, { duration: 150, easing: EASE_OUT });
+  }, [visible, reduceMotion, scale]);
 
+  const actions = buttons && buttons.length > 0 ? buttons : [{ text: 'OK', onPress: onClose }];
+  const cancelAction = actions.find((b) => b.style === 'cancel');
+  const canDismiss = actions.length === 1 || Boolean(cancelAction);
+
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!canDismiss) return true;
+      onClose();
+      cancelAction?.onPress?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, canDismiss, onClose, cancelAction]);
+
+  // Never gate card opacity behind an effect-driven shared value: if the
+  // animation stalls on Android (e.g. 200% font layout pass), the scrim would
+  // block the screen over an invisible dialog.
   const cardAnim = useAnimatedStyle(() => ({
-    opacity: opacity.value,
     transform: [{ scale: scale.value }],
   }));
 
@@ -65,7 +78,6 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
   const isSuccess = lower.includes('success') || lower.includes('saved') || lower.includes('sent');
   const tone = isError ? colors.expense : isSuccess ? colors.income : colors.primary;
   const icon = isError ? 'alert-circle' : isSuccess ? 'checkmark-circle' : 'information-circle';
-  const actions = buttons && buttons.length > 0 ? buttons : [{ text: 'OK', onPress: onClose }];
   const hasRichText = message.includes('\n') || message.includes('•');
   const stackActions = actions.length > 2 || actions.some((b) => b.text.length > 16);
   const messageLines = hasRichText ? message.split('\n') : [];
@@ -76,12 +88,26 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
       exiting={reduceMotion ? undefined : FadeOut.duration(120).easing(EASE_OUT_FN)}
       style={[StyleSheet.absoluteFillObject, styles.overlay]}
     >
-      <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.66)' }]} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss dialog"
+        onPress={() => {
+          if (!canDismiss) return;
+          onClose();
+          cancelAction?.onPress?.();
+        }}
+        style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.66)' }]}
+      />
       <Animated.View
         accessibilityViewIsModal
         style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, cardAnim]}
       >
-        <View style={[styles.body, hasRichText && styles.bodyLeft]}>
+        <ScrollView
+          style={styles.bodyScroll}
+          contentContainerStyle={[styles.body, hasRichText && styles.bodyLeft]}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
           <View style={[styles.icon, { backgroundColor: `${tone}22`, alignSelf: 'center' }]}>
             <Ionicons name={icon} size={28} color={tone} />
           </View>
@@ -118,7 +144,7 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
               {message}
             </Text>
           )}
-        </View>
+        </ScrollView>
         <View style={[styles.actions, stackActions && styles.actionsStacked, { borderTopColor: colors.border }]}>
           {(stackActions ? [...actions].reverse() : actions).map((button, index) => {
             const color =
@@ -164,11 +190,13 @@ const styles = StyleSheet.create({
   card: {
     width: '86%',
     maxWidth: 360,
+    maxHeight: '85%',
     borderRadius: radius.lg,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  bodyScroll: { flexShrink: 1 },
   body: { paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.lg, gap: space.sm, alignItems: 'center' },
   bodyLeft: { alignItems: 'stretch' },
   richMessage: { gap: 6, marginTop: 2 },
