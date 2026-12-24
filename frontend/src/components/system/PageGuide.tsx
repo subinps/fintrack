@@ -30,7 +30,7 @@ export function InfoTip({
         <button
           type="button"
           aria-label={`About ${label}`}
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface/80 text-muted-foreground transition-colors duration-feedback hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border/80 bg-surface/80 text-muted-foreground transition-colors duration-feedback hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <Info className="h-3 w-3" aria-hidden="true" />
         </button>
