@@ -60,8 +60,8 @@ export function DeleteAccountPage() {
           <p className="ed-prose">
             If you cannot access your account or app, send a deletion request from the email address registered with
             your account to{' '}
-            <a href="mailto:mail@fynd.money?subject=Account%20Deletion%20Request" className="ed-link">
-              mail@fynd.money
+            <a href="mailto:admin@fynd.money?subject=Account%20Deletion%20Request" className="ed-link">
+              admin@fynd.money
             </a>{' '}
             with the subject <strong>Account Deletion Request</strong>.
           </p>
@@ -112,7 +112,7 @@ export function DeleteAccountPage() {
           </ul>
           <div className="mt-6 flex flex-wrap gap-3 border-t border-[hsl(var(--ed-rule))] pt-5">
             <a
-              href="mailto:mail@fynd.money?subject=Account%20Deletion%20Request"
+              href="mailto:admin@fynd.money?subject=Account%20Deletion%20Request"
               className="inline-flex min-h-[42px] items-center gap-2 rounded-[8px] bg-primary-solid px-4 text-[13px] font-medium text-white transition-colors hover:bg-primary-solid/90"
             >
               <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email deletion request

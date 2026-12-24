@@ -17,7 +17,7 @@ A double-entry personal finance app: a React web dashboard, an Expo mobile app (
 - **Self-hosted**: Run the single Docker image (or Node + PostgreSQL) on your own server, set `ALLOW_SIGNUP=first-user` for personal use, and point the mobile app at your server URL.
 - **Offline / Local-only (Mobile)**: Choose Local Mode at first launch — your ledger lives in an encrypted on-device SQLite (SQLCipher) database with no server required.
 
-> **Source-available notice**: fynd.money is published under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may inspect, self-host, modify, and share it for **non-commercial and personal purposes**. Commercial use, SaaS resale, or redistributing modified versions for commercial gain requires a separate written license — contact **mail@fynd.money**.
+> **Source-available notice**: fynd.money is published under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may inspect, self-host, modify, and share it for **non-commercial and personal purposes**. Commercial use, SaaS resale, or redistributing modified versions for commercial gain requires a separate written license — contact **admin@fynd.money**.
 
 ## What it is
 
@@ -287,4 +287,4 @@ Copyright (c) 2024–2026 fynd.money. **Source-available** under the [PolyForm N
 
 - Personal, educational, research, and non-commercial self-hosting & modifications are permitted.
 - **Commercial use, offering fynd.money (or a modified version) as a paid/commercial service, and reselling modified versions are prohibited** without a separate written commercial license.
-- For commercial licensing inquiries, contact **mail@fynd.money**.
+- For commercial licensing inquiries, contact **admin@fynd.money**.

@@ -144,8 +144,8 @@ export function PrivacyPage() {
         <DocSection id="contact" title="9. Contact" kicker="Control">
           <p className="ed-prose">
             Questions about privacy, security, or data requests on hosted fynd.money can be sent to{' '}
-            <a href="mailto:mail@fynd.money" className="ed-link">
-              mail@fynd.money
+            <a href="mailto:admin@fynd.money" className="ed-link">
+              admin@fynd.money
             </a>
             . For self-hosted instances, contact your instance administrator.
           </p>
