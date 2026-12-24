@@ -889,9 +889,12 @@ export function Dashboard() {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
+                    side="bottom"
                     align="end"
                     sideOffset={8}
-                    className="w-64 rounded-[18px] border border-border/85 bg-popover/95 p-1.5 shadow-lifted backdrop-blur-xl"
+                    collisionPadding={12}
+                    avoidCollisions
+                    className="max-h-[calc(var(--radix-dropdown-menu-content-available-height,80vh)-12px)] w-[min(16rem,calc(100vw-24px))] overflow-y-auto rounded-[18px] border border-border/85 bg-popover/95 p-1.5 shadow-lifted backdrop-blur-xl"
                   >
                     <DropdownMenuLabel className="px-2.5 py-2 font-normal">
                       <div className="flex items-center gap-2.5">
