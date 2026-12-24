@@ -118,12 +118,12 @@ export default function NotificationsSettingsScreen() {
         body: "Don't forget to log your transactions for today.",
         sound: 'default',
         data: { type: 'DAILY_REMINDER', route: '/(tabs)/transactions' },
-        ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
         hour: date.getHours(),
         minute: date.getMinutes(),
+        ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
       },
     });
   };

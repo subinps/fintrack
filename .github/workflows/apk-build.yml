@@ -33,7 +33,7 @@ on:
       apiUrl:
         type: string
         description: "Optional EXPO_PUBLIC_API_URL baked into the APK"
-        default: "https://www.fynd.money/api"
+        default: "https://fynd.money/api"
       otaChannel:
         type: choice
         description: "EAS Update channel embedded in the APK"
@@ -136,7 +136,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BUILD_TYPE: ${{ inputs.buildType || 'prod-apk' }}
           ABIS: ${{ inputs.abis || 'arm64-v8a' }}
-          EXPO_PUBLIC_API_URL: ${{ inputs.apiUrl || 'https://www.fynd.money/api' }}
+          EXPO_PUBLIC_API_URL: ${{ inputs.apiUrl || 'https://fynd.money/api' }}
         run: |
           if [ "$BUILD_TYPE" != "dev" ] && [ -n "$EXPO_PUBLIC_API_URL" ]; then
             if ! printf '%s' "$EXPO_PUBLIC_API_URL" | grep -Eq '^https://[A-Za-z0-9._:-]+(/.*)?$'; then

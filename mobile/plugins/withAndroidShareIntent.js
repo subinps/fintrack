@@ -11,9 +11,13 @@ const path = require('path');
 function buildShareIntentKotlinSource(safePkg) {
   return `package ${safePkg}
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -45,6 +49,9 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
@@ -71,6 +78,8 @@ internal object FyndShareStore {
   private const val EXTRA_HANDLED = "fynd_share_handled"
   private const val PREFS_NAME = "fynd_share_prefs"
   private const val PREF_PENDING_JSON = "pending_share_json"
+  private const val PREF_LIVE_STATUS = "live_status_notifications_enabled"
+  private const val SHARE_PROGRESS_CHANNEL_ID = "share-progress"
   private const val MAX_IMAGES = 3
   private const val MAX_RAW_BYTES = 20 * 1024 * 1024
   private const val MAX_IMAGE_DIM = 1400
@@ -293,9 +302,86 @@ internal object FyndShareStore {
     emitToJs(json)
   }
 
+  fun setLiveStatusNotificationsEnabled(context: Context, enabled: Boolean) {
+    try {
+      context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PREF_LIVE_STATUS, enabled)
+        .apply()
+    } catch (_: Throwable) {
+    }
+  }
+
+  private fun isLiveStatusNotificationsEnabled(context: Context): Boolean {
+    return try {
+      context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getBoolean(PREF_LIVE_STATUS, true)
+    } catch (_: Throwable) {
+      true
+    }
+  }
+
+  private fun postInitialProgressNotification(context: Context, payloadJson: String) {
+    try {
+      val appCtx = context.applicationContext
+      if (!isLiveStatusNotificationsEnabled(appCtx)) return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val granted = ContextCompat.checkSelfPermission(
+          appCtx,
+          Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return
+      }
+
+      val obj = JSONObject(payloadJson)
+      val shareId = obj.optString("id").trim()
+      if (shareId.isEmpty()) return
+      val safeId = shareId.replace(Regex("[^a-zA-Z0-9_-]"), "").take(48).ifBlank { "receipt" }
+      val tag = "share-live-$safeId"
+      val fileCount = obj.optJSONArray("files")?.length() ?: 0
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm != null && nm.getNotificationChannel(SHARE_PROGRESS_CHANNEL_ID) == null) {
+          val channel = NotificationChannel(
+            SHARE_PROGRESS_CHANNEL_ID,
+            "Receipt Sharing Status",
+            NotificationManager.IMPORTANCE_LOW
+          ).apply {
+            description = "Silent live status while shared receipts are being read and drafted"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+          }
+          nm.createNotificationChannel(channel)
+        }
+      }
+
+      val iconRes = appCtx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_menu_send
+      val notification = NotificationCompat.Builder(appCtx, SHARE_PROGRESS_CHANNEL_ID)
+        .setSmallIcon(iconRes)
+        .setContentTitle("Processing shared receipt…")
+        .setContentText(if (fileCount > 0) "Reading receipt image" else "Analyzing shared payment details")
+        .setOngoing(true)
+        .setAutoCancel(false)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setProgress(0, 0, true)
+        .build()
+
+      NotificationManagerCompat.from(appCtx).notify(tag, 0, notification)
+    } catch (_: Throwable) {
+      // Best-effort status notification; JS headless processing continues regardless.
+    }
+  }
+
   fun startHeadlessProcessing(context: Context, payloadJson: String): Boolean {
     return try {
       val appCtx = context.applicationContext
+      postInitialProgressNotification(appCtx, payloadJson)
       val serviceIntent = Intent(appCtx, FyndShareHeadlessService::class.java).apply {
         putExtra("payload", payloadJson)
       }
@@ -1263,6 +1349,11 @@ class FyndShareIntentModule(private val reactContext: ReactApplicationContext) :
   fun clearPendingShare(id: String?, promise: Promise) {
     FyndShareStore.clearPending(id, reactContext)
     promise.resolve(true)
+  }
+
+  @ReactMethod
+  fun setLiveStatusNotificationsEnabled(enabled: Boolean) {
+    FyndShareStore.setLiveStatusNotificationsEnabled(reactContext, enabled)
   }
 
   @ReactMethod

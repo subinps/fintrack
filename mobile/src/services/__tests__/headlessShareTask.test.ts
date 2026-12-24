@@ -21,6 +21,7 @@ jest.mock('expo-file-system', () => ({
 
 jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: jest.fn(async () => 'notif-1'),
+  AndroidNotificationPriority: { LOW: 'low', DEFAULT: 'default' },
 }));
 
 jest.mock('../../lib/secureStore', () => ({
@@ -47,6 +48,7 @@ jest.mock('../aiProviders', () => ({
   syncAiSettingsFromServer: jest.fn(async () => ({ synced: false })),
 }));
 
+import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { runMobileAgentTurn } from '../aiAgent';
 import { getActiveAiConfig } from '../aiProviders';
@@ -106,7 +108,14 @@ describe('headlessShareTask background drafting', () => {
       files: [{ uri: 'file:///tmp/upi.jpg', name: 'upi.jpg', mimeType: 'image/jpeg' }],
     };
 
-    const first = await processSharedPayloadInBackground(payload);
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    let first: Awaited<ReturnType<typeof processSharedPayloadInBackground>>;
+    try {
+      first = await processSharedPayloadInBackground(payload);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+    }
     expect(first).toBe('drafted');
     expect(runMobileAgentTurn).toHaveBeenCalledWith(
       [
@@ -124,6 +133,18 @@ describe('headlessShareTask background drafting', () => {
     );
     expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
       expect.objectContaining({
+        identifier: 'share-live-share_bg_1',
+        content: expect.objectContaining({
+          title: 'Processing shared receipt…',
+          sound: false,
+          vibrate: [],
+        }),
+        trigger: { channelId: 'share-progress' },
+      }),
+    );
+    expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: 'share-live-share_bg_1',
         content: expect.objectContaining({
           title: 'Draft saved · ₹240',
           data: expect.objectContaining({
@@ -131,6 +152,7 @@ describe('headlessShareTask background drafting', () => {
             shareId: 'share_bg_1',
           }),
         }),
+        trigger: { channelId: 'general' },
       }),
     );
     const outcome = await getShareOutcome('share_bg_1');

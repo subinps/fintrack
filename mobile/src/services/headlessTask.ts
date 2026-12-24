@@ -132,9 +132,8 @@ export const headlessNotificationHandler = async (data: any) => {
               url: msg.route,
               ...(primaryTxId ? { transactionId: primaryTxId } : {}),
             },
-            ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
           },
-          trigger: null,
+          trigger: Platform.OS === 'android' ? { channelId: 'general' } : null,
         });
       }
     } catch (agentErr) {
@@ -156,9 +155,8 @@ export const headlessNotificationHandler = async (data: any) => {
               route: '/automation?tab=history&filter=FAILED',
               url: '/automation?tab=history&filter=FAILED',
             },
-            ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
           },
-          trigger: null,
+          trigger: Platform.OS === 'android' ? { channelId: 'general' } : null,
         }).catch(() => undefined);
       }
     }

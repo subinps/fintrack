@@ -58,11 +58,17 @@ configureReanimatedLogger({
 LogBox.ignoreLogs(['You are setting the style `{ shadowOffset: ... }` as a prop']);
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const content = notification.request.content;
+    const type = String((content.data as Record<string, unknown> | undefined)?.type ?? '').toLowerCase();
+    const isSilent = type === 'share_progress' || (content.sound as unknown) === false;
+    return {
+      shouldShowAlert: true,
+      shouldPlaySound: !isSilent,
+      shouldSetBadge: false,
+      ...(isSilent ? { priority: Notifications.AndroidNotificationPriority.LOW } : {}),
+    };
+  },
 });
 
 const queryClient = new QueryClient({

@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import * as SecureStore from '../lib/secureStore';
 import { ensureNotificationChannelsAsync } from './pushNotifications';
 
@@ -8,6 +8,18 @@ export const SHARE_PROGRESS_CHANNEL_ID = 'share-progress';
 
 const lastProgressTextByShare = new Map<string, string>();
 let prefCache: boolean | null = null;
+
+function syncNativeLiveStatusPref(enabled: boolean): void {
+  if (Platform.OS !== 'android') return;
+  try {
+    const mod = NativeModules.FyndShareIntent as
+      | { setLiveStatusNotificationsEnabled?: (value: boolean) => void }
+      | undefined;
+    mod?.setLiveStatusNotificationsEnabled?.(enabled);
+  } catch {
+    // Older native builds without this bridge method ignore gracefully.
+  }
+}
 
 function notificationIdForShare(shareId: string): string {
   const safe = shareId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'receipt';
@@ -20,6 +32,7 @@ export async function getShareLiveStatusNotificationsEnabled(): Promise<boolean>
     const raw = await SecureStore.getItemAsync(SHARE_LIVE_STATUS_KEY);
     const enabled = raw !== 'false';
     prefCache = enabled;
+    syncNativeLiveStatusPref(enabled);
     return enabled;
   } catch {
     return true;
@@ -28,6 +41,7 @@ export async function getShareLiveStatusNotificationsEnabled(): Promise<boolean>
 
 export async function setShareLiveStatusNotificationsEnabled(enabled: boolean): Promise<void> {
   prefCache = enabled;
+  syncNativeLiveStatusPref(enabled);
   await SecureStore.setItemAsync(SHARE_LIVE_STATUS_KEY, enabled ? 'true' : 'false');
 }
 
@@ -66,6 +80,7 @@ export async function updateShareLiveNotification(params: {
       // on the regular channel (Android channels cannot change per-update).
       await Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
     }
+    const targetChannel = isProgress ? SHARE_PROGRESS_CHANNEL_ID : 'general';
     await Notifications.scheduleNotificationAsync({
       identifier,
       content: {
@@ -73,6 +88,8 @@ export async function updateShareLiveNotification(params: {
         body: params.body,
         ...(isProgress
           ? {
+              sound: false,
+              vibrate: [],
               sticky: true,
               autoDismiss: false,
               priority: Notifications.AndroidNotificationPriority.LOW,
@@ -89,11 +106,10 @@ export async function updateShareLiveNotification(params: {
           shareId: params.shareId,
           ...(params.transactionId ? { transactionId: params.transactionId } : {}),
         },
-        ...(Platform.OS === 'android'
-          ? { channelId: isProgress ? SHARE_PROGRESS_CHANNEL_ID : 'general' }
-          : {}),
       },
-      trigger: null,
+      // expo-notifications ignores content.channelId on Android and reads trigger.channelId;
+      // trigger: null falls back to expo_notifications_fallback_notification_channel (loud).
+      trigger: Platform.OS === 'android' ? { channelId: targetChannel } : null,
     });
   } catch {
     // Notifications may be denied on Android 13+; outcome is still persisted.
