@@ -50,7 +50,7 @@ export function AuthScaffold({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
         <KeyboardScrollProvider value={contextValue}>
@@ -61,8 +61,8 @@ export function AuthScaffold({
             contentContainerStyle={[
               hero ? styles.heroScroll : styles.scroll,
               {
-                paddingTop: hero ? 0 : insets.top + space.md,
-                paddingBottom: insets.bottom + space.xxl + extraPaddingBottom,
+                paddingTop: hero ? 0 : Math.max(insets.top, space.lg) + space.md,
+                paddingBottom: Math.max(insets.bottom, space.md) + space.xxl + extraPaddingBottom,
               },
             ]}
             keyboardShouldPersistTaps="handled"
@@ -141,7 +141,7 @@ export function AuthScaffold({
 const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     paddingHorizontal: space.xl,
   },
   heroScroll: {
