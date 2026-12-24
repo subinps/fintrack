@@ -85,7 +85,9 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
   const paceCopy = current.status === 'DONE'
     ? 'Target reached.'
     : current.requiredMonthlyPaise && current.monthsLeft !== null
-      ? `${rupees(current.requiredMonthlyPaise)} a month for ${current.monthsLeft} month${current.monthsLeft === 1 ? '' : 's'} closes the gap.`
+      ? current.monthsLeft === 1
+        ? `${rupees(current.requiredMonthlyPaise)} needed this month to close the gap.`
+        : `${rupees(current.requiredMonthlyPaise)} a month for ${current.monthsLeft} months closes the gap.`
       : 'No target date set, so there is no monthly requirement yet.';
 
   return (
@@ -136,7 +138,9 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
               <p className="mono mt-0.5 text-[24px] font-semibold tabular-nums text-foreground">
                 {Number(current.pacePaise) > 0 ? rupees(current.pacePaise) : '-'}
               </p>
-              <p className="mt-0.5 text-[11.5px] text-muted-foreground">per month, last {current.paceWindowMonths} months</p>
+              <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                per month, {current.paceWindowMonths === 1 ? 'last month' : `last ${current.paceWindowMonths} months`}
+              </p>
             </div>
             <div className="min-w-[140px] flex-1">
               <p className="eyebrow text-muted-foreground">Projected</p>
