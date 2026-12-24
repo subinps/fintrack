@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { toast } from 'sonner';
 import api, { setTokens, clearTokens, getAccessToken, hasSessionHint, refreshAccessToken } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
 import { clearStoredAiState } from '../hooks/useAiAgent';
@@ -113,10 +114,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []);
 
     useEffect(() => {
-        const handleLogout = () => {
+        const handleLogout = (event: Event) => {
             clearStoredAiState();
             queryClient.clear();
-            setUser(null);
+            setUser((prev) => {
+                if (prev && (event as CustomEvent<{ reason?: string }>).detail?.reason === 'expired') {
+                    toast.error('Your session expired. Please sign in again.', { id: 'session-expired' });
+                }
+                return null;
+            });
         };
 
         window.addEventListener('auth:logout', handleLogout);

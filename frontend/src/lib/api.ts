@@ -125,6 +125,23 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     return config;
 });
 
+const SKIP_REFRESH_AUTH_PATHS = [
+    '/auth/refresh',
+    '/auth/login',
+    '/auth/register',
+    '/auth/google',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/resend-verification',
+    '/auth/request-password-setup',
+    '/auth/step-up',
+];
+
+function shouldSkipRefresh(url?: string): boolean {
+    if (!url) return false;
+    return SKIP_REFRESH_AUTH_PATHS.some((path) => url.includes(path));
+}
+
 api.interceptors.response.use(
     (response) => response,
     async (error: AxiosError) => {
@@ -134,9 +151,19 @@ api.interceptors.response.use(
         }
 
         if (error.response?.status === 401 && !originalRequest._retry) {
-            if (originalRequest.url?.includes('/auth/refresh') ||
-                originalRequest.url?.includes('/auth/login')) {
+            if (shouldSkipRefresh(originalRequest.url)) {
                 return Promise.reject(error);
+            }
+
+            // If another call already rotated the in-memory access token while
+            // this request was in flight, replay once with the fresh token
+            // instead of burning the rotating refresh cookie again.
+            const latestToken = getAccessToken();
+            const sentAuth = String(originalRequest.headers?.Authorization ?? '');
+            if (latestToken && sentAuth && sentAuth !== `Bearer ${latestToken}`) {
+                originalRequest._retry = true;
+                originalRequest.headers.Authorization = `Bearer ${latestToken}`;
+                return api(originalRequest);
             }
 
             if (isRefreshing) {
@@ -144,6 +171,7 @@ api.interceptors.response.use(
                     failedQueue.push({ resolve, reject });
                 })
                     .then((token) => {
+                        originalRequest._retry = true;
                         originalRequest.headers.Authorization = `Bearer ${token}`;
                         return api(originalRequest);
                     })
@@ -162,8 +190,11 @@ api.interceptors.response.use(
                 return api(originalRequest);
             } catch (refreshError) {
                 processQueue(refreshError as Error, null);
-                clearTokens();
-                window.dispatchEvent(new CustomEvent('auth:logout'));
+                const refreshStatus = (refreshError as AxiosError)?.response?.status;
+                if (refreshStatus === 401 || refreshStatus === 403 || !getAccessToken()) {
+                    clearTokens();
+                    window.dispatchEvent(new CustomEvent('auth:logout', { detail: { reason: 'expired' } }));
+                }
                 return Promise.reject(refreshError);
             } finally {
                 isRefreshing = false;

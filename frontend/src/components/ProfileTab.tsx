@@ -341,6 +341,7 @@ export function ProfileTab({
   const {
     data: sessions,
     isLoading: sessionsLoading,
+    isError: sessionsError,
     isFetching: sessionsFetching,
     refetch: refetchSessions,
   } = useQuery<Session[]>({
@@ -752,7 +753,7 @@ export function ProfileTab({
                 Log out
               </Button>
             </div>
-            {sessions && (
+            {sessions && !sessionsError && (
               <button
                 type="button"
                 onClick={() => setActiveTab('account')}
@@ -1183,6 +1184,13 @@ export function ProfileTab({
                 <div className="space-y-3">
                   <Skeleton className="h-20 w-full rounded-xl" />
                   <Skeleton className="h-16 w-full rounded-xl" />
+                </div>
+              ) : sessionsError ? (
+                <div className="flex flex-col items-center gap-2 py-4 text-center">
+                  <p className="text-sm text-destructive">Could not load active sessions.</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void refetchSessions()}>
+                    Retry
+                  </Button>
                 </div>
               ) : !sessions || sessions.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">No active session records found.</p>
