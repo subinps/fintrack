@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '@/lib/lazy-retry';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -75,7 +76,7 @@ import {
   type TriggerType,
 } from '../hooks/useAutomations';
 import type { FinScriptEditorHandle } from './automations/FinScriptEditor';
-const FinScriptEditor = lazy(() => import('./automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
+const FinScriptEditor = lazyWithRetry(() => import('./automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
 import { ScriptExplorerPanel } from './automations/ScriptExplorerPanel';
 import type { DiagnosticMarker, FinScriptRuntimeContext } from './automations/FinScriptLanguage';
 

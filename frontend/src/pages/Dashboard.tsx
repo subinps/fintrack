@@ -1,4 +1,5 @@
-import { useState, useEffect, Suspense, lazy, useRef, useCallback, useSyncExternalStore } from 'react';
+import { useState, useEffect, Suspense, useRef, useCallback, useSyncExternalStore } from 'react';
+import { lazyWithRetry } from '../lib/lazy-retry';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/system/ErrorBoundary';
@@ -87,28 +88,28 @@ import { cn } from '@/lib/utils';
 import { Wordmark } from '@/components/system/Wordmark';
 import { setDocumentTitle } from '@/lib/page-meta';
 
-// Lazy load tabs
-const OverviewTab = lazy(() => import('../components/OverviewTab').then(module => ({ default: module.OverviewTab })));
-const InvestmentsTab = lazy(() => import('../components/InvestmentsTab').then(module => ({ default: module.InvestmentsTab })));
-const BankAccountsTab = lazy(() => import('../components/BankAccountsTab').then(module => ({ default: module.BankAccountsTab })));
-const DebtsTab = lazy(() => import('../components/DebtsTab').then(module => ({ default: module.DebtsTab })));
-const TransactionsTab = lazy(() => import('../components/TransactionsTab').then(module => ({ default: module.TransactionsTab })));
-const ProfileTab = lazy(() => import('../components/ProfileTab').then(module => ({ default: module.ProfileTab })));
-const IncomeExpenseTab = lazy(() => import('../components/IncomeExpenseTab').then(module => ({ default: module.IncomeExpenseTab })));
-const ChartOfAccountsTab = lazy(() => import('../components/ChartOfAccountsTab').then(module => ({ default: module.ChartOfAccountsTab })));
-const TrashTab = lazy(() => import('../components/TrashTab').then(module => ({ default: module.TrashTab })));
-const RecurringTab = lazy(() => import('../components/RecurringTab').then(module => ({ default: module.RecurringTab })));
-const BudgetsTab = lazy(() => import('../components/BudgetsTab').then(module => ({ default: module.BudgetsTab })));
-const GoalsTab = lazy(() => import('../components/GoalsTab').then(module => ({ default: module.GoalsTab })));
-const ConnectAiTab = lazy(() => import('../components/ConnectAiTab').then(module => ({ default: module.ConnectAiTab })));
-const AiAgentTab = lazy(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentTab })));
-const AiAgentWorkspace = lazy(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentWorkspace })));
-const AutomationsTab = lazy(() => import('../components/AutomationsTab').then(module => ({ default: module.AutomationsTab })));
-const SplitsTab = lazy(() => import('../components/SplitsTab').then(module => ({ default: module.SplitsTab })));
-const ReconcileTab = lazy(() => import('../components/ReconcileTab').then(module => ({ default: module.ReconcileTab })));
-const ReportsTab = lazy(() => import('../components/ReportsTab').then(module => ({ default: module.ReportsTab })));
-const TaxTab = lazy(() => import('../components/TaxTab').then(module => ({ default: module.TaxTab })));
-const InsightsTab = lazy(() => import('../components/InsightsTab').then(module => ({ default: module.InsightsTab })));
+// Lazy load tabs with stale-chunk recovery
+const OverviewTab = lazyWithRetry(() => import('../components/OverviewTab').then(module => ({ default: module.OverviewTab })));
+const InvestmentsTab = lazyWithRetry(() => import('../components/InvestmentsTab').then(module => ({ default: module.InvestmentsTab })));
+const BankAccountsTab = lazyWithRetry(() => import('../components/BankAccountsTab').then(module => ({ default: module.BankAccountsTab })));
+const DebtsTab = lazyWithRetry(() => import('../components/DebtsTab').then(module => ({ default: module.DebtsTab })));
+const TransactionsTab = lazyWithRetry(() => import('../components/TransactionsTab').then(module => ({ default: module.TransactionsTab })));
+const ProfileTab = lazyWithRetry(() => import('../components/ProfileTab').then(module => ({ default: module.ProfileTab })));
+const IncomeExpenseTab = lazyWithRetry(() => import('../components/IncomeExpenseTab').then(module => ({ default: module.IncomeExpenseTab })));
+const ChartOfAccountsTab = lazyWithRetry(() => import('../components/ChartOfAccountsTab').then(module => ({ default: module.ChartOfAccountsTab })));
+const TrashTab = lazyWithRetry(() => import('../components/TrashTab').then(module => ({ default: module.TrashTab })));
+const RecurringTab = lazyWithRetry(() => import('../components/RecurringTab').then(module => ({ default: module.RecurringTab })));
+const BudgetsTab = lazyWithRetry(() => import('../components/BudgetsTab').then(module => ({ default: module.BudgetsTab })));
+const GoalsTab = lazyWithRetry(() => import('../components/GoalsTab').then(module => ({ default: module.GoalsTab })));
+const ConnectAiTab = lazyWithRetry(() => import('../components/ConnectAiTab').then(module => ({ default: module.ConnectAiTab })));
+const AiAgentTab = lazyWithRetry(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentTab })));
+const AiAgentWorkspace = lazyWithRetry(() => import('../components/AiAgentTab').then(module => ({ default: module.AiAgentWorkspace })));
+const AutomationsTab = lazyWithRetry(() => import('../components/AutomationsTab').then(module => ({ default: module.AutomationsTab })));
+const SplitsTab = lazyWithRetry(() => import('../components/SplitsTab').then(module => ({ default: module.SplitsTab })));
+const ReconcileTab = lazyWithRetry(() => import('../components/ReconcileTab').then(module => ({ default: module.ReconcileTab })));
+const ReportsTab = lazyWithRetry(() => import('../components/ReportsTab').then(module => ({ default: module.ReportsTab })));
+const TaxTab = lazyWithRetry(() => import('../components/TaxTab').then(module => ({ default: module.TaxTab })));
+const InsightsTab = lazyWithRetry(() => import('../components/InsightsTab').then(module => ({ default: module.InsightsTab })));
 
 const navigation = [
   {

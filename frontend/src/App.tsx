@@ -1,29 +1,30 @@
 import { ThemeProvider, useTheme } from 'next-themes';
 import { Toaster } from '@/components/ui/sonner';
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { applyRouteMeta } from './lib/page-meta';
 import { useHashScroll } from './hooks/useHashScroll';
+import { lazyWithRetry } from './lib/lazy-retry';
 import { prefersReducedMotion } from './lib/ui-prefs';
 import { applyAccent, readStoredAccent, readStoredCustomHex } from './components/system/accent';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
-const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
-const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
-const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
-const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
-const EmailVerifiedPage = lazy(() => import('./pages/EmailVerifiedPage').then((m) => ({ default: m.EmailVerifiedPage })));
-const GoogleAuthPage = lazy(() => import('./pages/GoogleAuthPage').then((m) => ({ default: m.GoogleAuthPage })));
-const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })));
-const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
-const DeleteAccountPage = lazy(() => import('./pages/DeleteAccountPage').then((m) => ({ default: m.DeleteAccountPage })));
-const LandingPage = lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
-const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
-const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
-const FinScriptManualPage = lazy(() => import('./pages/FinScriptManualPage').then((m) => ({ default: m.FinScriptManualPage })));
-const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
-const AdminApp = lazy(() => import('./pages/admin/AdminApp'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+const LoginPage = lazyWithRetry(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const VerifyEmailPage = lazyWithRetry(() => import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })));
+const ForgotPasswordPage = lazyWithRetry(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazyWithRetry(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const EmailVerifiedPage = lazyWithRetry(() => import('./pages/EmailVerifiedPage').then((m) => ({ default: m.EmailVerifiedPage })));
+const GoogleAuthPage = lazyWithRetry(() => import('./pages/GoogleAuthPage').then((m) => ({ default: m.GoogleAuthPage })));
+const TermsPage = lazyWithRetry(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })));
+const PrivacyPage = lazyWithRetry(() => import('./pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const DeleteAccountPage = lazyWithRetry(() => import('./pages/DeleteAccountPage').then((m) => ({ default: m.DeleteAccountPage })));
+const LandingPage = lazyWithRetry(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const ApiDocsPage = lazyWithRetry(() => import('./pages/ApiDocsPage').then((m) => ({ default: m.ApiDocsPage })));
+const FinScriptManualPage = lazyWithRetry(() => import('./pages/FinScriptManualPage').then((m) => ({ default: m.FinScriptManualPage })));
+const GuidePage = lazyWithRetry(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
+const AdminApp = lazyWithRetry(() => import('./pages/admin/AdminApp'));
+const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
 
 function AppContent() {
   const { user, isLoading } = useAuth();

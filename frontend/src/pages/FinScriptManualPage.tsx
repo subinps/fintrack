@@ -1,4 +1,5 @@
-import { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '@/lib/lazy-retry';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -24,7 +25,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useFinScriptEval, type FinScriptEvalResult } from '@/hooks/useAutomations';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { DocShell } from '@/components/editorial/DocShell';
-const FinScriptEditor = lazy(() => import('@/components/automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
+const FinScriptEditor = lazyWithRetry(() => import('@/components/automations/FinScriptEditor').then((m) => ({ default: m.FinScriptEditor })));
 
 const SECTIONS = [
   { id: 'start', label: 'Start here', group: 'Getting started' },

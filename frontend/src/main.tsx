@@ -5,11 +5,13 @@ import App from './App';
 import { applyStoredAppearance } from './components/system/accent';
 import { applyAllUiPreferences } from './lib/ui-prefs';
 import { ErrorBoundary } from './components/system/ErrorBoundary';
+import { installChunkErrorRecovery } from './lib/lazy-retry';
 import { queryClient } from './lib/queryClient';
 import './index.css';
 
 applyStoredAppearance();
 applyAllUiPreferences();
+installChunkErrorRecovery();
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {

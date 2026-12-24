@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '@/lib/lazy-retry';
 import {
   ArrowLeft,
   ArrowRight,
@@ -36,7 +37,7 @@ import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { formatBytes } from '@/lib/image-compress';
 import { DatePicker } from '@/components/system/DatePicker';
-const PdfDocumentPreview = lazy(() => import('@/components/transaction/PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
+const PdfDocumentPreview = lazyWithRetry(() => import('@/components/transaction/PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
 import { LedgerViewDialog } from './LedgerViewDialog';
 import { useGetAccounts, useUploadAttachment, type Account } from '../hooks/useQueries';
 import {

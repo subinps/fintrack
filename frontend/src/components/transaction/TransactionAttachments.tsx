@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from '@/lib/lazy-retry';
 import {
   Camera,
   Check,
@@ -43,7 +44,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
-const PdfDocumentPreview = lazy(() => import('./PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
+const PdfDocumentPreview = lazyWithRetry(() => import('./PdfPreview').then((m) => ({ default: m.PdfDocumentPreview })));
 
 const ACCEPT_ATTR = 'image/png,image/jpeg,image/webp,image/heic,application/pdf';
 const MAX_CLIENT_FILES_PER_TX = 10;
