@@ -247,6 +247,8 @@ See the complete plain-English walkthrough at **[https://fynd.money/guide](https
 
 The server exposes **165 tools** (**77 read**, **88 write**) covering accounts, categories, transactions, history, attachments, budgets, goals, debts/loans, investments/market prices, recurring rules, automations/FinScript, reconciliation, statement imports/rules/saved views, shared splits, notifications, reports, tax, net worth, user preferences, and storage status. Call `tools/list` from your MCP client or view **Connect AI** / **`/api-docs#mcp`** for the live catalog.
 
+Tokens default to **Compact mode** (16 core tools + `find_tools` + `call_tool`, ~2.9K tokens instead of ~23.6K) while keeping every feature reachable on demand. **Tool mode** (`Compact` vs `Full`) controls *how* tools load, while **Limit to feature packs** (empty = all 14 packs) controls *which* features the key can access — even via `find_tools`/`call_tool`. You can also override per connection with `/mcp?mode=compact|full&packs=core,budgets` (query `packs` can only narrow token access, never widen it).
+
 ## Documentation & legal pages
 
 | Document / Route | Purpose |

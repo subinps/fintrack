@@ -482,16 +482,52 @@ export function GuidePage() {
             Sign in to the web app (or mobile app) and open <strong>Connect AI</strong>. Your MCP endpoint is{' '}
             <code>https://fynd.money/mcp</code> (or <code>https://your-domain.com/mcp</code> if you self-host).
           </Callout>
-          <Callout icon={Zap} title="Compact mode saves ~90% of AI tokens (default)">
+          <Callout icon={Zap} title="Tool mode vs. Feature packs (how they work together)">
             <p>
-              Tokens default to <strong>Compact mode</strong>, which loads the <strong>16 core daily tools</strong> plus{' '}
-              <code>find_tools</code> and <code>call_tool</code> (~2.5K tokens instead of ~25K). Every single one of the
-              165 features remains reachable on demand with the exact same Draft/Direct and account-limit guards.
+              When creating an MCP key, <strong>Tool mode</strong> and <strong>Limit to feature packs</strong> are two
+              independent controls:
+            </p>
+            <div className="mt-2.5 overflow-x-auto rounded-[8px] border border-[hsl(var(--ed-rule))]">
+              <table className="w-full min-w-[440px] border-collapse text-left text-[12.5px]">
+                <thead className="bg-[hsl(var(--ed-paper-sunk))] text-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Setting</th>
+                    <th className="px-3 py-2 font-semibold">Controls</th>
+                    <th className="px-3 py-2 font-semibold">Options</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[hsl(var(--ed-rule))]">
+                  <tr>
+                    <td className="px-3 py-2 font-medium text-foreground">Tool mode</td>
+                    <td className="px-3 py-2"><strong>How</strong> tools are loaded</td>
+                    <td className="px-3 py-2">
+                      <strong>Compact (recommended):</strong> loads 16 core tools + <code>find_tools</code> +{' '}
+                      <code>call_tool</code> upfront (~2.9K tokens — saves ~90%).<br />
+                      <strong>Full:</strong> loads every allowed tool directly upfront (~23.6K tokens for all 165 tools).
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-3 py-2 font-medium text-foreground">Limit to feature packs</td>
+                    <td className="px-3 py-2"><strong>Which</strong> features the key may access</td>
+                    <td className="px-3 py-2">
+                      <strong>Leave empty</strong> to allow all 14 packs.<br />
+                      <strong>Select specific packs</strong> (e.g. only <code>Core</code> + <code>Ledger extras</code>)
+                      to block everything else — even via <code>find_tools</code> or <code>call_tool</code>.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2.5">
+              <strong>Example:</strong> Choosing <strong>Compact</strong> + <strong>Core</strong> &amp;{' '}
+              <strong>Ledger extras</strong> loads only the 16 Core tools + <code>find_tools</code> +{' '}
+              <code>call_tool</code> upfront, and lets the AI discover/call <em>only</em> Core and Ledger extras tools
+              (Budgets, Goals, Shared splits, Tax, etc. are blocked).
             </p>
             <p className="mt-1.5">
-              You can also limit a token to specific <strong>feature packs</strong> (e.g. only <code>core</code> and{' '}
-              <code>splits</code>), switch a token to <strong>Full mode</strong>, or narrow per connection with query
-              params like <code>/mcp?mode=compact&amp;packs=core,budgets</code> or <code>/mcp?mode=full</code>.
+              You can also override per connection using query parameters like{' '}
+              <code>/mcp?mode=compact&amp;packs=core,budgets</code> or <code>/mcp?mode=full</code> — query{' '}
+              <code>packs</code> can only narrow what the token allows, never widen it.
             </p>
           </Callout>
         </DocSection>
