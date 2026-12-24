@@ -1,19 +1,19 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { prefersReducedMotion } from '@/lib/ui-prefs';
 
 /**
  * Scrolls to the URL fragment target after lazy content mounts.
  * The browser's native fragment scroll fires before lazy sections exist,
- * so retry until the node appears, then scroll and move focus to its
- * heading. Reduced motion gets an instant jump.
+ * so retry until the node appears, then jump and move focus to its heading.
+ * The jump is instant: on long pages smooth scrolling leaves the sticky
+ * header sitting over moving text for seconds.
  */
 export function scrollToHashTarget(hash: string): boolean {
   const id = decodeURIComponent(hash.replace(/^#/, ''));
   if (!id) return false;
   const target = document.getElementById(id);
   if (!target) return false;
-  target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  target.scrollIntoView({ behavior: 'auto', block: 'start' });
   const heading =
     target instanceof HTMLHeadingElement
       ? target

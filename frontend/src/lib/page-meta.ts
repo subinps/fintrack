@@ -33,16 +33,16 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
     description: 'The finScript manual: automation language reference, examples and a live sandbox for your ledger.',
   },
   '/guide': {
-    title: 'User guide & FAQ · fynd.money',
-    description: 'Complete plain-English guide to fynd.money: double-entry explained, Share to fynd.money, connecting Muse AI / Claude / ChatGPT over MCP, email-to-draft workflows, finScript, splits, self-hosting, and FAQ.',
+    title: 'User guide · Fynd.Money',
+    description: 'Plain-English guide to every feature of Fynd.Money: accounts, transactions, budgets, goals, recurring bills, splits, imports, reconciliation, investments, debts, tax, reports, FinScript automations, MCP connections, the phone app and self-hosting.',
   },
   '/docs': {
-    title: 'User guide & FAQ · fynd.money',
-    description: 'Complete plain-English guide to fynd.money: double-entry explained, Share to fynd.money, connecting Muse AI / Claude / ChatGPT over MCP, email-to-draft workflows, finScript, splits, self-hosting, and FAQ.',
+    title: 'User guide · Fynd.Money',
+    description: 'Plain-English guide to every feature of Fynd.Money: accounts, transactions, budgets, goals, recurring bills, splits, imports, reconciliation, investments, debts, tax, reports, FinScript automations, MCP connections, the phone app and self-hosting.',
   },
   '/faq': {
-    title: 'FAQ & user guide · fynd.money',
-    description: 'Frequently asked questions and complete plain-English guide to every feature in fynd.money.',
+    title: 'FAQ & user guide · Fynd.Money',
+    description: 'Frequently asked questions and a complete plain-English guide to every feature in Fynd.Money.',
   },
   '/terms': {
     title: 'Terms of service · fynd.money',

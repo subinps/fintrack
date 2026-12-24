@@ -71,7 +71,7 @@ export function EditorialShell({
             <Wordmark />
           </div>
 
-          <nav className={cn('hidden items-center gap-1 md:flex', open && 'md:hidden')} aria-label="Primary">
+          <nav className={cn('hidden shrink-0 items-center gap-1 lg:flex', open && 'lg:hidden')} aria-label="Primary">
             {NAV.map((item) => {
               const active = pathname === item.to;
               return (
@@ -125,7 +125,7 @@ export function EditorialShell({
               aria-expanded={open}
               aria-controls="editorial-menu"
               aria-label={open ? 'Close menu' : 'Open menu'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-foreground transition-colors hover:bg-foreground/[0.07] sm:h-10 sm:w-10 md:hidden"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] text-foreground transition-colors hover:bg-foreground/[0.07] sm:h-10 sm:w-10 lg:hidden"
             >
               {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -197,7 +197,7 @@ export function EditorialShell({
               title="Product"
               links={[
                 { label: 'User guide & FAQ', to: '/guide' },
-                { label: 'Connect AI (MCP)', to: '/guide#what-is-mcp' },
+                { label: 'Connect AI (MCP)', to: '/guide#mcp' },
                 { label: 'Overview', to: '/landing#ledger' },
                 { label: 'Budgets & goals', to: '/landing#budgets' },
                 { label: 'Investments', to: '/landing#investments' },
