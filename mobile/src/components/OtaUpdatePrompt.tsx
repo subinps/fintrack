@@ -91,41 +91,43 @@ export function OtaUpdatePrompt() {
           <Ionicons name="sparkles-outline" size={16} color={colors.primaryStrong} />
         </View>
         <View style={styles.textWrap}>
-          <Text variant="label" numberOfLines={1}>
+          <Text variant="label" numberOfLines={2}>
             Update ready
           </Text>
-          <Text variant="caption" tone="muted" numberOfLines={1}>
+          <Text variant="caption" tone="muted" numberOfLines={2}>
             Restart to apply the latest changes
           </Text>
         </View>
-        <Pressable
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss update prompt"
-          onPress={() => setDismissed(true)}
-          style={styles.laterBtn}
-        >
-          <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>
-            Later
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Restart app to apply update"
-          disabled={restarting}
-          onPress={() => void handleRestart()}
-          style={({ pressed }) => [
-            styles.restartBtn,
-            {
-              backgroundColor: colors.primarySolid,
-              opacity: restarting ? 0.7 : pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Text variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
-            {restarting ? 'Restarting…' : 'Restart'}
-          </Text>
-        </Pressable>
+        <View style={styles.actionsWrap}>
+          <Pressable
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss update prompt"
+            onPress={() => setDismissed(true)}
+            style={styles.laterBtn}
+          >
+            <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>
+              Later
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Restart app to apply update"
+            disabled={restarting}
+            onPress={() => void handleRestart()}
+            style={({ pressed }) => [
+              styles.restartBtn,
+              {
+                backgroundColor: colors.primarySolid,
+                opacity: restarting ? 0.7 : pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
+              {restarting ? 'Restarting…' : 'Restart'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </Animated.View>
   );
@@ -140,6 +142,7 @@ const styles = StyleSheet.create({
   },
   banner: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.sm,
     borderWidth: 1,
@@ -158,8 +161,15 @@ const styles = StyleSheet.create({
   },
   textWrap: {
     flex: 1,
-    minWidth: 0,
+    minWidth: 120,
     gap: 1,
+  },
+  actionsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginLeft: 'auto',
+    flexShrink: 0,
   },
   laterBtn: {
     paddingHorizontal: space.xs,

@@ -97,7 +97,8 @@ function publicSnippet(url: string, token: string) {
 }
 
 export function requestOrigin(req: Pick<AuthRequest, 'headers' | 'get' | 'protocol'>) {
-    if (process.env.PUBLIC_URL?.trim()) return process.env.PUBLIC_URL.trim().replace(/\/+$/, '');
+    const configured = process.env.PUBLIC_URL?.trim() || process.env.APP_URL?.trim();
+    if (configured) return configured.replace(/\/+$/, '');
     return resolveRequestOrigin(req) || resolveApiOrigin(req);
 }
 
