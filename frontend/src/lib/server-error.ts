@@ -28,16 +28,36 @@ type ErrorShape = {
 const asString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 
+// Generic 401 bodies from the auth middleware and refresh route. These mean
+// the session is gone, so say that plainly instead of showing "Invalid
+// token" in a toast. Specific 401 messages (wrong password, Google token
+// problems) are not in this set and pass through unchanged.
+const GENERIC_SESSION_401_MESSAGES = new Set([
+  'access denied. no token provided.',
+  'invalid token',
+  'invalid token type',
+  'invalid or expired refresh token',
+  'session expired or revoked',
+  'session revoked. please sign in again.',
+  'unauthorized',
+  'request failed with status code 401',
+]);
+
 export function extractServerError(error: unknown, fallback = 'Something went wrong.'): ServerErrorInfo {
   const shape = (error ?? {}) as ErrorShape;
   const data = shape.response?.data ?? {};
   const details = (data.details ?? {}) as { field?: unknown; amountPaise?: unknown };
-  const message =
+  const status = typeof shape.response?.status === 'number' ? shape.response.status : null;
+  const rawMessage =
     asString(data.error) ?? asString(data.message) ?? asString(shape.message) ?? fallback;
+  const message =
+    status === 401 && (rawMessage === fallback || GENERIC_SESSION_401_MESSAGES.has(rawMessage.toLowerCase()))
+      ? 'Your session expired. Please sign in again.'
+      : rawMessage;
   return {
     message: message === 'Network Error' ? 'Could not reach the server. Check your connection and try again.' : message,
     code: asString(data.code) ?? asString(data.errorCode),
-    status: typeof shape.response?.status === 'number' ? shape.response.status : null,
+    status,
     field: asString(data.field) ?? asString(details.field),
     amountPaise: asString(data.amountPaise) ?? asString(details.amountPaise) ?? asString(data.amount),
   };
