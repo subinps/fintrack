@@ -9,6 +9,7 @@ import {
   type PersistedChatBubble,
 } from './chatHistory';
 import { markShareOutcome, updateShareHistoryEntry } from './shareIntent';
+import { dismissShareLiveNotification, updateShareLiveNotification } from './shareStatusNotifications';
 
 export interface ActiveChatSnapshot {
   lastActiveChatId: string | null;
@@ -141,8 +142,14 @@ export function clearActiveChatComposer(): void {
 }
 
 export function extractDraftTxs(executedTools?: MobileExecutedTool[]): Array<{ id: number; description: string }> {
+  return extractRecordedTxs(executedTools).filter((tx) => tx.status === 'DRAFT');
+}
+
+export function extractRecordedTxs(
+  executedTools?: MobileExecutedTool[],
+): Array<{ id: number; description: string; status: 'DRAFT' | 'COMPLETED' }> {
   if (!executedTools?.length) return [];
-  const drafts: Array<{ id: number; description: string }> = [];
+  const recorded: Array<{ id: number; description: string; status: 'DRAFT' | 'COMPLETED' }> = [];
   const seen = new Set<number>();
   for (const tool of executedTools) {
     if (tool.isError || tool.access !== 'write:transactions') continue;
@@ -153,16 +160,17 @@ export function extractDraftTxs(executedTools?: MobileExecutedTool[]): Array<{ i
     const id = Number(res.id ?? createdObj?.id);
     const status = String(res.status ?? createdObj?.status ?? '').toUpperCase();
     if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
-    if (status && status !== 'DRAFT') continue;
+    if (status && status !== 'DRAFT' && status !== 'COMPLETED') continue;
     seen.add(id);
-    drafts.push({
+    recorded.push({
       id,
+      status: status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT',
       description: String(
-        res.description ?? createdObj?.description ?? tool.arguments?.description ?? 'Draft transaction',
+        res.description ?? createdObj?.description ?? tool.arguments?.description ?? 'Transaction',
       ),
     });
   }
-  return drafts;
+  return recorded;
 }
 
 /**
@@ -210,6 +218,15 @@ export function runMobileChatTurnInBackground(params: {
       ...(params.shareId ? { shareId: params.shareId, status: 'processing' as const, errorMessage: null } : {}),
       messages: history.filter((b) => b.id !== 'welcome'),
     });
+    if (params.shareId) {
+      void updateShareLiveNotification({
+        shareId: params.shareId,
+        title: 'Processing shared receipt…',
+        body: params.initialStatus,
+        route: `/ai-agent?chatId=${encodeURIComponent(targetChatId)}`,
+        phase: 'progress',
+      });
+    }
 
     try {
       const nonWelcome = history.filter((m) => m.id !== 'welcome');
@@ -231,7 +248,18 @@ export function runMobileChatTurnInBackground(params: {
       const result = await runMobileAgentTurn(
         apiMessages,
         (status) => {
-          if (turnEpoch === chatSessionEpoch) patchState({ liveStatus: status });
+          if (turnEpoch === chatSessionEpoch) {
+            patchState({ liveStatus: status });
+            if (params.shareId) {
+              void updateShareLiveNotification({
+                shareId: params.shareId,
+                title: 'Processing shared receipt…',
+                body: status,
+                route: `/ai-agent?chatId=${encodeURIComponent(targetChatId)}`,
+                phase: 'progress',
+              });
+            }
+          }
         },
         {
           ...(params.writeModeOverride ? { writeMode: params.writeModeOverride } : {}),
@@ -244,9 +272,11 @@ export function runMobileChatTurnInBackground(params: {
         return { ok: false, executedTools: [], pendingActions: [], errorMessage: 'Session ended.' };
       }
 
-      const drafted = extractDraftTxs(result.executedTools);
+      const recorded = extractRecordedTxs(result.executedTools);
+      const drafted = recorded.filter((tx) => tx.status === 'DRAFT');
+      const posted = recorded.filter((tx) => tx.status === 'COMPLETED');
       const hadWrites =
-        result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError) || drafted.length > 0;
+        result.executedTools.some((t) => t.access === 'write:transactions' && !t.isError) || recorded.length > 0;
       const hadMemoryOps = Boolean(result.memoryOperations?.length);
 
       const assistantMsg: PersistedChatBubble = {
@@ -267,11 +297,13 @@ export function runMobileChatTurnInBackground(params: {
       const persistedMeta: Omit<Parameters<typeof upsertChatThread>[0], 'id' | 'messages'> = {
         source: params.threadSource ?? (params.shareId ? 'share' : 'chat'),
         ...(params.shareId ? { shareId: params.shareId } : {}),
-        ...(drafted.length > 0
-          ? { status: 'drafted' as const, draftTransactionIds: drafted.map((d) => d.id), errorMessage: null }
-          : result.pendingActions.length > 0
-            ? { status: 'needs_input' as const, errorMessage: null }
-            : {}),
+        ...(posted.length > 0
+          ? { status: 'posted' as const, draftTransactionIds: posted.map((d) => d.id), errorMessage: null }
+          : drafted.length > 0
+            ? { status: 'drafted' as const, draftTransactionIds: drafted.map((d) => d.id), errorMessage: null }
+            : result.pendingActions.length > 0
+              ? { status: 'needs_input' as const, errorMessage: null }
+              : { status: undefined, errorMessage: null }),
       };
 
       const persistedThread = await upsertChatThread({
@@ -280,11 +312,13 @@ export function runMobileChatTurnInBackground(params: {
         messages: updatedHistory.filter((b) => b.id !== 'welcome'),
       });
 
-      if (!params.shareId && persistedThread.shareId && drafted.length > 0) {
+      const completedTx = posted.length > 0 ? posted : drafted;
+      if (!params.shareId && persistedThread.shareId && completedTx.length > 0) {
+        const isPosted = posted.length > 0;
         const summaryTitle =
-          drafted.length === 1
-            ? `Draft saved · ${drafted[0].description}`
-            : `${drafted.length} drafts saved`;
+          completedTx.length === 1
+            ? `${isPosted ? 'Posted' : 'Draft saved'} · ${completedTx[0].description}`
+            : `${completedTx.length} ${isPosted ? 'posted' : 'drafts saved'}`;
         await markShareOutcome(persistedThread.shareId, {
           status: 'drafted',
           summary: summaryTitle,
@@ -295,9 +329,37 @@ export function runMobileChatTurnInBackground(params: {
           status: 'drafted',
           summary: summaryTitle,
           message: result.reply,
-          draftTransactionIds: drafted.map((d) => d.id),
+          draftTransactionIds: completedTx.map((d) => d.id),
           retryPayload: null,
         });
+      }
+      if (params.shareId) {
+        if (posted.length > 0 || drafted.length > 0) {
+          const isPosted = posted.length > 0;
+          const items = isPosted ? posted : drafted;
+          void updateShareLiveNotification({
+            shareId: params.shareId,
+            title: items.length === 1
+              ? `${isPosted ? 'Posted' : 'Draft saved'} · ${items[0].description}`
+              : `${items.length} ${isPosted ? 'entries posted' : 'drafts saved'}`,
+            body: isPosted ? 'Tap to view in fynd.money.' : 'Tap to review and approve in Drafts.',
+            route: items.length === 1 ? `/edit-transaction/${items[0].id}` : '/(tabs)/transactions?view=drafts',
+            phase: 'done',
+            type: 'share_draft',
+            ...(items.length === 1 ? { transactionId: items[0].id } : {}),
+          });
+        } else if (result.pendingActions.length > 0) {
+          void updateShareLiveNotification({
+            shareId: params.shareId,
+            title: 'Receipt needs a quick detail',
+            body: (result.reply || 'Tap to finish drafting in fynd.money AI.').slice(0, 140),
+            route: `/ai-agent?chatId=${encodeURIComponent(targetChatId)}`,
+            phase: 'needs_input',
+            type: 'share_needs_input',
+          });
+        } else {
+          void dismissShareLiveNotification(params.shareId);
+        }
       }
 
       settledListeners.forEach((fn) => {
@@ -334,6 +396,9 @@ export function runMobileChatTurnInBackground(params: {
         (error instanceof Error && error.message.trim() ? error.message.trim() : 'Could not reach AI engine');
       const cancelled = controller.signal.aborted || isUserCancelledError(msg);
       if (cancelled) {
+        if (params.shareId) {
+          void dismissShareLiveNotification(params.shareId);
+        }
         const cancelBubble: PersistedChatBubble = {
           id: `err_cancel_${Date.now()}`,
           role: 'assistant',
@@ -387,6 +452,16 @@ export function runMobileChatTurnInBackground(params: {
         errorMessage: msg,
         messages: updatedHistory.filter((b) => b.id !== 'welcome'),
       });
+      if (params.shareId) {
+        void updateShareLiveNotification({
+          shareId: params.shareId,
+          title: 'Could not auto-draft receipt',
+          body: msg.slice(0, 140),
+          route: `/ai-agent?chatId=${encodeURIComponent(targetChatId)}`,
+          phase: 'error',
+          type: 'share_error',
+        });
+      }
       settledListeners.forEach((fn) => {
         try {
           fn({ chatId: targetChatId, hadWrites: false, hadMemoryOps: false });

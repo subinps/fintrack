@@ -27,6 +27,10 @@ import {
   syncLocalBillReminders,
   unregisterPushTokenAsync,
 } from '../../src/services/pushNotifications';
+import {
+  getShareLiveStatusNotificationsEnabled,
+  setShareLiveStatusNotificationsEnabled,
+} from '../../src/services/shareStatusNotifications';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { logError } from '../../src/lib/logError';
 
@@ -41,6 +45,7 @@ export default function NotificationsSettingsScreen() {
   const snackbar = useSnackbar();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [shareLiveStatusEnabled, setShareLiveStatusEnabled] = useState(true);
   const [biometricsEnabled, setBiometricsEnabled] = useState(false);
   const [isBiometricSupported, setIsBiometricSupported] = useState(false);
   const [biometricsOnly, setBiometricsOnly] = useState(false);
@@ -77,6 +82,7 @@ export default function NotificationsSettingsScreen() {
     const init = async () => {
       try {
         await checkNotificationStatus();
+        setShareLiveStatusEnabled(await getShareLiveStatusNotificationsEnabled());
         const compatible = await LocalAuthentication.hasHardwareAsync();
         setIsBiometricSupported(compatible);
         if (compatible) {
@@ -177,6 +183,23 @@ export default function NotificationsSettingsScreen() {
       setReminderTime(selectedDate);
       if (notificationsEnabled) await scheduleDailyNotification(selectedDate);
     }
+  };
+
+  const toggleShareLiveStatus = async (value: boolean) => {
+    void selectionHaptic();
+    if (value) {
+      const { status } = await Notifications.requestPermissionsAsync();
+      if (status !== 'granted') {
+        showAlert('Permission denied', 'Allow notifications in system settings to see live receipt processing status.');
+        setShareLiveStatusEnabled(false);
+        return;
+      }
+    }
+    setShareLiveStatusEnabled(value);
+    await setShareLiveStatusNotificationsEnabled(value);
+    snackbar.show({
+      message: value ? 'Live receipt status enabled' : 'Live receipt status turned off',
+    });
   };
 
   const toggleBiometrics = async (value: boolean) => {
@@ -340,7 +363,26 @@ export default function NotificationsSettingsScreen() {
             icon="options-outline"
             iconTone={colors.warning}
             chevron
+            divider
             onPress={() => router.push('/settings/push-channels')}
+          />
+          <ListItem
+            title="Live receipt status"
+            subtitle={
+              shareLiveStatusEnabled
+                ? 'Shows ongoing progress while shared receipts are processed'
+                : 'Off — only shows the final result notification'
+            }
+            icon="share-social-outline"
+            iconTone={colors.primary}
+            trailing={
+              <Switch
+                value={shareLiveStatusEnabled}
+                onValueChange={(value) => void toggleShareLiveStatus(value)}
+                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                thumbColor={colors.onPrimary}
+              />
+            }
           />
         </Card>
       </View>

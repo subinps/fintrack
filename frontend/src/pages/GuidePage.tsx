@@ -338,8 +338,8 @@ export function GuidePage() {
               provider (including free tiers). Supported providers:
             </p>
             <ul className="list-disc space-y-1 pl-5">
-              <li><strong>OpenRouter (Recommended)</strong> — one key for free &amp; paid chat + receipt-reading models (defaults to <code>openrouter/free</code>)</li>
-              <li><strong>Google Gemini</strong> — fast receipt scanning &amp; tool calling via Google AI Studio (<code>gemini-3.8-flash</code>)</li>
+              <li><strong>Google Gemini (Recommended)</strong> — fast receipt scanning &amp; tool calling via Google AI Studio (<code>gemini-3.8-flash</code> / <code>gemini-3.5-flash-lite</code>)</li>
+              <li><strong>OpenRouter</strong> — one key for free &amp; paid chat + receipt-reading models (defaults to <code>openrouter/free</code>)</li>
               <li><strong>NVIDIA NIM</strong> — hosted Nemotron, Qwen &amp; Gemma models</li>
               <li><strong>OpenAI</strong> &amp; <strong>Anthropic Claude</strong></li>
               <li><strong>Multiple custom OpenAI-compatible providers</strong> — name each one (Groq, DeepSeek, Together, Ollama, etc.)</li>

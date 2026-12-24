@@ -5,6 +5,7 @@ export type ChatThreadStatus =
   | 'queued'
   | 'processing'
   | 'drafted'
+  | 'posted'
   | 'needs_input'
   | 'needs_auth'
   | 'error';
@@ -195,6 +196,13 @@ export async function upsertChatThread(input: {
     const source = input.source ?? existing?.source ?? (input.shareId ? 'share' : 'chat');
     const sanitized = sanitizeMessages(input.messages);
 
+    const baseStatus =
+      input.status !== undefined ? input.status : existing?.status;
+    const derivedStatus =
+      input.status === 'processing' || input.status === 'queued' || input.status === 'needs_auth'
+        ? input.status
+        : deriveLatestThreadStatus({ status: baseStatus, messages: sanitized });
+
     const nextThread: ChatThread = {
       id: input.id,
       title: deriveThreadTitle(input.title ?? existing?.title, sanitized, source),
@@ -202,11 +210,7 @@ export async function upsertChatThread(input: {
       updatedAt: now,
       source,
       ...(input.shareId ?? existing?.shareId ? { shareId: input.shareId ?? existing?.shareId } : {}),
-      ...(input.status !== undefined
-        ? { status: input.status }
-        : existing?.status !== undefined
-          ? { status: existing.status }
-          : {}),
+      ...(derivedStatus !== undefined ? { status: derivedStatus } : {}),
       ...(input.errorMessage === null
         ? {}
         : input.errorMessage !== undefined
@@ -334,6 +338,68 @@ export async function deleteChatThread(chatId: string): Promise<void> {
     const next = list.filter((t) => t.id !== chatId);
     await persistThreads(next);
   });
+}
+
+/**
+ * Derives the latest true status of a thread from its messages so threads that
+ * started as `needs_input` or `error` never stay stuck after the user replies
+ * and saves/posts a transaction.
+ */
+export function deriveLatestThreadStatus(thread: Pick<ChatThread, 'status' | 'messages'>): ChatThreadStatus | undefined {
+  if (thread.status === 'processing' || thread.status === 'queued') return thread.status;
+  let hasPosted = false;
+  let hasDraft = false;
+  const postedIds = new Set<number>();
+  const draftIds = new Set<number>();
+
+  for (const msg of thread.messages ?? []) {
+    for (const id of msg.postedDraftIds ?? []) {
+      if (Number.isFinite(id) && id > 0) postedIds.add(id);
+    }
+    for (const tool of msg.executedTools ?? []) {
+      if (tool.isError || tool.access !== 'write:transactions') continue;
+      const res = tool.result as Record<string, unknown> | null | undefined;
+      if (!res || typeof res !== 'object') continue;
+      const createdObj =
+        res.created && typeof res.created === 'object' ? (res.created as Record<string, unknown>) : null;
+      const id = Number(res.id ?? createdObj?.id);
+      const txStatus = String(res.status ?? createdObj?.status ?? '').toUpperCase();
+      if (!Number.isFinite(id) || id <= 0) continue;
+      if (txStatus === 'COMPLETED') {
+        hasPosted = true;
+        postedIds.add(id);
+      } else if (!txStatus || txStatus === 'DRAFT') {
+        hasDraft = true;
+        draftIds.add(id);
+      }
+    }
+  }
+
+  if (hasPosted || (postedIds.size > 0 && [...draftIds].every((id) => postedIds.has(id)))) {
+    return 'posted';
+  }
+  if (hasDraft) {
+    return 'drafted';
+  }
+
+  // Look at the latest assistant bubble for unresolved errors or pending inputs.
+  for (let i = (thread.messages?.length ?? 0) - 1; i >= 0; i -= 1) {
+    const msg = thread.messages[i];
+    if (msg.role !== 'assistant') continue;
+    if (msg.isError) return 'error';
+    const resolved = new Set(msg.resolvedActionIds ?? []);
+    const skipped = new Set(msg.skippedActionIds ?? []);
+    const hasOpenAction = (msg.pendingActions ?? []).some((a) => !resolved.has(a.id) && !skipped.has(a.id));
+    if (hasOpenAction) return 'needs_input';
+    if (thread.status === 'needs_input' || thread.status === 'error') return undefined;
+    return thread.status;
+  }
+
+  return thread.status;
+}
+
+export function isThreadFinished(status?: ChatThreadStatus): boolean {
+  return status === 'drafted' || status === 'posted';
 }
 
 export async function clearChatThreads(): Promise<void> {

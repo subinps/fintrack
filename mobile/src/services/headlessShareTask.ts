@@ -11,7 +11,9 @@ import {
 } from './aiProviders';
 import { DraftAccountProposalStore } from './draftProposals';
 import { appendChatMessages, shareChatId } from './chatHistory';
-import { ensureNotificationChannelsAsync } from './pushNotifications';
+import {
+  updateShareLiveNotification,
+} from './shareStatusNotifications';
 import {
   buildSharedTransactionPrompt,
   claimShareProcessing,
@@ -91,27 +93,21 @@ async function notifyShareResult(params: {
   type: string;
   transactionId?: number;
 }): Promise<void> {
-  try {
-    await ensureNotificationChannelsAsync();
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: params.title,
-        body: params.body,
-        sound: 'default',
-        data: {
-          route: params.route,
-          url: params.route,
-          type: params.type,
-          shareId: params.shareId,
-          ...(params.transactionId ? { transactionId: params.transactionId } : {}),
-        },
-        ...(Platform.OS === 'android' ? { channelId: 'general' } : {}),
-      },
-      trigger: null,
-    });
-  } catch {
-    // Notifications may be denied on Android 13+; outcome is still persisted
-  }
+  const phase =
+    params.type === 'share_draft'
+      ? 'done'
+      : params.type === 'share_error'
+        ? 'error'
+        : 'needs_input';
+  await updateShareLiveNotification({
+    shareId: params.shareId,
+    title: params.title,
+    body: params.body,
+    route: params.route,
+    phase,
+    type: params.type,
+    transactionId: params.transactionId,
+  });
 }
 
 function summarizeDraftFromTools(
@@ -164,6 +160,13 @@ export async function processSharedPayloadInBackground(
   clearNativeShare(payload.id);
   const chatId = shareChatId(payload.id);
   await recordShareHistoryStart(payload, 'background');
+  await updateShareLiveNotification({
+    shareId: payload.id,
+    title: 'Processing shared receipt…',
+    body: payload.files.length > 0 ? 'Reading receipt image' : 'Analyzing shared payment details',
+    route: `/ai-agent?chatId=${encodeURIComponent(chatId)}`,
+    phase: 'progress',
+  });
 
   try {
     const [mode, accessToken, refreshToken] = await Promise.all([
@@ -336,7 +339,15 @@ export async function processSharedPayloadInBackground(
             ...(images.length > 0 ? { images } : {}),
           },
         ],
-        undefined,
+        (status) => {
+          void updateShareLiveNotification({
+            shareId: payload.id,
+            title: 'Processing shared receipt…',
+            body: status,
+            route: `/ai-agent?chatId=${encodeURIComponent(chatId)}`,
+            phase: 'progress',
+          });
+        },
         {
           writePolicy: 'AUTO',
           writeMode: 'DRAFT',

@@ -2,8 +2,8 @@ import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 
 export type CloudProviderId =
-  | 'openrouter'
   | 'gemini'
+  | 'openrouter'
   | 'nvidia'
   | 'openai'
   | 'anthropic'
@@ -30,6 +30,24 @@ export interface CloudProviderPreset {
 
 export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
   {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    defaultVisionModel: 'gemini-3.8-flash',
+    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+    requiresApiKey: true,
+    supportsBaseUrl: false,
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: 'Get free Gemini key',
+    howToGetKey: [
+      'Open Google AI Studio and sign in with Google.',
+      'Tap "Create API key" (free tier works great for personal finance).',
+      'Copy the key starting with AIza… and paste it below.',
+    ],
+    hint: 'Recommended: fast, generous free tier via Google AI Studio.',
+  },
+  {
     id: 'openrouter',
     label: 'OpenRouter',
     shortLabel: 'OpenRouter',
@@ -54,25 +72,7 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
       'Copy the key starting with sk-or-v1-… right away (shown once) and paste it below.',
       'Keep openrouter/free selected to automatically route both chat and receipts to available free models — no Base URL needed.',
     ],
-    hint: 'Recommended: Free Router (text & vision) + live model catalog with one key.',
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini',
-    shortLabel: 'Gemini',
-    defaultModel: 'gemini-3.8-flash',
-    defaultVisionModel: 'gemini-3.8-flash',
-    suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
-    requiresApiKey: true,
-    supportsBaseUrl: false,
-    keyUrl: 'https://aistudio.google.com/apikey',
-    keyPortalLabel: 'Get free Gemini key',
-    howToGetKey: [
-      'Open Google AI Studio and sign in with Google.',
-      'Tap "Create API key" (free tier works great for personal finance).',
-      'Copy the key starting with AIza… and paste it below.',
-    ],
-    hint: 'Fast, generous free tier via Google AI Studio.',
+    hint: 'Free Router (text & vision) + live model catalog with one key.',
   },
   {
     id: 'nvidia',
@@ -208,6 +208,8 @@ export interface AgentToolCallItem {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Gemini 3.x thought signature returned alongside functionCall parts; must be echoed verbatim. */
+  thoughtSignature?: string;
 }
 
 export interface AgentImageAttachment {
@@ -477,7 +479,7 @@ export async function getActiveAiEngine(): Promise<AiEngineId> {
   ) {
     return candidate;
   }
-  return 'openrouter';
+  return 'gemini';
 }
 
 export async function setActiveAiEngine(
@@ -1327,7 +1329,10 @@ export async function callCloudProviderDirect(params: {
         const parts: Array<Record<string, unknown>> = [];
         if (msg.content) parts.push({ text: msg.content });
         for (const call of msg.toolCalls ?? []) {
-          parts.push({ functionCall: { name: call.name, args: call.arguments } });
+          parts.push({
+            functionCall: { name: call.name, args: call.arguments },
+            ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+          });
         }
         if (parts.length > 0) contents.push({ role: 'model', parts });
       } else if (msg.role === 'tool') {
@@ -1337,20 +1342,21 @@ export async function callCloudProviderDirect(params: {
         } catch {
           parsedResp = { result: msg.content };
         }
-        contents.push({
-          role: 'user',
-          parts: [
-            {
-              functionResponse: {
-                name: msg.toolName || 'tool',
-                response:
-                  typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
-                    ? parsedResp
-                    : { result: parsedResp },
-              },
-            },
-          ],
-        });
+        const responsePart: Record<string, unknown> = {
+          functionResponse: {
+            name: msg.toolName || 'tool',
+            response:
+              typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
+                ? parsedResp
+                : { result: parsedResp },
+          },
+        };
+        const prev = contents[contents.length - 1];
+        if (prev && prev.role === 'user' && prev.parts.every((p) => 'functionResponse' in p)) {
+          prev.parts.push(responsePart);
+        } else {
+          contents.push({ role: 'user', parts: [responsePart] });
+        }
       }
     }
 
@@ -1386,7 +1392,11 @@ export async function callCloudProviderDirect(params: {
     const payload = (await res.json()) as {
       candidates?: Array<{
         content?: {
-          parts?: Array<{ text?: string; functionCall?: { name?: string; args?: Record<string, unknown> } }>;
+          parts?: Array<{
+            text?: string;
+            thoughtSignature?: string;
+            functionCall?: { name?: string; args?: Record<string, unknown> };
+          }>;
         };
       }>;
     };
@@ -1400,6 +1410,9 @@ export async function callCloudProviderDirect(params: {
           id: `gem_${Date.now()}_${idx}`,
           name: part.functionCall.name,
           arguments: safeParseArgs(part.functionCall.args),
+          ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature
+            ? { thoughtSignature: part.thoughtSignature }
+            : {}),
         });
       }
     });

@@ -27,6 +27,8 @@ export interface AgentToolCall {
     id: string;
     name: string;
     arguments: Record<string, unknown>;
+    /** Gemini 3.x thought signature returned alongside functionCall parts; must be echoed verbatim. */
+    thoughtSignature?: string;
 }
 
 export interface AgentImageAttachment {
@@ -79,6 +81,19 @@ export interface ProviderPreset {
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
     {
+        id: 'gemini',
+        label: 'Google Gemini',
+        shortLabel: 'Gemini',
+        defaultModel: 'gemini-3.8-flash',
+        defaultVisionModel: 'gemini-3.8-flash',
+        suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
+        requiresApiKey: true,
+        supportsBaseUrl: false,
+        keyUrl: 'https://aistudio.google.com/apikey',
+        keyPortalLabel: 'Get Gemini API key',
+        hint: 'Recommended: fast tool calling & native receipt vision with free Google AI Studio keys.',
+    },
+    {
         id: 'openrouter',
         label: 'OpenRouter',
         shortLabel: 'OpenRouter',
@@ -96,20 +111,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
         defaultBaseUrl: 'https://openrouter.ai/api/v1',
         keyUrl: 'https://openrouter.ai/keys',
         keyPortalLabel: 'Get OpenRouter key',
-        hint: 'Recommended: Free Router (text & vision) + live catalog of free & paid models with one key.',
-    },
-    {
-        id: 'gemini',
-        label: 'Google Gemini',
-        shortLabel: 'Gemini',
-        defaultModel: 'gemini-3.8-flash',
-        defaultVisionModel: 'gemini-3.8-flash',
-        suggestedModels: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'],
-        requiresApiKey: true,
-        supportsBaseUrl: false,
-        keyUrl: 'https://aistudio.google.com/apikey',
-        keyPortalLabel: 'Get Gemini API key',
-        hint: 'Fast tool calling & native receipt vision with Google AI Studio keys.',
+        hint: 'Free Router (text & vision) + live catalog of free & paid models with one key.',
     },
     {
         id: 'nvidia',
@@ -617,7 +619,10 @@ async function callGeminiTurn(
             const parts: Array<Record<string, unknown>> = [];
             if (msg.content) parts.push({ text: msg.content });
             for (const call of msg.toolCalls ?? []) {
-                parts.push({ functionCall: { name: call.name, args: call.arguments } });
+                parts.push({
+                    functionCall: { name: call.name, args: call.arguments },
+                    ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {}),
+                });
             }
             if (parts.length > 0) contents.push({ role: 'model', parts });
         } else if (msg.role === 'tool') {
@@ -627,19 +632,21 @@ async function callGeminiTurn(
             } catch {
                 parsedResp = { result: msg.content };
             }
-            contents.push({
-                role: 'user',
-                parts: [
-                    {
-                        functionResponse: {
-                            name: msg.toolName || 'tool',
-                            response: typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
-                                ? parsedResp
-                                : { result: parsedResp },
-                        },
-                    },
-                ],
-            });
+            const responsePart: Record<string, unknown> = {
+                functionResponse: {
+                    name: msg.toolName || 'tool',
+                    response:
+                        typeof parsedResp === 'object' && parsedResp !== null && !Array.isArray(parsedResp)
+                            ? parsedResp
+                            : { result: parsedResp },
+                },
+            };
+            const prev = contents[contents.length - 1];
+            if (prev && prev.role === 'user' && prev.parts.every((p) => 'functionResponse' in p)) {
+                prev.parts.push(responsePart);
+            } else {
+                contents.push({ role: 'user', parts: [responsePart] });
+            }
         }
     }
 
@@ -684,6 +691,7 @@ async function callGeminiTurn(
             content?: {
                 parts?: Array<{
                     text?: string;
+                    thoughtSignature?: string;
                     functionCall?: { name?: string; args?: Record<string, unknown> };
                 }>;
             };
@@ -703,6 +711,9 @@ async function callGeminiTurn(
                 id: `gemini_call_${Date.now()}_${idx}`,
                 name: part.functionCall.name,
                 arguments: safeParseArgs(part.functionCall.args),
+                ...(typeof part.thoughtSignature === 'string' && part.thoughtSignature
+                    ? { thoughtSignature: part.thoughtSignature }
+                    : {}),
             });
         }
     });

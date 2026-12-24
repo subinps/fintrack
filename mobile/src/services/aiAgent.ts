@@ -1049,6 +1049,13 @@ export async function runMobileAgentTurn(
     }
   })();
 
+  const safeApiHost = (() => {
+    try {
+      return api.defaults.baseURL ? new URL(api.defaults.baseURL).host : undefined;
+    } catch {
+      return api.defaults.baseURL;
+    }
+  })();
   let result: MobileAgentTurnResult;
 
   // Route online requests (including receipt images!) through the fynd.money server first
@@ -1079,6 +1086,7 @@ export async function runMobileAgentTurn(
           }
         : {}),
     }));
+    const proxyStartedAt = Date.now();
     try {
       const res = await api.post<{ data: MobileAgentTurnResult }>(
         '/ai/agent',
@@ -1098,6 +1106,7 @@ export async function runMobileAgentTurn(
       );
       result = res.data.data;
     } catch (err) {
+      const proxyElapsed = `${((Date.now() - proxyStartedAt) / 1000).toFixed(1)}s`;
       if (options?.signal?.aborted) {
         const cancelErr = new Error('Request cancelled.');
         cancelErr.name = 'AbortError';
@@ -1131,7 +1140,9 @@ export async function runMobileAgentTurn(
             Provider: preset.label,
             Model: routedModel,
             Host: safeBaseHost,
+            'API host': safeApiHost,
             Route: 'Server proxy -> Direct fallback',
+            'Proxy duration': proxyElapsed,
             'Proxy error': info.rawMessage,
             'Direct error': fbMsg,
             Images: `${attachedImages.length} (${totalImageKB} KB)`,
@@ -1145,7 +1156,9 @@ export async function runMobileAgentTurn(
             Provider: preset.label,
             Model: routedModel,
             Host: safeBaseHost,
+            'API host': safeApiHost,
             Route: 'Server proxy (/api/ai/agent)',
+            Duration: proxyElapsed,
             'Error code': info.serverCode,
             'Raw error': info.rawMessage,
             Images: hasImages ? `${attachedImages.length} (${totalImageKB} KB)` : 'None',
@@ -1158,7 +1171,9 @@ export async function runMobileAgentTurn(
           Provider: preset.label,
           Model: routedModel,
           Host: safeBaseHost,
+          'API host': safeApiHost,
           Route: 'Server proxy (/api/ai/agent)',
+          Duration: proxyElapsed,
           'HTTP status': info.status,
           'Error code': info.serverCode,
           'Server message': info.serverError,

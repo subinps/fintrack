@@ -229,6 +229,13 @@ export async function ensureNotificationChannelsAsync(): Promise<void> {
       description: 'Daily summaries, sync status, and test alerts',
       importance: Notifications.AndroidImportance.DEFAULT,
     }),
+    Notifications.setNotificationChannelAsync('share-progress', {
+      name: 'Receipt Sharing Status',
+      description: 'Silent live status while shared receipts are being read and drafted',
+      importance: Notifications.AndroidImportance.LOW,
+      enableVibrate: false,
+      showBadge: false,
+    }),
   ]);
 }
 

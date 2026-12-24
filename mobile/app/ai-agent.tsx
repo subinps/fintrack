@@ -47,6 +47,7 @@ import { alpha, radius, space } from '../src/design-system/tokens';
 import { useNativeBackHandler } from '../src/lib/navigationBack';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
+import { useAlert } from '../src/context/AlertContext';
 import { useAuth } from '../src/context/AuthContext';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { AiMark } from '../src/components/AiMark';
@@ -109,11 +110,14 @@ import {
   type SharedIntentPayload,
 } from '../src/services/shareIntent';
 import {
+  clearChatThreads,
   createChatThreadId,
   deleteChatThread,
+  deriveLatestThreadStatus,
   findChatThreadByShareId,
   getChatThread,
   getChatThreads,
+  isThreadFinished,
   shareChatId,
   subscribeChatThreads,
   updateChatThreadMeta,
@@ -908,6 +912,7 @@ export default function AiAgentScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
+  const { showAlert } = useAlert();
   const queryClient = useQueryClient();
   const { isLocalMode } = useAuth();
   const scrollRef = useRef<FlatList<ChatBubble>>(null);
@@ -943,13 +948,31 @@ export default function AiAgentScreen() {
   const [activeChatId, setActiveChatId] = useState<string>(() => {
     if (paramChatId) return paramChatId;
     if (paramShareId) return shareChatId(paramShareId);
-    return chatSnapshot.inFlightChatId || chatSnapshot.lastActiveChatId || createChatThreadId();
+    if (chatSnapshot.inFlightChatId) return chatSnapshot.inFlightChatId;
+    if (chatSnapshot.lastActiveChatId) {
+      const live = getLiveMessagesForChat(chatSnapshot.lastActiveChatId);
+      if (live && live.filter((m) => m.id !== 'welcome').length > 0) {
+        const status = deriveLatestThreadStatus({ messages: live });
+        if (!isThreadFinished(status)) return chatSnapshot.lastActiveChatId;
+      }
+    }
+    return createChatThreadId();
   });
   const [messages, setMessages] = useState<ChatBubble[]>(() => {
-    const initialId = paramChatId || (paramShareId ? shareChatId(paramShareId) : chatSnapshot.inFlightChatId || chatSnapshot.lastActiveChatId || '');
+    const initialId =
+      paramChatId ||
+      (paramShareId
+        ? shareChatId(paramShareId)
+        : chatSnapshot.inFlightChatId || chatSnapshot.lastActiveChatId || '');
     const live = initialId ? getLiveMessagesForChat(initialId) : null;
     if (live && live.length > 0) {
-      return live[0]?.id === 'welcome' ? live : [WELCOME_BUBBLE, ...live];
+      const shouldResume =
+        Boolean(paramChatId || paramShareId) ||
+        Boolean(chatSnapshot.inFlightChatId && initialId === chatSnapshot.inFlightChatId) ||
+        !isThreadFinished(deriveLatestThreadStatus({ messages: live }));
+      if (shouldResume) {
+        return live[0]?.id === 'welcome' ? live : [WELCOME_BUBBLE, ...live];
+      }
     }
     return [WELCOME_BUBBLE];
   });
@@ -1678,26 +1701,47 @@ export default function AiAgentScreen() {
         .then(() => getChatThreads())
         .then((threads) => {
           setAllThreads(threads);
-          // When reopening `/ai-agent` without route params, resume the in-flight or most recent thread
-          // instead of resetting the user to a blank chat.
+          // When reopening `/ai-agent` without route params:
+          // - Always resume if a chat is still actively processing.
+          // - If the last chat is already drafted/posted, start a fresh chat to save context.
+          // - Otherwise (e.g. needs detail / error), resume it so the user doesn't lose progress.
           if (paramChatId || paramShareId || explicitlyStartedNewRef.current) return;
           const hasOnlyWelcome = messagesRef.current.filter((m) => m.id !== 'welcome').length === 0;
           if (!hasOnlyWelcome) return;
           const snap = getActiveChatSnapshot();
-          const preferredId = snap.inFlightChatId || snap.lastActiveChatId;
-          const livePreferred = preferredId ? getLiveMessagesForChat(preferredId) : null;
-          if (preferredId && livePreferred && livePreferred.filter((m) => m.id !== 'welcome').length > 0) {
-            activeChatIdRef.current = preferredId;
-            setActiveChatId(preferredId);
-            const hydrated = livePreferred[0]?.id === 'welcome' ? livePreferred : [WELCOME_BUBBLE, ...livePreferred];
-            messagesRef.current = hydrated;
-            setMessages(hydrated);
+          if (snap.inFlightChatId) {
+            const liveInFlight = getLiveMessagesForChat(snap.inFlightChatId);
+            if (liveInFlight && liveInFlight.filter((m) => m.id !== 'welcome').length > 0) {
+              activeChatIdRef.current = snap.inFlightChatId;
+              setActiveChatId(snap.inFlightChatId);
+              const hydrated = liveInFlight[0]?.id === 'welcome' ? liveInFlight : [WELCOME_BUBBLE, ...liveInFlight];
+              messagesRef.current = hydrated;
+              setMessages(hydrated);
+              return;
+            }
+            const inFlightThread = threads.find((t) => t.id === snap.inFlightChatId && t.messages.length > 0);
+            if (inFlightThread) {
+              loadThreadIntoView(inFlightThread);
+              return;
+            }
+          }
+          const lastId = snap.lastActiveChatId;
+          const liveLast = lastId ? getLiveMessagesForChat(lastId) : null;
+          if (lastId && liveLast && liveLast.filter((m) => m.id !== 'welcome').length > 0) {
+            const liveStatus = deriveLatestThreadStatus({ messages: liveLast });
+            if (!isThreadFinished(liveStatus)) {
+              activeChatIdRef.current = lastId;
+              setActiveChatId(lastId);
+              const hydrated = liveLast[0]?.id === 'welcome' ? liveLast : [WELCOME_BUBBLE, ...liveLast];
+              messagesRef.current = hydrated;
+              setMessages(hydrated);
+            }
             return;
           }
           const resumeTarget =
-            (preferredId ? threads.find((t) => t.id === preferredId && t.messages.length > 0) : undefined) ??
+            (lastId ? threads.find((t) => t.id === lastId && t.messages.length > 0) : undefined) ??
             threads.find((t) => t.messages.length > 0);
-          if (resumeTarget) {
+          if (resumeTarget && !isThreadFinished(deriveLatestThreadStatus(resumeTarget))) {
             loadThreadIntoView(resumeTarget);
           }
         });
@@ -3033,16 +3077,49 @@ export default function AiAgentScreen() {
         title="Chat & share history"
         description="Reopen any conversation or shared receipt to view details, drafts, or failure messages."
         footer={
-          <Button
-            label="Full Share History"
-            variant="tonal"
-            icon="share-social-outline"
-            fullWidth
-            onPress={() => {
-              setHistorySheetOpen(false);
-              router.push('/automation/share-history');
-            }}
-          />
+          <View style={{ gap: space.xs }}>
+            <Button
+              label="Full Share History"
+              variant="tonal"
+              icon="share-social-outline"
+              fullWidth
+              onPress={() => {
+                setHistorySheetOpen(false);
+                router.push('/automation/share-history');
+              }}
+            />
+            {allThreads.length > 0 ? (
+              <Button
+                label="Clear history"
+                variant="ghost"
+                icon="trash-outline"
+                fullWidth
+                onPress={() => {
+                  showAlert(
+                    'Clear chat history?',
+                    'This removes all saved AI conversations from this device. Posted and drafted transactions stay untouched.',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Clear all',
+                        style: 'destructive',
+                        onPress: () => {
+                          void clearChatThreads().then(() => {
+                            setAllThreads([]);
+                            if (!sendingRef.current) {
+                              handleResetChat();
+                            }
+                            setHistorySheetOpen(false);
+                            snackbar.show({ message: 'Chat history cleared' });
+                          });
+                        },
+                      },
+                    ],
+                  );
+                }}
+              />
+            ) : null}
+          </View>
         }
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
@@ -3085,33 +3162,36 @@ export default function AiAgentScreen() {
             return (
               <View style={{ gap: space.xs }}>
                 {visibleThreads.map((thread) => {
+                  const effectiveStatus = deriveLatestThreadStatus(thread);
                   const statusTone =
-                    thread.status === 'drafted'
+                    effectiveStatus === 'posted' || effectiveStatus === 'drafted'
                       ? colors.income
-                      : thread.status === 'error'
+                      : effectiveStatus === 'error'
                         ? colors.expense
-                        : thread.status === 'needs_input' || thread.status === 'needs_auth'
+                        : effectiveStatus === 'needs_input' || effectiveStatus === 'needs_auth'
                           ? colors.warning
                           : colors.primary;
                   const statusLabel =
-                    thread.status === 'drafted'
-                      ? 'Drafted'
-                      : thread.status === 'error'
-                        ? 'Failed'
-                        : thread.status === 'processing'
-                          ? 'Processing'
-                          : thread.status === 'needs_input'
-                            ? 'Needs detail'
-                            : thread.status === 'needs_auth'
-                              ? 'Sign in'
-                              : thread.source === 'share'
-                                ? 'Shared'
-                                : 'Chat';
+                    effectiveStatus === 'posted'
+                      ? 'Posted'
+                      : effectiveStatus === 'drafted'
+                        ? 'Drafted'
+                        : effectiveStatus === 'error'
+                          ? 'Failed'
+                          : effectiveStatus === 'processing'
+                            ? 'Processing'
+                            : effectiveStatus === 'needs_input'
+                              ? 'Needs detail'
+                              : effectiveStatus === 'needs_auth'
+                                ? 'Sign in'
+                                : thread.source === 'share'
+                                  ? 'Shared'
+                                  : 'Chat';
                   const lastBubble = thread.messages[thread.messages.length - 1];
                   const snippet =
-                    thread.errorMessage ||
-                    lastBubble?.content ||
-                    'Tap to open conversation';
+                    effectiveStatus === 'error' && thread.errorMessage
+                      ? thread.errorMessage
+                      : lastBubble?.content || 'Tap to open conversation';
                   const timeLabel = new Date(thread.updatedAt).toLocaleString('en-IN', {
                     day: '2-digit',
                     month: 'short',
@@ -3134,7 +3214,7 @@ export default function AiAgentScreen() {
                         style={[
                           styles.historyRowCard,
                           isActive ? { borderColor: alpha(colors.primary, 0.45) } : undefined,
-                          thread.status === 'error' ? { borderColor: alpha(colors.expense, 0.3) } : undefined,
+                          effectiveStatus === 'error' ? { borderColor: alpha(colors.expense, 0.3) } : undefined,
                         ]}
                       >
                         <View style={styles.inlineRowBetween}>
@@ -3154,7 +3234,7 @@ export default function AiAgentScreen() {
                         </View>
                         <Text
                           variant="caption"
-                          color={thread.status === 'error' ? colors.expense : colors.mutedForeground}
+                          color={effectiveStatus === 'error' ? colors.expense : colors.mutedForeground}
                           numberOfLines={2}
                         >
                           {snippet}
