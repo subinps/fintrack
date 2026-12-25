@@ -237,11 +237,12 @@ function HomeScreenContent() {
             }}
             style={({ pressed }) => [{ flex: 1, minWidth: 0, gap: 2, opacity: pressed ? 0.72 : 1 }]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
               <Text variant="eyebrow" tone="muted" style={styles.caps}>
                 Net worth
               </Text>
               <InfoButton topic="netWorth" size="xs" />
+              <Ionicons name="chevron-forward" size={13} color={colors.mutedForeground} />
             </View>
             <Money value={totals.netWorth} size="display" animate style={{ color: colors.foreground }} />
           </Pressable>
@@ -278,7 +279,11 @@ function HomeScreenContent() {
               label={
                 trend === null
                   ? 'No prior month'
-                  : `${formatPercent(trend)} vs last mo`
+                  : `${formatPercent(trend)} spend${
+                      previousFlow.expense > 0n && !privacy
+                        ? ` vs ${formatPaise(previousFlow.expense, { currency, locale, compact: true })}`
+                        : ' vs last mo'
+                    }`
               }
               tone={
                 trend === null
@@ -373,6 +378,10 @@ function HomeScreenContent() {
           <Text variant="caption" color={colors.expense}>
             Cash is negative because spending exceeds your recorded opening balance or deposits.
           </Text>
+        ) : !privacy && (totals.assets > 0n || totals.liabilities > 0n) ? (
+          <Text variant="caption" tone="muted">
+            Assets minus liabilities equals net worth. Credit cards stay in Liabilities, not Cash.
+          </Text>
         ) : null}
 
         <ChartLine
@@ -393,7 +402,14 @@ function HomeScreenContent() {
         ) : chartPoints.length === 1 ? (
           <ChartAxis labels={[chartPoints[0].label, 'Live']} />
         ) : null}
-        <SegmentedControl options={RANGES} value={range} onChange={setRange} dense />
+        <SegmentedControl
+          options={RANGES}
+          value={range}
+          onChange={setRange}
+          variant="tabs"
+          dense
+          accessibilityLabel="Net worth time range"
+        />
       </View>
     </Animated.View>
   );
@@ -980,37 +996,49 @@ function HomeScreenContent() {
         </Pressable>
       } />
       <Card onPress={() => router.push('/(tabs)/plan')}>
-        {goalList.length === 1 ? (
-          <View style={styles.safeRow}>
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text variant="title" numberOfLines={2}>
-                {goalList[0].name}
-              </Text>
-              <Money value={minor(goalList[0].remainingPaise)} size="h2" color={colors.savings} />
-              <Text variant="caption" tone="muted" numberOfLines={2}>
-                {goalList[0].requiredMonthlyPaise
-                  ? `${formatPaise(minor(goalList[0].requiredMonthlyPaise), { currency, locale, compact: true })}/mo to land on time`
-                  : `${formatPercent(goalList[0].percentComplete)} saved`}
-              </Text>
+        {goalList.length === 1 ? (() => {
+          const goal = goalList[0];
+          const overdue = Boolean(goal.status !== 'DONE' && goal.targetDate && new Date(goal.targetDate).getTime() < Date.now());
+          const toneColor = overdue ? colors.expense : colors.savings;
+          return (
+            <View style={styles.safeRow}>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
+                  <Text variant="title" numberOfLines={2}>
+                    {goal.name}
+                  </Text>
+                  {overdue ? <Chip label="Overdue" compact tone={colors.expense} toneText={colors.onExpense} /> : null}
+                </View>
+                <Money value={minor(goal.remainingPaise)} size="h2" color={toneColor} />
+                <Text variant="caption" tone="muted" numberOfLines={2}>
+                  {`${Math.round(goal.percentComplete)}% saved`}
+                  {goal.requiredMonthlyPaise
+                    ? ` · ${formatPaise(minor(goal.requiredMonthlyPaise), { currency, locale, compact: true })}/mo to land on time`
+                    : ''}
+                </Text>
+              </View>
+              <ChartRing
+                progress={Math.min(1, goal.percentComplete / 100)}
+                size={68}
+                thickness={6.5}
+                color={toneColor}
+              />
             </View>
-            <ChartRing
-              progress={Math.min(1, goalList[0].percentComplete / 100)}
-              size={68}
-              thickness={6.5}
-              color={colors.savings}
-            />
-          </View>
-        ) : (
+          );
+        })() : (
           <ChartRingsRow
             size={66}
-            items={goalList.slice(0, 3).map((goal) => ({
-              key: String(goal.id),
-              label: goal.name,
-              valueLabel: `${formatPaise(minor(goal.remainingPaise), { currency, locale, compact: true })} left`,
-              progress: Math.min(1, goal.percentComplete / 100),
-              color: colors.savings,
-              onPress: () => router.push('/(tabs)/plan'),
-            }))}
+            items={goalList.slice(0, 3).map((goal) => {
+              const overdue = Boolean(goal.status !== 'DONE' && goal.targetDate && new Date(goal.targetDate).getTime() < Date.now());
+              return {
+                key: String(goal.id),
+                label: overdue ? `${goal.name} · Overdue` : goal.name,
+                valueLabel: `${Math.round(goal.percentComplete)}% saved`,
+                progress: Math.min(1, goal.percentComplete / 100),
+                color: overdue ? colors.expense : colors.savings,
+                onPress: () => router.push('/(tabs)/plan'),
+              };
+            })}
           />
         )}
       </Card>

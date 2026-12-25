@@ -24,6 +24,7 @@ import {
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space } from '../../src/design-system/tokens';
 import { useGetBankAccounts, type Account } from '../../src/hooks/useQueries';
+import { isLiquidAssetAccount } from '../../src/lib/finance';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { minor, sumPaise, type Paise } from '../../src/lib/money';
 
@@ -90,7 +91,14 @@ function AccountsScreenContent() {
     return next;
   }, [groups]);
 
-  const liquidity = useMemo<Paise>(() => sumPaise(groups.map((group) => group.total)), [groups]);
+  const liquidAccounts = useMemo(
+    () => (accounts ?? []).filter(isLiquidAssetAccount),
+    [accounts],
+  );
+  const liquidity = useMemo<Paise>(
+    () => sumPaise(liquidAccounts.map((account) => minor(account.balance))),
+    [liquidAccounts],
+  );
 
   const onRefresh = useCallback(() => {
     void refetch();
@@ -101,6 +109,7 @@ function AccountsScreenContent() {
       <ScreenList
         title="Accounts"
       eyebrow="Cash & cards"
+      right={<Button label="Reports" icon="bar-chart-outline" size="sm" variant="ghost" onPress={() => router.push('/reports')} />}
       refreshing={isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={swipeNextTab}
@@ -135,9 +144,13 @@ function AccountsScreenContent() {
             </View>
             <Money value={liquidity} size="display" animate />
             <Text variant="caption" tone="muted">
-              {accounts?.length ?? 0} {(accounts?.length ?? 0) === 1 ? 'account' : 'accounts'} across {groups.length}{' '}
-              {groups.length === 1 ? 'group' : 'groups'}
+              {liquidAccounts.length} liquid {liquidAccounts.length === 1 ? 'account' : 'accounts'} (credit cards shown separately)
             </Text>
+            {liquidity < 0n ? (
+              <Text variant="caption" color={colors.expense}>
+                Cash is negative because spending exceeds your recorded opening balance or deposits.
+              </Text>
+            ) : null}
           </Card>
         </View>
       }

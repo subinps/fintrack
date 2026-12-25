@@ -465,6 +465,16 @@ export function ChartDonut({
   );
 }
 
+export function abbreviateCategoryLabel(label: string, maxLength = 8): string {
+  const trimmed = label.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  const words = trimmed.split(/[\s&/]+/).filter(Boolean);
+  if (words.length >= 2 && words[0].length <= maxLength) {
+    return `${words[0].slice(0, maxLength - 1)}.`;
+  }
+  return `${trimmed.slice(0, Math.max(3, maxLength - 1))}.`;
+}
+
 /**
  * Floating-track pill-capsule bars with vertical gradient fills and touch/tap inspection.
  * Replaces plain flat-topped rectangles with soft full-rounded capsule columns.
@@ -537,13 +547,19 @@ export function ChartBars({
           </View>
         ) : (
           <Text variant="caption" tone="muted">
-            {formatValue ? `Peak ${formatValue(max)} · Tap bars to inspect` : 'Tap bars to inspect'}
+            {privacy
+              ? 'Balances hidden · Tap bars to inspect'
+              : formatValue
+                ? `Peak ${formatValue(max)} · Tap bars to inspect`
+                : 'Tap bars to inspect'}
           </Text>
         )}
       </View>
 
       <View
         style={{ height }}
+        accessibilityRole="image"
+        accessibilityLabel={privacy ? 'Bar chart, balances hidden' : `Bar chart with ${data.length} columns`}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => data.length > 0}
         onMoveShouldSetResponder={() => data.length > 0}
@@ -571,7 +587,7 @@ export function ChartBars({
               </LinearGradient>
             </Defs>
 
-            {[0.25, 0.6].map((ratio, idx) => (
+            {[0, 0.25, 0.6].map((ratio, idx) => (
               <Line
                 key={`bg-${idx}`}
                 x1={0}
@@ -648,6 +664,33 @@ export function ChartBars({
               );
             })}
           </Svg>
+        ) : null}
+        {width > 0 && formatValue && !privacy && max > 1 ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {[
+              { ratio: 0, value: max },
+              { ratio: 0.25, value: max * 0.75 },
+              { ratio: 0.6, value: max * 0.4 },
+            ].map((tick, idx) => (
+              <Text
+                key={`byl-${idx}`}
+                variant="eyebrow"
+                tone="muted"
+                tabular
+                numberOfLines={1}
+                style={{
+                  position: 'absolute',
+                  left: 2,
+                  top: Math.max(0, padTop + usableHeight * tick.ratio - 12),
+                  fontSize: 9.5,
+                  lineHeight: 12,
+                  opacity: 0.72,
+                }}
+              >
+                {formatValue(tick.value)}
+              </Text>
+            ))}
+          </View>
         ) : null}
       </View>
 
@@ -787,20 +830,28 @@ export function ChartPillHistogram({
         ) : null}
       </View>
       {showLabels && data.length > 0 ? (
-        <View style={{ flexDirection: 'row' }}>
-          {data.map((point, index) => (
-            <Text
-              key={`${point.label}-${index}`}
-              variant="caption"
-              color={index === activeIdx ? colors.foreground : colors.mutedForeground}
-              numberOfLines={2}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-              style={{ flex: 1, textAlign: 'center', fontSize: 10, paddingHorizontal: 2 }}
-            >
-              {point.label}
-            </Text>
-          ))}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingTop: data.length >= 4 ? 4 : 0 }}>
+          {data.map((point, index) => {
+            const tight = data.length >= 4;
+            const label = tight ? abbreviateCategoryLabel(point.label, 8) : point.label;
+            return (
+              <Text
+                key={`${point.label}-${index}`}
+                variant="caption"
+                color={index === activeIdx ? colors.foreground : colors.mutedForeground}
+                numberOfLines={1}
+                style={{
+                  flex: 1,
+                  textAlign: 'center',
+                  fontSize: 10,
+                  paddingHorizontal: 1,
+                  transform: tight ? [{ rotate: '-14deg' }] : undefined,
+                }}
+              >
+                {label}
+              </Text>
+            );
+          })}
         </View>
       ) : null}
     </View>

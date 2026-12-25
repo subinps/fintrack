@@ -206,7 +206,7 @@ export function SegmentedControl<T extends string>({
             ) : null}
             <Text
               variant={dense || compact ? 'caption' : 'label'}
-              weight={active ? '600' : '500'}
+              weight={active ? (isTabs ? '700' : '600') : '500'}
               color={active ? colors.primaryStrong : colors.mutedForeground}
               numberOfLines={1}
               adjustsFontSizeToFit

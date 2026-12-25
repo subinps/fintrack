@@ -37,7 +37,7 @@ import CustomAlert from '../components/CustomAlert';
 import { COLORS, floatingClearance, hit, resolveSelectedIcon, space, typeScale } from './tokens';
 import { useDeleteTransaction } from '../hooks/useQueries';
 import { computeScaledFontMetrics } from './Text';
-import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
+import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow, abbreviateCategoryLabel } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
 import { Card, GroupedItem, groupPosition, groupRadiusStyle } from './Card';
 import { InfoButton } from './InfoButton';
@@ -1801,5 +1801,40 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(getByText('Saved')).toBeTruthy());
     fireEvent.press(getByText('Undo'));
     expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders y-axis gridline labels on ChartBars, abbreviates tight categories, and bolds selected period tabs', () => {
+    expect(abbreviateCategoryLabel('Food & Dining', 8)).toBe('Food.');
+    expect(abbreviateCategoryLabel('Groceries', 8)).toBe('Groceri.');
+
+    const { getByLabelText, getByText } = wrap(
+      <View>
+        <ChartBars
+          data={[
+            { label: 'Oct', income: 10000, expense: 4000 },
+            { label: 'Nov', income: 12000, expense: 6000 },
+          ]}
+          formatValue={(v) => `Rs ${Math.round(v)}`}
+        />
+        <SegmentedControl
+          variant="tabs"
+          value="QUARTER"
+          onChange={() => {}}
+          options={[
+            { value: 'MONTH', label: 'This month' },
+            { value: 'QUARTER', label: 'This quarter' },
+            { value: 'YEAR', label: 'This year' },
+          ]}
+        />
+      </View>,
+    );
+
+    const barPlot = getByLabelText('Bar chart with 2 columns');
+    fireEvent(barPlot, 'layout', { nativeEvent: { layout: { width: 320, height: 140 } } });
+    expect(getByText('Rs 12000')).toBeTruthy();
+    expect(getByText('Rs 9000')).toBeTruthy();
+    expect(getByText('Rs 4800')).toBeTruthy();
+
+    expect(StyleSheet.flatten(getByText('This quarter').props.style).fontWeight).toBe('700');
   });
 });

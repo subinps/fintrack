@@ -299,8 +299,13 @@ function PlanScreenContent() {
           <Text variant="label" tone="muted">
             {privacy
               ? 'Hidden while privacy mode is on'
-              : `About ${fmt(safePerDay)} a day once budgets and bills are set aside`}
+              : `About ${fmt(safePerDay)} a day once unspent budget limits and bills are set aside`}
           </Text>
+          {!privacy && minor(safe.data?.safeToSpendPaise) < 0n ? (
+            <Text variant="caption" color={colors.expense}>
+              Negative because budgets left ({fmt(minor(safe.data?.reservedBudgetPaise))}), upcoming bills ({fmt(minor(safe.data?.upcomingBillsPaise))}) and card dues ({fmt(minor(safe.data?.debtDuesPaise))}) exceed your liquid cash ({fmt(minor(safe.data?.liquidPaise))}).
+            </Text>
+          ) : null}
         </View>
         <View style={[styles.statGrid, largeFont ? { flexDirection: 'column' } : null]}>
           {[
@@ -322,7 +327,7 @@ function PlanScreenContent() {
                 }),
             },
             {
-              label: 'Budgeted',
+              label: 'Budget left',
               value: safe.data?.reservedBudgetPaise,
               tone: colors.warning,
               onPress: () => {
@@ -363,6 +368,14 @@ function PlanScreenContent() {
             </Pressable>
           ))}
         </View>
+        {!privacy &&
+        minor(safe.data?.reservedBudgetPaise) === 0n &&
+        ((activePlan && minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise)) ||
+          envelopeBudgets.some((b) => b.pace === 'OVER')) ? (
+          <Text variant="caption" tone="muted">
+            Budget left is {fmt(0n)} because current spending already reached or exceeded your budget limits for this period.
+          </Text>
+        ) : null}
       </Card>
 
       <SegmentedControl

@@ -6,6 +6,7 @@ import {
   flowCategories,
   flowEntries,
   flowStats,
+  isLiquidAssetAccount,
   monthlyCashFlow,
   netWorthTotals,
   trendBarHeight,
@@ -143,6 +144,14 @@ describe('netWorthTotals', () => {
     expect(totals.liabilities).toBe(100000n);
     expect(totals.netWorth).toBe(400000n);
     expect(totals.liquid).toBe(500000n);
+  });
+
+  it('excludes credit cards and investment accounts from isLiquidAssetAccount', () => {
+    expect(isLiquidAssetAccount({ type: 'ASSET', subType: 'bank-account' })).toBe(true);
+    expect(isLiquidAssetAccount({ type: 'ASSET', subType: 'wallet' })).toBe(true);
+    expect(isLiquidAssetAccount({ type: 'LIABILITY', subType: 'credit-card' })).toBe(false);
+    expect(isLiquidAssetAccount({ type: 'ASSET', subType: 'credit-card' })).toBe(false);
+    expect(isLiquidAssetAccount({ type: 'ASSET', subType: 'mutual-fund' })).toBe(false);
   });
 });
 
