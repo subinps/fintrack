@@ -136,6 +136,7 @@ function PlanScreenContent() {
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
   const [weeklyPlan, setWeeklyPlan] = useState<PlanStatus | null>(null);
+  const [planMoreOpen, setPlanMoreOpen] = useState(false);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [inspectLine, setInspectLine] = useState<PlanLineStatus | null>(null);
@@ -158,6 +159,7 @@ function PlanScreenContent() {
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [fundGoal, setFundGoal] = useState<Goal | null>(null);
   const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
+  const [goalMoreTarget, setGoalMoreTarget] = useState<Goal | null>(null);
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
 
   const accountsQuery = useGetAccounts();
@@ -462,15 +464,6 @@ function PlanScreenContent() {
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
                         <Chip
-                          label="Settings"
-                          icon="settings-outline"
-                          compact
-                          onPress={() => {
-                            setEditingPlanMeta(activePlan);
-                            setNewPlanOpen(true);
-                          }}
-                        />
-                        <Chip
                           label="Edit"
                           icon="create-outline"
                           compact
@@ -480,11 +473,9 @@ function PlanScreenContent() {
                           }}
                         />
                         <IconButton
-                          icon="trash-outline"
-                          label={`Delete ${activePlan.name}`}
-                          size={44}
-                          color={colors.expense}
-                          onPress={() => setDeletingPlan(activePlan)}
+                          icon="ellipsis-vertical"
+                          label={`More options for ${activePlan.name}`}
+                          onPress={() => setPlanMoreOpen(true)}
                         />
                       </View>
                     </View>
@@ -818,7 +809,7 @@ function PlanScreenContent() {
                     setEditingGoal(goal);
                     setGoalSheetOpen(true);
                   }}
-                  onDelete={() => setDeletingGoal(goal)}
+                  onMore={() => setGoalMoreTarget(goal)}
                 />
               ))}
             </>
@@ -1092,6 +1083,108 @@ function PlanScreenContent() {
         ) : null}
       </Sheet>
 
+      <Sheet
+        visible={planMoreOpen && activePlan !== null}
+        onClose={() => setPlanMoreOpen(false)}
+        title={activePlan?.name ?? 'Plan options'}
+        description="Manage plan settings or remove this plan."
+      >
+        {activePlan ? (
+          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+            <Card padding={0}>
+              <ListItem
+                title="Plan settings"
+                subtitle="Name, rollover and income mode"
+                icon="settings-outline"
+                divider
+                chevron
+                onPress={() => {
+                  setPlanMoreOpen(false);
+                  setEditingPlanMeta(activePlan);
+                  setNewPlanOpen(true);
+                }}
+              />
+              <ListItem
+                title="Edit plan categories"
+                subtitle="Add, edit or reorder budget lines"
+                icon="create-outline"
+                chevron
+                onPress={() => {
+                  setPlanMoreOpen(false);
+                  setAddPlanAccountId(null);
+                  setEditingPlan(activePlan);
+                }}
+              />
+            </Card>
+            <Divider />
+            <Button
+              label={`Delete ${activePlan.name}`}
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              fullWidth
+              onPress={() => {
+                setPlanMoreOpen(false);
+                setDeletingPlan(activePlan);
+              }}
+            />
+          </View>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={goalMoreTarget !== null}
+        onClose={() => setGoalMoreTarget(null)}
+        title={goalMoreTarget?.name ?? 'Goal options'}
+        description="Update this goal or add money."
+      >
+        {goalMoreTarget ? (
+          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+            <Card padding={0}>
+              <ListItem
+                title="Edit goal"
+                subtitle="Target amount, deadline and linked account"
+                icon="create-outline"
+                divider={goalMoreTarget.status !== 'DONE'}
+                chevron
+                onPress={() => {
+                  const target = goalMoreTarget;
+                  setGoalMoreTarget(null);
+                  setEditingGoal(target);
+                  setGoalSheetOpen(true);
+                }}
+              />
+              {goalMoreTarget.status !== 'DONE' ? (
+                <ListItem
+                  title="Add money"
+                  subtitle="Record a contribution toward this goal"
+                  icon="add-circle-outline"
+                  chevron
+                  onPress={() => {
+                    const target = goalMoreTarget;
+                    setGoalMoreTarget(null);
+                    setFundGoal(target);
+                  }}
+                />
+              ) : null}
+            </Card>
+            <Divider />
+            <Button
+              label={`Delete ${goalMoreTarget.name}`}
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              fullWidth
+              onPress={() => {
+                const target = goalMoreTarget;
+                setGoalMoreTarget(null);
+                setDeletingGoal(target);
+              }}
+            />
+          </View>
+        ) : null}
+      </Sheet>
+
       <Dialog
         visible={deletingPlan !== null}
         onClose={() => setDeletingPlan(null)}
@@ -1232,13 +1325,13 @@ function GoalCard({
   onOpen,
   onFund,
   onEdit,
-  onDelete,
+  onMore,
 }: {
   goal: Goal;
   onOpen: () => void;
   onFund: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onMore: () => void;
 }) {
   const { colors, currency, locale } = useTheme();
   const fmt = (p: bigint) => formatPaise(p, { currency, locale, decimals: 0 });
@@ -1272,13 +1365,11 @@ function GoalCard({
           <Text variant="caption" weight="700" tabular color={tone}>
             {Math.round(goal.percentComplete)}% saved
           </Text>
-          <IconButton icon="create-outline" label={`Edit ${goal.name}`} size={44} onPress={onEdit} />
+          <IconButton icon="create-outline" label={`Edit ${goal.name}`} onPress={onEdit} />
           <IconButton
-            icon="trash-outline"
-            label={`Delete ${goal.name}`}
-            size={44}
-            color={colors.expense}
-            onPress={onDelete}
+            icon="ellipsis-vertical"
+            label={`More actions for ${goal.name}`}
+            onPress={onMore}
           />
         </View>
       </View>

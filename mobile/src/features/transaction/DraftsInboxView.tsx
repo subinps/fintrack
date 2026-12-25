@@ -24,6 +24,7 @@ import { useBulkTransactionAction } from '../../hooks/useMcp';
 import {
   transactionAmount,
   transactionKind,
+  useBulkTransactionAction as useBulkTrashRestore,
   useTransactionDrafts,
   type Transaction,
 } from '../../hooks/useQueries';
@@ -58,6 +59,7 @@ export function DraftsInboxView() {
   const bulk = useBulkTransactionAction();
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const restoreBulk = useBulkTrashRestore();
 
   const draftRefreshControl = (
     <RefreshControl
@@ -165,6 +167,12 @@ export function DraftsInboxView() {
           });
           snackbar.show({
             message: ids.length === 1 ? 'Draft rejected' : `${ids.length} drafts rejected`,
+            actionLabel: 'Undo',
+            onAction: () => {
+              void restoreBulk.mutateAsync({ ids, action: 'restore' }).then(() => {
+                snackbar.show({ message: ids.length === 1 ? 'Draft restored' : `${ids.length} drafts restored`, tone: 'income' });
+              });
+            },
           });
         },
         onError: () => snackbar.show({ message: 'Could not reject draft', tone: 'expense' }),

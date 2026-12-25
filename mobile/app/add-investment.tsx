@@ -16,7 +16,7 @@ import {
   useTheme,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
-import { useAddInvestment } from '../src/hooks/useQueries';
+import { useAddInvestment, useDeleteInvestment } from '../src/hooks/useQueries';
 import { useLookupSymbol, useSearchTickers } from '../src/hooks/useMarketData';
 import { decimalToMinor, minorToDecimal } from '../src/lib/money';
 
@@ -28,6 +28,7 @@ export default function AddInvestmentScreen() {
   const router = useRouter();
   const snackbar = useSnackbar();
   const addInvestment = useAddInvestment();
+  const deleteInvestment = useDeleteInvestment();
   const lookupSymbol = useLookupSymbol();
 
   const [name, setName] = useState('');
@@ -120,7 +121,7 @@ export default function AddInvestmentScreen() {
     }
     setError(null);
     try {
-      await addInvestment.mutateAsync({
+      const created = (await addInvestment.mutateAsync({
         name: name.trim(),
         type: 'ASSET',
         subType,
@@ -129,6 +130,19 @@ export default function AddInvestmentScreen() {
         ...(livePrice !== null ? { lastMarketPrice: livePrice } : {}),
         // POST /accounts expects openingBalance in major units (rupees), unlike transaction splits.
         openingBalance: minorToDecimal(invested),
+      })) as { id?: number } | undefined;
+      const savedName = name.trim();
+      snackbar.show({
+        message: `${savedName} added`,
+        tone: 'income',
+        actionLabel: created?.id ? 'Undo' : undefined,
+        onAction: created?.id
+          ? () => {
+              void deleteInvestment.mutateAsync(created.id!).then(() => {
+                snackbar.show({ message: `${savedName} removed` });
+              });
+            }
+          : undefined,
       });
       router.back();
     } catch (submitError) {

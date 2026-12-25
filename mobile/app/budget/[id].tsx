@@ -86,6 +86,7 @@ export default function BudgetDetailScreen() {
 
   const [copySheetOpen, setCopySheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
@@ -299,8 +300,8 @@ export default function BudgetDetailScreen() {
       })}`}
       right={
         <>
-          <IconButton icon="settings-outline" label="Edit budget settings" onPress={openEditBudget} />
           <IconButton icon="add" label="Add a category" variant="solid" onPress={openAddItem} />
+          <IconButton icon="ellipsis-vertical" label="More budget actions" onPress={() => setMoreOpen(true)} />
         </>
       }
       refreshing={budgets.isRefetching}
@@ -544,12 +545,51 @@ export default function BudgetDetailScreen() {
         );
       })()}
 
-      <Button
-        label="Delete this budget"
-        variant="ghost"
-        icon="trash-outline"
-        onPress={() => setConfirmDelete(true)}
-      />
+      <Sheet
+        visible={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        title={budget.name}
+        description="Budget settings and actions"
+      >
+        <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+          <Card padding={0}>
+            <ListItem
+              title="Edit budget settings"
+              subtitle="Name, period and rollover"
+              icon="settings-outline"
+              divider={otherBudgets.length > 0}
+              chevron
+              onPress={() => {
+                setMoreOpen(false);
+                openEditBudget();
+              }}
+            />
+            {otherBudgets.length > 0 ? (
+              <ListItem
+                title="Copy categories from another budget"
+                icon="copy-outline"
+                chevron
+                onPress={() => {
+                  setMoreOpen(false);
+                  setCopySheetOpen(true);
+                }}
+              />
+            ) : null}
+          </Card>
+          <Divider />
+          <Button
+            label="Delete this budget"
+            variant="ghost"
+            icon="trash-outline"
+            accent={colors.expense}
+            fullWidth
+            onPress={() => {
+              setMoreOpen(false);
+              setConfirmDelete(true);
+            }}
+          />
+        </View>
+      </Sheet>
 
       {/* Add / Edit Category Item Sheet */}
       <Sheet
@@ -585,20 +625,24 @@ export default function BudgetDetailScreen() {
                 size="lg"
               />
               {editingItem ? (
-                <Button
-                  label="Remove bucket"
-                  variant="ghost"
-                  icon="trash-outline"
-                  onPress={() => {
-                    void items.remove
-                      .mutateAsync(editingItem.id)
-                      .then(() => {
-                        setItemSheetOpen(false);
-                        snackbar.show({ message: `${editingItem.name} removed`, tone: 'default' });
-                      })
-                      .catch((cause) => notify(errorMessage(cause, 'Could not remove that bucket')));
-                  }}
-                />
+                <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.xs }}>
+                  <Button
+                    label="Remove bucket"
+                    variant="ghost"
+                    icon="trash-outline"
+                    accent={colors.expense}
+                    fullWidth
+                    onPress={() => {
+                      void items.remove
+                        .mutateAsync(editingItem.id)
+                        .then(() => {
+                          setItemSheetOpen(false);
+                          snackbar.show({ message: `${editingItem.name} removed`, tone: 'default' });
+                        })
+                        .catch((cause) => notify(errorMessage(cause, 'Could not remove that bucket')));
+                    }}
+                  />
+                </View>
               ) : null}
             </View>
           )

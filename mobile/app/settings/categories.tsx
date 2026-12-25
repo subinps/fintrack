@@ -53,19 +53,41 @@ export default function CategoriesScreen() {
       return;
     }
     setNameError(null);
+    const createdName = draft.trim();
+    const createdType = type;
     try {
-      await addCategory.mutateAsync({ name: draft.trim(), type });
+      const created = (await addCategory.mutateAsync({ name: createdName, type: createdType })) as { id?: number } | undefined;
       setDraft('');
-      snackbar.show({ message: `${draft.trim()} added` });
+      snackbar.show({
+        message: `${createdName} added`,
+        tone: 'income',
+        actionLabel: created?.id ? 'Undo' : undefined,
+        onAction: created?.id
+          ? () => {
+              void deleteCategory.mutateAsync(created.id!).then(() => {
+                snackbar.show({ message: `${createdName} removed` });
+              });
+            }
+          : undefined,
+      });
     } catch (error) {
       const message = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
       snackbar.show({ message: message || 'Could not add that category', tone: 'expense' });
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (category: { id: number; name: string; type: string }) => {
     try {
-      await deleteCategory.mutateAsync(id);
+      await deleteCategory.mutateAsync(category.id);
+      snackbar.show({
+        message: `${category.name} removed`,
+        actionLabel: 'Undo',
+        onAction: () => {
+          void addCategory.mutateAsync({ name: category.name, type: category.type }).then(() => {
+            snackbar.show({ message: `${category.name} restored`, tone: 'income' });
+          });
+        },
+      });
     } catch (error) {
       const message = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
       snackbar.show({ message: message || 'Could not remove that category', tone: 'expense' });
@@ -136,7 +158,7 @@ export default function CategoriesScreen() {
                     label: 'Delete',
                     icon: 'trash-outline',
                     tone: colors.expense,
-                    onPress: () => void handleDelete(category.id),
+                    onPress: () => void handleDelete(category),
                   },
                 ]}
               >
@@ -156,7 +178,7 @@ export default function CategoriesScreen() {
                         variant="ghost"
                         size="sm"
                         accent={colors.expense}
-                        onPress={() => void handleDelete(category.id)}
+                        onPress={() => void handleDelete(category)}
                       />
                     )
                   }

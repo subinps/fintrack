@@ -7,7 +7,7 @@ import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './ThemeProvider';
-import { SnackbarProvider } from './Snackbar';
+import { SnackbarProvider, useSnackbar } from './Snackbar';
 import { AppBar } from './AppBar';
 import { Button, IconButton } from './Button';
 import { Chip, ChipRow, shouldWrapChips } from './Chip';
@@ -1770,5 +1770,36 @@ describe('UI rendering and native interaction components', () => {
     scanDir(path.join(mobileRoot, 'app'));
     scanDir(path.join(mobileRoot, 'src'));
     expect(missingLabels).toEqual([]);
+  });
+
+  it('honors destructive accent color on outline and ghost Buttons and fires Snackbar Undo callbacks', async () => {
+    const onUndo = jest.fn();
+    function SaveWithUndoTrigger() {
+      const snackbar = useSnackbar();
+      return (
+        <Button
+          label="Save entry"
+          onPress={() => snackbar.show({ message: 'Saved', tone: 'income', actionLabel: 'Undo', onAction: onUndo })}
+        />
+      );
+    }
+
+    const { getByRole, getByText } = wrap(
+      <View>
+        <Button label="Delete account" variant="outline" accent={COLORS.light.expense} onPress={() => {}} />
+        <Button label="Remove bucket" variant="ghost" accent={COLORS.light.expense} onPress={() => {}} />
+        <SaveWithUndoTrigger />
+      </View>,
+    );
+
+    const outlineBtn = getByRole('button', { name: 'Delete account' });
+    expect(StyleSheet.flatten(outlineBtn.props.style).borderColor).toBe(COLORS.light.expense);
+    expect(StyleSheet.flatten(getByText('Delete account').props.style).color).toBe(COLORS.light.expense);
+    expect(StyleSheet.flatten(getByText('Remove bucket').props.style).color).toBe(COLORS.light.expense);
+
+    fireEvent.press(getByRole('button', { name: 'Save entry' }));
+    await waitFor(() => expect(getByText('Saved')).toBeTruthy());
+    fireEvent.press(getByText('Undo'));
+    expect(onUndo).toHaveBeenCalledTimes(1);
   });
 });

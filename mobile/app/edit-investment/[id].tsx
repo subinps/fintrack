@@ -8,10 +8,12 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  IconButton,
   ListItem,
   Money,
   Screen,
   SectionHeader,
+  Sheet,
   SkeletonList,
   Text,
   TextField,
@@ -50,6 +52,7 @@ export default function EditInvestmentScreen() {
   const [balance, setBalance] = useState('');
   const [subType, setSubType] = useState('stock');
   const [lookupMeta, setLookupMeta] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const tickerSearch = useSearchTickers(searchTerm);
@@ -117,6 +120,17 @@ export default function EditInvestmentScreen() {
       return;
     }
     setError(null);
+    const prev = investment
+      ? {
+          id: investmentId,
+          name: investment.name,
+          type: 'ASSET' as const,
+          subType: investment.subType || 'stock',
+          symbol: investment.symbol ?? undefined,
+          units: investment.units ?? 0,
+          balance: minorToDecimal(minor(investment.balance), currency),
+        }
+      : null;
     try {
       await editInvestment.mutateAsync({
         id: investmentId,
@@ -126,6 +140,19 @@ export default function EditInvestmentScreen() {
         symbol: symbol ? symbol.toUpperCase() : undefined,
         units: unitCount,
         balance: decimalToMinor(balance || '0', currency).toString(),
+      });
+      const savedName = name.trim();
+      snackbar.show({
+        message: `${savedName} saved`,
+        tone: 'income',
+        actionLabel: prev ? 'Undo' : undefined,
+        onAction: prev
+          ? () => {
+              void editInvestment.mutateAsync(prev).then(() => {
+                snackbar.show({ message: 'Changes undone', tone: 'income' });
+              });
+            }
+          : undefined,
       });
       router.back();
     } catch (submitError) {
@@ -176,7 +203,14 @@ export default function EditInvestmentScreen() {
         <Screen
           title={investment.name}
           eyebrow="Portfolio"
-          right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+          right={
+            <IconButton
+              icon="ellipsis-vertical"
+              label="More actions"
+              disabled={editBlocked}
+              onPress={() => setMoreOpen(true)}
+            />
+          }
         >
       <Card padding={space.xl} style={{ gap: space.xs }}>
         <Text variant="eyebrow" tone="muted">
@@ -294,13 +328,32 @@ export default function EditInvestmentScreen() {
         </View>
       </View>
 
-      <Button
-        label="Delete holding"
-        variant="ghost"
-        icon="trash-outline"
-        disabled={editBlocked || editInvestment.isPending}
-        onPress={confirmDelete}
-      />
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="More actions">
+        <Card padding={0}>
+          <ListItem
+            title="View transactions"
+            subtitle="Open the history for this holding"
+            icon="book-outline"
+            iconTone={colors.primaryStrong}
+            divider
+            onPress={() => {
+              setMoreOpen(false);
+              router.push({ pathname: '/ledger/[id]', params: { id: investment.id } });
+            }}
+          />
+          <ListItem
+            title="Delete holding"
+            subtitle="Archive or permanently delete this holding"
+            icon="trash-outline"
+            iconTone={colors.expense}
+            titleStyle={{ color: colors.expense }}
+            onPress={() => {
+              setMoreOpen(false);
+              confirmDelete();
+            }}
+          />
+        </Card>
+      </Sheet>
       {hardDeleteSheet}
     </Screen>
       </View>
