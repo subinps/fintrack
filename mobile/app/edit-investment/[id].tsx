@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   Card,
   Chip,
+  EmptyState,
+  ErrorState,
   ListItem,
   Money,
   Screen,
@@ -33,11 +36,13 @@ export default function EditInvestmentScreen() {
   const snackbar = useSnackbar();
 
   const { colors, currency } = useTheme();
+  const insets = useSafeAreaInsets();
   const editInvestment = useEditInvestment();
   const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
   const lookupSymbol = useLookupSymbol();
-  const { data: investments, isLoading } = useGetInvestments();
+  const { data: investments, isLoading, isError, refetch } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
+  const editBlocked = isLoading || isError || !investment;
 
   const [name, setName] = useState('');
   const [symbol, setSymbol] = useState('');
@@ -140,12 +145,39 @@ export default function EditInvestmentScreen() {
     );
   }
 
+  if (isError) {
+    return (
+      <Screen title="Edit investment">
+        <ErrorState message="Could not load holding details." onRetry={() => void refetch()} />
+      </Screen>
+    );
+  }
+
+  if (!investment) {
+    return (
+      <Screen title="Edit investment">
+        <EmptyState
+          icon="trending-up-outline"
+          title="Holding not found"
+          body="This holding could not be loaded or may have been removed."
+          actionLabel="Go back"
+          onAction={() => router.back()}
+        />
+      </Screen>
+    );
+  }
+
   return (
-    <Screen
-      title={investment?.name ?? 'Edit investment'}
-      eyebrow="Portfolio"
-      right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <View style={{ flex: 1 }}>
+        <Screen
+          title={investment.name}
+          eyebrow="Portfolio"
+          right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+        >
       <Card padding={space.xl} style={{ gap: space.xs }}>
         <Text variant="eyebrow" tone="muted">
           INVESTED AMOUNT
@@ -263,14 +295,40 @@ export default function EditInvestmentScreen() {
       </View>
 
       <Button
-        label={editInvestment.isPending ? 'Saving…' : 'Save changes'}
-        fullWidth
-        size="lg"
-        loading={editInvestment.isPending}
-        onPress={() => void save()}
+        label="Delete holding"
+        variant="ghost"
+        icon="trash-outline"
+        disabled={editBlocked || editInvestment.isPending}
+        onPress={confirmDelete}
       />
-      <Button label="Delete holding" variant="ghost" icon="trash-outline" onPress={confirmDelete} />
       {hardDeleteSheet}
     </Screen>
+      </View>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          backgroundColor: colors.surface,
+          paddingHorizontal: space.lg,
+          paddingTop: space.sm,
+          paddingBottom: Math.max(insets.bottom, space.sm),
+          gap: space.xs,
+        }}
+      >
+        {error ? (
+          <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          label={editInvestment.isPending ? 'Saving…' : 'Save changes'}
+          fullWidth
+          size="lg"
+          loading={editInvestment.isPending}
+          disabled={editBlocked || editInvestment.isPending}
+          onPress={() => void save()}
+        />
+      </View>
+    </KeyboardAvoidingView>
   );
 }

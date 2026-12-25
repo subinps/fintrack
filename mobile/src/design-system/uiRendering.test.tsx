@@ -278,6 +278,9 @@ describe('UI rendering and native interaction components', () => {
     expect(queryByText('Cash')).toBeNull();
     fireEvent.press(getByText('Create ledger'));
     await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());
+    fireEvent.press(getByText('Create & select'));
+    await waitFor(() => expect(getByText('Enter a name for this account or category.')).toBeTruthy());
+    expect(onCreate).not.toHaveBeenCalled();
     fireEvent.changeText(getByPlaceholderText('e.g. Groceries, HDFC Savings'), 'Food');
     fireEvent.press(getByText('Create & select'));
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ name: 'Food', type: 'EXPENSE', subType: 'Food' }));
@@ -292,9 +295,9 @@ describe('UI rendering and native interaction components', () => {
     });
     const { getByRole, getByText, getAllByText, getByPlaceholderText } = wrap(<EntryScreen mode="create" />);
     await waitFor(() => expect(getByRole('button', { name: 'Record entry' })).toBeTruthy());
-    // Zero amount is reported first, not masked by the ledger error (m16).
+    // Zero amount is reported inline on the field and footer first, not masked by ledger error (m16).
     fireEvent.press(getByRole('button', { name: 'Record entry' }));
-    await waitFor(() => expect(getAllByText('Enter an amount above zero').length).toBeGreaterThan(0));
+    await waitFor(() => expect(getAllByText('Enter an amount above zero').length).toBeGreaterThanOrEqual(2));
     fireEvent.changeText(getByPlaceholderText('0.00'), '250');
     fireEvent.press(getByRole('button', { name: 'Record entry' }));
     await waitFor(() => expect(getAllByText('Pick which account paid').length).toBeGreaterThan(0));

@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   Card,
   Chip,
+  EmptyState,
+  ErrorState,
   ListItem,
   Screen,
   SectionHeader,
@@ -44,14 +47,16 @@ export default function EditAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const accountId = Number(id);
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const snackbar = useSnackbar();
 
   const editAccount = useEditAccount();
   const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
-  const { data: accounts, isLoading } = useGetAccounts();
+  const { data: accounts, isLoading, isError, refetch } = useGetAccounts();
   const { data: dynamicCategories } = useGetCategories();
 
   const account = accounts?.find((entry) => entry.id === accountId);
+  const editBlocked = isLoading || isError || !account;
 
   const nameRef = useRef('');
   const balanceRef = useRef('');
@@ -123,12 +128,39 @@ export default function EditAccountScreen() {
     );
   }
 
+  if (isError) {
+    return (
+      <Screen title="Edit account">
+        <ErrorState message="Could not load account details." onRetry={() => void refetch()} />
+      </Screen>
+    );
+  }
+
+  if (!account) {
+    return (
+      <Screen title="Edit account">
+        <EmptyState
+          icon="wallet-outline"
+          title="Account not found"
+          body="This account could not be loaded or may have been removed."
+          actionLabel="Go back"
+          onAction={() => router.back()}
+        />
+      </Screen>
+    );
+  }
+
   return (
-    <Screen
-      title={account?.name ?? 'Edit account'}
-      eyebrow="Chart of accounts"
-      right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <View style={{ flex: 1 }}>
+        <Screen
+          title={account.name}
+          eyebrow="Chart of accounts"
+          right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+        >
       <Card key={seededValues.key} padding={space.lg} style={{ gap: space.md }}>
         <TextField
           label="Account name"
@@ -195,14 +227,6 @@ export default function EditAccountScreen() {
         editMode
       />
 
-      <Button
-        label={editAccount.isPending ? 'Saving…' : 'Save changes'}
-        fullWidth
-        size="lg"
-        loading={editAccount.isPending}
-        onPress={() => void save()}
-      />
-
       <View style={{ marginTop: space.lg, paddingTop: space.lg, borderTopWidth: 1, borderTopColor: colors.border, gap: space.sm }}>
         <SectionHeader title="Danger zone" />
         <Button
@@ -211,6 +235,7 @@ export default function EditAccountScreen() {
           icon="trash-outline"
           accent={colors.expense}
           fullWidth
+          disabled={editBlocked || editAccount.isPending}
           onPress={confirmDelete}
         />
       </View>
@@ -275,5 +300,32 @@ export default function EditAccountScreen() {
       </Sheet>
       {hardDeleteSheet}
     </Screen>
+      </View>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          backgroundColor: colors.surface,
+          paddingHorizontal: space.lg,
+          paddingTop: space.sm,
+          paddingBottom: Math.max(insets.bottom, space.sm),
+          gap: space.xs,
+        }}
+      >
+        {error ? (
+          <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          label={editAccount.isPending ? 'Saving…' : 'Save changes'}
+          fullWidth
+          size="lg"
+          loading={editAccount.isPending}
+          disabled={editBlocked || editAccount.isPending}
+          onPress={() => void save()}
+        />
+      </View>
+    </KeyboardAvoidingView>
   );
 }
