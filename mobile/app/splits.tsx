@@ -70,6 +70,7 @@ export default function SplitsScreen() {
   const [quickPickSheet, setQuickPickSheet] = useState(false);
   const handledQuickAddRef = useRef(false);
   const [name, setName] = useState('');
+  const [groupErrors, setGroupErrors] = useState<{ name?: string; form?: string }>({});
   const [postingMode, setPostingMode] = useState<SplitPostingMode>('DRAFT');
   const [rows, setRows] = useState<MemberDraft[]>([emptyMember()]);
   const [pickRowIndex, setPickRowIndex] = useState<number | null>(null);
@@ -109,6 +110,7 @@ export default function SplitsScreen() {
 
   const resetForm = () => {
     setName('');
+    setGroupErrors({});
     setPostingMode('DRAFT');
     setRows([emptyMember()]);
   };
@@ -116,25 +118,26 @@ export default function SplitsScreen() {
   async function submit() {
     const groupName = name.trim();
     if (!groupName) {
-      notify('Name the group first');
+      setGroupErrors({ name: 'Name the group first' });
       return;
     }
     const filled = rows.filter((row) => row.name.trim() || (!isLocalMode && row.email.trim()));
     if (!isLocalMode && filled.some((row) => !row.name.trim() && row.email.trim())) {
-      notify('Give every invited person a name');
+      setGroupErrors({ form: 'Give every invited person a name' });
       return;
     }
     const badEmail = isLocalMode
       ? undefined
       : filled.find((row) => row.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email.trim()));
     if (badEmail) {
-      notify(`${badEmail.email.trim()} is not an email address`);
+      setGroupErrors({ form: `${badEmail.email.trim()} is not an email address` });
       return;
     }
     if (!isLocalMode && postingMode === 'APPROVE' && filled.some((row) => !row.email.trim())) {
-      notify('Approve-first mode requires every member to have a registered fynd.money email');
+      setGroupErrors({ form: 'Approve-first mode requires every member to have a registered fynd.money email' });
       return;
     }
+    setGroupErrors({});
 
     setBusy(true);
     try {
@@ -386,17 +389,36 @@ export default function SplitsScreen() {
             : 'You are added automatically. fynd.money users get a group invite; new emails get invited to join fynd.money first, then receive the group invite.'
         }
         footer={
-          <Button
-            label={busy ? 'Creating…' : 'Create group'}
-            onPress={submit}
-            loading={busy}
-            disabled={busy}
-            size="lg"
-          />
+          <View style={{ gap: space.xs }}>
+            {groupErrors.form ? (
+              <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+                {groupErrors.form}
+              </Text>
+            ) : null}
+            <Button
+              label={busy ? 'Creating…' : 'Create group'}
+              onPress={submit}
+              loading={busy}
+              disabled={busy}
+              size="lg"
+            />
+          </View>
         }
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
-          <TextField label="Group" placeholder="Goa trip" value={name} onChangeText={setName} autoFocus />
+          <TextField
+            label="Group"
+            placeholder="Goa trip"
+            value={name}
+            onChangeText={(next) => {
+              setName(next);
+              if (groupErrors.name && next.trim()) {
+                setGroupErrors((prev) => ({ ...prev, name: undefined }));
+              }
+            }}
+            error={groupErrors.name}
+            autoFocus
+          />
 
           <View style={{ gap: space.xs }}>
             <Text variant="caption" tone="muted">

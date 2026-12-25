@@ -286,7 +286,11 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   };
 
   const submitCreate = async () => {
-    if (!newName.trim() || busy) return;
+    if (busy) return;
+    if (!newName.trim()) {
+      setCreateError('Enter a name for this account or category.');
+      return;
+    }
     Keyboard.dismiss();
     setCreateError(null);
     setBusy(true);
@@ -476,7 +480,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
                 icon="checkmark"
                 onPress={() => void submitCreate()}
                 loading={busy}
-                disabled={!newName.trim() || busy}
+                disabled={busy}
               />
             </View>
           </View>

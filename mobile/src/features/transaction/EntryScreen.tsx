@@ -82,7 +82,7 @@ import { persistentKv } from '../../services/persistentKv';
 import * as SecureStore from '../../lib/secureStore';
 import { selectionHaptic } from '../../lib/haptics';
 import { formatHistoryChanges, historyActionLabel, historyActorLabel } from '../../lib/transactionHistory';
-import { transactionSourceDetail } from '../../lib/transactionSources';
+import { normalizeTransactionSource, transactionSourceDetail } from '../../lib/transactionSources';
 import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
 import { SourceBadge } from '../../components/SourceBadge';
 import { JournalView } from './JournalView';
@@ -1202,9 +1202,10 @@ export function EntryScreen({
   });
 
   const editBlocked = mode === 'edit' && (loading || loaded.isError || !loaded.data);
+  const loadedSource = loaded.data ? normalizeTransactionSource(loaded.data.source) : 'MANUAL';
   const isSystemGenerated =
     mode === 'edit' &&
-    Boolean(loaded.data && (loaded.data.source === 'OPENING' || loaded.data.source === 'RECURRING'));
+    Boolean(loaded.data && (loadedSource === 'OPENING' || loadedSource === 'RECURRING'));
 
   return (
     <KeyboardAvoidingView
@@ -1294,7 +1295,7 @@ export function EntryScreen({
                 </Text>
                 {isSystemGenerated ? (
                   <Text variant="caption" tone="warning">
-                    {loaded.data.source === 'OPENING'
+                    {loadedSource === 'OPENING'
                       ? 'Changing the amount or date shifts the starting balance for this account.'
                       : 'Changing the amount or date only updates this occurrence, not future recurring entries.'}
                   </Text>
@@ -1438,6 +1439,7 @@ export function EntryScreen({
                     keyboardType="decimal-pad"
                     returnKeyType="next"
                     amount
+                    error={attempted && amountValue <= 0n ? 'Enter an amount above zero' : undefined}
                     selectTextOnFocus={mode === 'edit'}
                     autoFocus={mode === 'create' && !duplicateId}
                   />
@@ -1664,7 +1666,7 @@ export function EntryScreen({
                           style={({ pressed }) => [
                             styles.lineAccountBtn,
                             {
-                              borderColor: colors.border,
+                              borderColor: attempted && !row.accountId ? colors.expense : colors.border,
                               backgroundColor: colors.surfaceStrong,
                               opacity: pressed ? 0.8 : 1,
                             },
@@ -1673,19 +1675,35 @@ export function EntryScreen({
                           <Ionicons
                             name={account ? iconForAccount(account) : 'add-circle-outline'}
                             size={17}
-                            color={account ? colors.primaryStrong : colors.mutedForeground}
+                            color={
+                              attempted && !row.accountId
+                                ? colors.expense
+                                : account
+                                  ? colors.primaryStrong
+                                  : colors.mutedForeground
+                            }
                           />
                           <View style={styles.flex}>
                             <Text
                               variant="label"
                               numberOfLines={1}
-                              color={account ? colors.foreground : colors.mutedForeground}
+                              color={
+                                attempted && !row.accountId
+                                  ? colors.expense
+                                  : account
+                                    ? colors.foreground
+                                    : colors.mutedForeground
+                              }
                             >
                               {account ? account.name : `Pick account (${index + 1})`}
                             </Text>
                             {account ? (
                               <Text variant="caption" tone="muted" numberOfLines={1}>
                                 {account.subType ?? TYPE_LABEL[account.type] ?? account.type}
+                              </Text>
+                            ) : attempted ? (
+                              <Text variant="caption" color={colors.expense} numberOfLines={1}>
+                                Required. Tap to pick a ledger.
                               </Text>
                             ) : null}
                           </View>

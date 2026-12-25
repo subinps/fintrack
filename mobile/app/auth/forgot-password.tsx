@@ -85,7 +85,17 @@ export default function ForgotPassword() {
       subtitle="Enter your email and we send a one-time link to set a new password."
       onBack={goBack}
       footer={
-        <Button label="Back to sign in" variant="ghost" fullWidth onPress={goBack} />
+        <>
+          <Button
+            label={loading ? 'Sending…' : 'Send reset link'}
+            size="lg"
+            fullWidth
+            loading={loading}
+            disabled={loading}
+            onPress={() => void handleReset()}
+          />
+          <Button label="Back to sign in" variant="ghost" fullWidth onPress={goBack} />
+        </>
       }
     >
       {error ? (
@@ -115,15 +125,6 @@ export default function ForgotPassword() {
         textContentType="emailAddress"
         returnKeyType="send"
         onSubmitEditing={() => void handleReset()}
-      />
-
-      <Button
-        label={loading ? 'Sending…' : 'Send reset link'}
-        size="lg"
-        fullWidth
-        loading={loading}
-        disabled={loading}
-        onPress={() => void handleReset()}
       />
     </AuthScaffold>
   );

@@ -44,6 +44,24 @@ export default function LocalSetup() {
       subtitle="Your ledger stays on this phone. You can connect a server later from Settings."
       icon="phone-portrait-outline"
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
+      footer={
+        <>
+          <Button
+            label={loading ? 'Setting up…' : 'Start with this device'}
+            size="lg"
+            fullWidth
+            loading={loading}
+            disabled={loading || !name.trim()}
+            onPress={() => void handleContinue()}
+          />
+          <Button
+            label="Back to sign in"
+            variant="ghost"
+            fullWidth
+            onPress={() => router.replace('/auth/login')}
+          />
+        </>
+      }
     >
       <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
         <Ionicons name="checkmark-circle-outline" size={18} color={colors.income} />
@@ -90,21 +108,6 @@ export default function LocalSetup() {
           Enter your name to continue.
         </Text>
       ) : null}
-
-      <Button
-        label={loading ? 'Setting up…' : 'Start with this device'}
-        size="lg"
-        fullWidth
-        loading={loading}
-        disabled={loading || !name.trim()}
-        onPress={() => void handleContinue()}
-      />
-      <Button
-        label="Back to sign in"
-        variant="ghost"
-        fullWidth
-        onPress={() => router.replace('/auth/login')}
-      />
     </AuthScaffold>
   );
 }

@@ -49,6 +49,8 @@ export default function AiMemoriesScreen() {
   const [saving, setSaving] = useState(false);
   const [editingRule, setEditingRule] = useState<string | null>(null);
   const [editRuleDraft, setEditRuleDraft] = useState('');
+  const [newRuleError, setNewRuleError] = useState<string | null>(null);
+  const [editRuleError, setEditRuleError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
 
   const paymentAccounts = useMemo(
@@ -137,7 +139,12 @@ export default function AiMemoriesScreen() {
 
   const handleSaveRule = async (textOverride?: string) => {
     const clean = (textOverride ?? newRule).trim();
-    if (!clean || saving) return;
+    if (saving) return;
+    if (!clean) {
+      setNewRuleError('Enter a rule instruction first.');
+      return;
+    }
+    setNewRuleError(null);
     setSaving(true);
     try {
       const next = await applyMobileMemoryMutations([{ action: 'save', text: clean }]);
@@ -155,6 +162,7 @@ export default function AiMemoriesScreen() {
     if (editingRule === text) {
       setEditingRule(null);
       setEditRuleDraft('');
+      setEditRuleError(null);
     }
     snackbar.show({ message: 'Removed from memory' });
   };
@@ -162,7 +170,11 @@ export default function AiMemoriesScreen() {
   const handleUpdateRule = async () => {
     if (!editingRule || updating) return;
     const clean = editRuleDraft.trim();
-    if (!clean) return;
+    if (!clean) {
+      setEditRuleError('Rule instruction cannot be blank.');
+      return;
+    }
+    setEditRuleError(null);
     if (clean === editingRule) {
       setEditingRule(null);
       return;
@@ -268,7 +280,11 @@ export default function AiMemoriesScreen() {
             label="New preference rule"
             placeholder="e.g. Always tag Swiggy orders as Food & Dining"
             value={newRule}
-            onChangeText={setNewRule}
+            onChangeText={(next) => {
+              setNewRule(next);
+              if (newRuleError && next.trim()) setNewRuleError(null);
+            }}
+            error={newRuleError ?? undefined}
             multiline
             returnKeyType="done"
           />
@@ -277,7 +293,7 @@ export default function AiMemoriesScreen() {
             icon="bulb-outline"
             fullWidth
             loading={saving}
-            disabled={!newRule.trim() || saving}
+            disabled={saving}
             onPress={() => void handleSaveRule()}
           />
 
@@ -372,20 +388,12 @@ export default function AiMemoriesScreen() {
           if (!updating) {
             setEditingRule(null);
             setEditRuleDraft('');
+            setEditRuleError(null);
           }
         }}
         title="Memory Rule"
         description="View the full instruction or edit how fynd.money AI applies it."
-      >
-        <View style={{ gap: space.md }}>
-          <TextField
-            label="Rule instruction"
-            placeholder="Write a categorization or account preference…"
-            value={editRuleDraft}
-            onChangeText={setEditRuleDraft}
-            multiline
-            autoFocus
-          />
+        footer={
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button
               label="Delete"
@@ -402,11 +410,26 @@ export default function AiMemoriesScreen() {
               variant="filled"
               icon="checkmark"
               loading={updating}
-              disabled={!editRuleDraft.trim() || updating}
+              disabled={updating}
               onPress={() => void handleUpdateRule()}
               style={{ flex: 1 }}
             />
           </View>
+        }
+      >
+        <View style={{ gap: space.md }}>
+          <TextField
+            label="Rule instruction"
+            placeholder="Write a categorization or account preference…"
+            value={editRuleDraft}
+            onChangeText={(next) => {
+              setEditRuleDraft(next);
+              if (editRuleError && next.trim()) setEditRuleError(null);
+            }}
+            error={editRuleError ?? undefined}
+            multiline
+            autoFocus
+          />
         </View>
       </Sheet>
     </Screen>

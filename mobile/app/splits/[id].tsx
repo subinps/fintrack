@@ -169,6 +169,7 @@ export default function SplitGroupScreen() {
 
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
+  const [memberErrors, setMemberErrors] = useState<{ name?: string; email?: string }>({});
   const [memberAccountMode, setMemberAccountMode] = useState<'new' | 'existing' | 'none'>('new');
   const [memberAccountId, setMemberAccountId] = useState<number | null>(null);
   const [groupSettingsSheet, setGroupSettingsSheet] = useState(false);
@@ -188,6 +189,7 @@ export default function SplitGroupScreen() {
   const [toRemove, setToRemove] = useState<{ id: string; name: string } | null>(null);
   const [settleTarget, setSettleTarget] = useState<SettleTarget | null>(null);
   const [settleAmount, setSettleAmount] = useState('');
+  const [settleError, setSettleError] = useState<string | null>(null);
   const [settleMode, setSettleMode] = useState<'LEDGER' | 'MARK'>('MARK');
   const [settleAccountId, setSettleAccountId] = useState<number | null>(null);
 
@@ -372,14 +374,15 @@ export default function SplitGroupScreen() {
     if (!group.data) return;
     const trimmed = memberName.trim();
     if (!trimmed) {
-      notify('Enter a name');
+      setMemberErrors({ name: 'Enter a name' });
       return;
     }
     const emailTrimmed = isLocalMode ? '' : memberEmail.trim();
     if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
-      notify('Enter a valid email address');
+      setMemberErrors({ email: 'Enter a valid email address' });
       return;
     }
+    setMemberErrors({});
     setBusy(true);
     try {
       await addMember.mutateAsync({
@@ -406,15 +409,16 @@ export default function SplitGroupScreen() {
     if (!group.data) return;
     const amountPaise = majorToMinor(settleAmount || '0', currency);
     if (Number(amountPaise) <= 0) {
-      notify('Enter an amount above zero');
+      setSettleError('Enter an amount above zero');
       return;
     }
     const ledger = settleMode === 'LEDGER';
     const chosen = accounts.find((account) => account.id === settleAccountId) ?? null;
     if (ledger && !chosen) {
-      notify('Pick the account the payment went through');
+      setSettleError('Pick the account the payment went through');
       return;
     }
+    setSettleError(null);
     try {
       await settle.mutateAsync({
         groupId: group.data.id,
@@ -1714,7 +1718,17 @@ export default function SplitGroupScreen() {
         }
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
-          <TextField label="Name" placeholder="Asha" value={memberName} onChangeText={setMemberName} autoFocus />
+          <TextField
+            label="Name"
+            placeholder="Asha"
+            value={memberName}
+            onChangeText={(next) => {
+              setMemberName(next);
+              if (memberErrors.name && next.trim()) setMemberErrors((prev) => ({ ...prev, name: undefined }));
+            }}
+            error={memberErrors.name}
+            autoFocus
+          />
           {!isLocalMode ? (
             <TextField
               label={
@@ -1724,7 +1738,11 @@ export default function SplitGroupScreen() {
               }
               placeholder="asha@example.com"
               value={memberEmail}
-              onChangeText={setMemberEmail}
+              onChangeText={(next) => {
+                setMemberEmail(next);
+                if (memberErrors.email) setMemberErrors((prev) => ({ ...prev, email: undefined }));
+              }}
+              error={memberErrors.email}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -1786,7 +1804,10 @@ export default function SplitGroupScreen() {
 
       <Sheet
         visible={settleTarget !== null}
-        onClose={() => setSettleTarget(null)}
+        onClose={() => {
+          setSettleTarget(null);
+          setSettleError(null);
+        }}
         title={
           settleTarget?.fromId === me?.id
             ? 'Pay someone back'
@@ -1800,13 +1821,20 @@ export default function SplitGroupScreen() {
             : undefined
         }
         footer={
-          <Button
-            label={settleMode === 'LEDGER' ? 'Settle & post' : 'Settle in group'}
-            onPress={() => settleTarget && recordSettlement(settleTarget)}
-            loading={settle.isPending}
-            disabled={settle.isPending}
-            size="lg"
-          />
+          <View style={{ gap: space.xs }}>
+            {settleError ? (
+              <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+                {settleError}
+              </Text>
+            ) : null}
+            <Button
+              label={settleMode === 'LEDGER' ? 'Settle & post' : 'Settle in group'}
+              onPress={() => settleTarget && recordSettlement(settleTarget)}
+              loading={settle.isPending}
+              disabled={settle.isPending}
+              size="lg"
+            />
+          </View>
         }
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
@@ -1814,7 +1842,11 @@ export default function SplitGroupScreen() {
             <TextField
               label={settleTarget?.fromId === me?.id ? 'Amount paid' : 'Amount received'}
               value={settleAmount}
-              onChangeText={setSettleAmount}
+              onChangeText={(next) => {
+                setSettleAmount(next);
+                if (settleError) setSettleError(null);
+              }}
+              error={settleError ?? undefined}
               keyboardType="decimal-pad"
               autoFocus
             />

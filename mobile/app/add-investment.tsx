@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   Card,
@@ -39,6 +40,7 @@ export default function AddInvestmentScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const tickerSearch = useSearchTickers(searchTerm);
@@ -135,11 +137,16 @@ export default function AddInvestmentScreen() {
   };
 
   return (
-    <Screen
-      title="New investment"
-      eyebrow="Portfolio"
-      right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <View style={{ flex: 1 }}>
+        <Screen
+          title="New investment"
+          eyebrow="Portfolio"
+          right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+        >
       <Card padding={space.xl} style={{ gap: space.xs }}>
         <Text variant="eyebrow" tone="muted">
           INVESTED VALUE
@@ -265,16 +272,35 @@ export default function AddInvestmentScreen() {
         </View>
       </View>
 
-      <Button
-        label={addInvestment.isPending ? 'Saving…' : 'Add to portfolio'}
-        fullWidth
-        size="lg"
-        loading={addInvestment.isPending}
-        onPress={() => void save()}
-      />
       <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
         Prices refresh from the market feed; the buy price stays as your cost basis.
       </Text>
     </Screen>
+      </View>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          backgroundColor: colors.surface,
+          paddingHorizontal: space.lg,
+          paddingTop: space.sm,
+          paddingBottom: Math.max(insets.bottom, space.sm),
+          gap: space.xs,
+        }}
+      >
+        {error ? (
+          <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          label={addInvestment.isPending ? 'Saving…' : 'Add to portfolio'}
+          fullWidth
+          size="lg"
+          loading={addInvestment.isPending}
+          onPress={() => void save()}
+        />
+      </View>
+    </KeyboardAvoidingView>
   );
 }

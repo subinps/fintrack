@@ -32,6 +32,7 @@ export default function CategoriesScreen() {
 
   const [type, setType] = useState<CategoryType>('ASSET');
   const [draft, setDraft] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
 
   const rows = useMemo(
     () =>
@@ -47,7 +48,11 @@ export default function CategoriesScreen() {
   );
 
   const handleAdd = async () => {
-    if (!draft.trim()) return;
+    if (!draft.trim()) {
+      setNameError('Enter a category name.');
+      return;
+    }
+    setNameError(null);
     try {
       await addCategory.mutateAsync({ name: draft.trim(), type });
       setDraft('');
@@ -85,7 +90,11 @@ export default function CategoriesScreen() {
           <View style={{ flex: 1 }}>
             <TextField
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(next) => {
+                setDraft(next);
+                if (nameError && next.trim()) setNameError(null);
+              }}
+              error={nameError ?? undefined}
               placeholder={`New ${type.toLowerCase()} category`}
               onSubmitEditing={() => void handleAdd()}
               returnKeyType="done"
@@ -96,7 +105,6 @@ export default function CategoriesScreen() {
             icon="add"
             size="md"
             loading={addCategory.isPending}
-            disabled={!draft.trim()}
             onPress={() => void handleAdd()}
           />
         </Card>

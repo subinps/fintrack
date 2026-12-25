@@ -562,7 +562,19 @@ export default function ConnectAiScreen() {
           setEditing(null);
         }}
         title={editing ? 'Edit token' : 'New token'}
-        description={editing ? 'Updates apply immediately.' : 'Start read-only or draft writes.'}
+        description={
+          editing
+            ? 'Updates apply immediately.'
+            : 'Start read-only or draft writes.'
+        }
+        footer={
+          <Button
+            label={editing ? 'Save' : 'Create token'}
+            fullWidth
+            loading={createToken.isPending || updateToken.isPending}
+            onPress={() => void submitForm()}
+          />
+        }
       >
         <View style={{ gap: space.md }}>
           <TextField label="Name" value={name} onChangeText={setName} placeholder="e.g. Claude Desktop" autoFocus />
@@ -658,12 +670,6 @@ export default function ConnectAiScreen() {
               emptyApplyLabel="All accounts"
             />
           ) : null}
-          <Button
-            label={editing ? 'Save' : 'Create token'}
-            fullWidth
-            loading={createToken.isPending || updateToken.isPending}
-            onPress={() => void submitForm()}
-          />
         </View>
       </Sheet>
 
@@ -672,6 +678,38 @@ export default function ConnectAiScreen() {
         onClose={closeStepUpPrompt}
         title="Confirm it's you"
         description="Token changes need a fresh identity check. Enter your password, or use a code emailed to you."
+        footer={
+          <View style={{ gap: space.xs }}>
+            <Button
+              label="Verify and continue"
+              fullWidth
+              loading={stepUpBusy}
+              disabled={stepUpChallengeId ? stepUpOtp.trim().length < 6 : stepUpPassword.length === 0}
+              onPress={() => void confirmStepUp()}
+            />
+            {stepUpChallengeId ? (
+              <Button
+                label="Use password instead"
+                variant="ghost"
+                fullWidth
+                disabled={stepUpBusy}
+                onPress={() => {
+                  setStepUpChallengeId(null);
+                  setStepUpOtp('');
+                  setStepUpError(null);
+                }}
+              />
+            ) : (
+              <Button
+                label="Email me a code instead"
+                variant="ghost"
+                fullWidth
+                loading={stepUpBusy}
+                onPress={() => void sendStepUpOtp()}
+              />
+            )}
+          </View>
+        }
       >
         <View style={{ gap: space.md }}>
           {stepUpChallengeId ? (
@@ -699,34 +737,6 @@ export default function ConnectAiScreen() {
               {stepUpError}
             </Text>
           ) : null}
-          <Button
-            label="Verify and continue"
-            fullWidth
-            loading={stepUpBusy}
-            disabled={stepUpChallengeId ? stepUpOtp.trim().length < 6 : stepUpPassword.length === 0}
-            onPress={() => void confirmStepUp()}
-          />
-          {stepUpChallengeId ? (
-            <Button
-              label="Use password instead"
-              variant="ghost"
-              fullWidth
-              disabled={stepUpBusy}
-              onPress={() => {
-                setStepUpChallengeId(null);
-                setStepUpOtp('');
-                setStepUpError(null);
-              }}
-            />
-          ) : (
-            <Button
-              label="Email me a code instead"
-              variant="ghost"
-              fullWidth
-              loading={stepUpBusy}
-              onPress={() => void sendStepUpOtp()}
-            />
-          )}
         </View>
       </Sheet>
     </Screen>

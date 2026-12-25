@@ -377,6 +377,14 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
         isLogin ? (
           <>
             <Button
+              label={loading ? 'Signing in…' : 'Sign in'}
+              size="lg"
+              fullWidth
+              loading={loading}
+              disabled={loading || googleLoading}
+              onPress={() => void handleLogin()}
+            />
+            <Button
               label="Create an account"
               variant="outline"
               fullWidth
@@ -400,21 +408,31 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
             </View>
           </>
         ) : (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel="Already have an account, sign in"
-            disabled={waveActive}
-            onPress={() => switchModeWithWave('login')}
-            style={({ pressed }) => [styles.centerLink, { opacity: pressed ? 0.6 : 1 }]}
-            android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-          >
-            <Text variant="label" tone="muted">
-              Already have an account?{' '}
-              <Text variant="label" color={colors.primaryStrong}>
-                Sign in
+          <>
+            <Button
+              label={loading ? 'Creating…' : 'Create account'}
+              size="lg"
+              fullWidth
+              loading={loading}
+              disabled={loading || googleLoading}
+              onPress={() => void handleSignUp()}
+            />
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Already have an account, sign in"
+              disabled={waveActive}
+              onPress={() => switchModeWithWave('login')}
+              style={({ pressed }) => [styles.centerLink, { opacity: pressed ? 0.6 : 1 }]}
+              android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+            >
+              <Text variant="label" tone="muted">
+                Already have an account?{' '}
+                <Text variant="label" color={colors.primaryStrong}>
+                  Sign in
+                </Text>
               </Text>
-            </Text>
-          </Pressable>
+            </Pressable>
+          </>
         )
       }
     >
@@ -615,55 +633,40 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
           </Animated.View>
         ) : null}
 
-        <Animated.View
-          key={`field-actions-${mode}`}
-          entering={reduceMotion ? undefined : FadeInDown.delay(isLogin ? 110 : 180).duration(220)}
-          style={styles.actionsStack}
-        >
-          <Button
-            label={
-              isLogin
-                ? loading
-                  ? 'Signing in…'
-                  : 'Sign in'
-                : loading
-                  ? 'Creating…'
-                  : 'Create account'
-            }
-            size="lg"
-            fullWidth
-            loading={loading}
-            disabled={loading || googleLoading}
-            onPress={() => void (isLogin ? handleLogin() : handleSignUp())}
-          />
+        {googleEnabled || (isLogin && smtpConfigured) ? (
+          <Animated.View
+            key={`field-actions-${mode}`}
+            entering={reduceMotion ? undefined : FadeInDown.delay(isLogin ? 110 : 180).duration(220)}
+            style={styles.actionsStack}
+          >
+            {googleEnabled ? (
+              <Button
+                label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+                variant="outline"
+                size="lg"
+                fullWidth
+                icon="logo-google"
+                loading={googleLoading}
+                disabled={loading || googleLoading}
+                onPress={() => void handleGoogleAuth()}
+              />
+            ) : null}
 
-          {googleEnabled ? (
-            <Button
-              label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
-              variant="outline"
-              size="lg"
-              fullWidth
-              icon="logo-google"
-              loading={googleLoading}
-              disabled={loading || googleLoading}
-              onPress={() => void handleGoogleAuth()}
-            />
-          ) : null}
-
-          {isLogin && smtpConfigured ? (
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel="Forgot password"
-              onPress={() => router.push('/auth/forgot-password')}
-              style={({ pressed }) => [styles.forgotLink, { minHeight: 48, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
-              android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-            >
-              <Text variant="label" color={colors.primaryStrong}>
-                Forgot password?
-              </Text>
-            </Pressable>
-          ) : null}
-        </Animated.View>
+            {isLogin && smtpConfigured ? (
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Forgot password"
+                onPress={() => router.push('/auth/forgot-password')}
+                style={({ pressed }) => [styles.forgotLink, { minHeight: 48, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
+                android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+              >
+                <Text variant="label" color={colors.primaryStrong}>
+                  Forgot password?
+                </Text>
+              </Pressable>
+            ) : null}
+          </Animated.View>
+        ) : null}
       </View>
 
       <Dialog
