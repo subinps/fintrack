@@ -222,8 +222,13 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       if (code === 'PASSWORD_NOT_SET') {
         setPasswordSetupEmail(email.trim());
         setErrors({ general: message });
-      } else if (status === 403 && String(message).includes('verify')) {
-        showAlert('Email not verified', 'Please verify your email address to sign in.', [
+      } else if (
+        code === 'EMAIL_NOT_VERIFIED' ||
+        (status === 403 && /verif|confirm.*email/i.test(String(message)))
+      ) {
+        const verifyMsg = 'Please verify your email address before signing in.';
+        setErrors({ general: verifyMsg });
+        showAlert('Verify your email', verifyMsg, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Resend email', onPress: handleResendVerification },
         ]);

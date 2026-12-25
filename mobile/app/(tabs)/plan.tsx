@@ -433,7 +433,23 @@ function PlanScreenContent() {
                       <View style={{ flex: 1, minWidth: 150, gap: 2 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
                           <Text variant="eyebrow" tone="muted">
-                            {activePlan.monthKey} · {activePlan.mode} PLAN
+                            {(() => {
+                              const [yr, mo] = activePlan.monthKey.split('-').map(Number);
+                              const monthLabel =
+                                Number.isFinite(yr) && Number.isFinite(mo) && mo >= 1 && mo <= 12
+                                  ? new Date(yr, mo - 1, 1).toLocaleDateString(locale, {
+                                      month: 'long',
+                                      year: 'numeric',
+                                    })
+                                  : activePlan.monthKey;
+                              const modeLabel =
+                                activePlan.mode === 'PERCENT'
+                                  ? 'Percent plan'
+                                  : activePlan.mode === 'FIXED'
+                                    ? 'Fixed plan'
+                                    : 'Mixed plan';
+                              return `${monthLabel} · ${modeLabel}`;
+                            })()}
                           </Text>
                           <InfoButton topic="budgetPlans" size="xs" />
                         </View>
