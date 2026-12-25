@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, UIManager, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -293,23 +292,8 @@ export default function ReportsScreen() {
             style={{
               gap: space.sm,
               overflow: 'hidden',
-              borderColor: alpha(
-                decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense,
-                0.22,
-              ),
             }}
           >
-            <LinearGradient
-              colors={[
-                alpha(decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense, 0.13),
-                alpha(colors.primary, 0.05),
-                'transparent',
-              ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
             <Text variant="eyebrow" tone="muted">
               NET PROFIT
             </Text>
@@ -403,16 +387,8 @@ export default function ReportsScreen() {
             style={{
               gap: space.sm,
               overflow: 'hidden',
-              borderColor: alpha(colors.assets, 0.22),
             }}
           >
-            <LinearGradient
-              colors={[alpha(colors.assets, 0.13), alpha(colors.primary, 0.05), 'transparent']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
             <Text variant="eyebrow" tone="muted">
               NET WORTH AS OF{' '}
               {new Date(balance.data.asOf).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
@@ -502,23 +478,8 @@ export default function ReportsScreen() {
             style={{
               gap: space.sm,
               overflow: 'hidden',
-              borderColor: alpha(
-                decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense,
-                0.22,
-              ),
             }}
           >
-            <LinearGradient
-              colors={[
-                alpha(decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense, 0.13),
-                alpha(colors.primary, 0.05),
-                'transparent',
-              ]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
             <Text variant="eyebrow" tone="muted">
               NET CASH MOVEMENT
             </Text>

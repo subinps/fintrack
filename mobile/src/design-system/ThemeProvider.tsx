@@ -606,6 +606,23 @@ export function useTheme(): ThemeValue {
   return value;
 }
 
+/** Temporarily reveal masked figures inside a detail sheet when global Hide Balances is active. */
+export function LocalPrivacyScope({
+  revealed,
+  children,
+}: {
+  revealed: boolean;
+  children: React.ReactNode;
+}) {
+  const current = useTheme();
+  const scoped = useMemo(
+    () => (revealed && current.privacy ? { ...current, privacy: false } : current),
+    [current, revealed],
+  );
+  if (!revealed || !current.privacy) return <>{children}</>;
+  return <ThemeContext.Provider value={scoped}>{children}</ThemeContext.Provider>;
+}
+
 /** Money strings render as dots while privacy mode is on; charts and lists respect it too. */
 export function usePrivate<T>(value: T): T | string {
   const { privacy } = useTheme();

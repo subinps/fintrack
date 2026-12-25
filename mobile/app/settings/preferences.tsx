@@ -15,7 +15,7 @@ import {
   type StartTab,
 } from '../../src/design-system';
 import { CURRENCIES, type CurrencyCode } from '../../src/design-system/ThemeProvider';
-import { space } from '../../src/design-system/tokens';
+import { space, switchColors } from '../../src/design-system/tokens';
 import { formatPaise, type NumberSystem } from '../../src/lib/money';
 import { selectionHaptic } from '../../src/lib/haptics';
 
@@ -34,6 +34,7 @@ export default function PreferencesSettingsScreen() {
   const snackbar = useSnackbar();
   const {
     colors,
+    dark,
     startTab,
     setStartTab,
     currency,
@@ -144,8 +145,7 @@ export default function PreferencesSettingsScreen() {
                   setHapticsEnabled(next);
                   if (next) void selectionHaptic();
                 }}
-                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                thumbColor={colors.onPrimary}
+                {...switchColors(colors, dark, hapticsEnabled)}
               />
             }
             divider
@@ -163,8 +163,7 @@ export default function PreferencesSettingsScreen() {
                   void selectionHaptic();
                   togglePrivacy();
                 }}
-                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                thumbColor={colors.onPrimary}
+                {...switchColors(colors, dark, privacy)}
               />
             }
           />

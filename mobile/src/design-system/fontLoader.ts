@@ -106,3 +106,11 @@ export function ensureFontPresetLoaded(preset: FontPreset): Promise<boolean> {
   inflightPresets.set(preset, job);
   return job;
 }
+
+export async function ensureAllFontPresetsLoaded(): Promise<void> {
+  await Promise.all(
+    (Object.keys(PRESET_FONT_ASSETS) as FontPreset[]).map((preset) =>
+      ensureFontPresetLoaded(preset).catch(() => false),
+    ),
+  );
+}

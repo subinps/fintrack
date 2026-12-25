@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, useTheme } from '../design-system';
 import { alpha, radius, space } from '../design-system/tokens';
+import { claimUpdatePrompt, releaseUpdatePrompt } from '../lib/updatePromptLock';
 import { applyOtaUpdate, checkAndFetchOtaUpdate, getOtaDiagnostics } from '../services/otaUpdates';
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
@@ -36,7 +37,7 @@ export function OtaUpdatePrompt() {
     lastCheckRef.current = now;
 
     const result = await checkAndFetchOtaUpdate();
-    if (result.status === 'downloaded') {
+    if (result.status === 'downloaded' && claimUpdatePrompt('ota')) {
       setDismissed(false);
       setUpdateReady(true);
     }
@@ -95,10 +96,10 @@ export function OtaUpdatePrompt() {
           <Ionicons name="sparkles-outline" size={16} color={colors.primaryStrong} />
         </View>
         <View style={styles.textWrap}>
-          <Text variant="label" numberOfLines={2}>
+          <Text variant="label" numberOfLines={3}>
             Update ready · {versionLabel}
           </Text>
-          <Text variant="caption" tone="muted" numberOfLines={2}>
+          <Text variant="caption" tone="muted" numberOfLines={3}>
             Restart to apply the latest changes
           </Text>
         </View>
@@ -107,7 +108,10 @@ export function OtaUpdatePrompt() {
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Dismiss update prompt"
-            onPress={() => setDismissed(true)}
+            onPress={() => {
+              releaseUpdatePrompt('ota');
+              setDismissed(true);
+            }}
             style={styles.laterBtn}
           >
             <Text variant="caption" tone="muted" style={{ fontWeight: '600' }}>

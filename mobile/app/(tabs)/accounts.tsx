@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
   Card,
@@ -129,13 +128,6 @@ function AccountsScreenContent() {
             />
           ) : null}
           <Card padding={space.xl} style={{ gap: space.xs }} onPress={() => router.push('/reports')} accessibilityLabel="Open balance sheet report">
-            <LinearGradient
-              colors={[alpha(colors.primary, dark ? 0.16 : 0.08), 'transparent']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-              pointerEvents="none"
-            />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text variant="eyebrow" tone="muted">
                 AVAILABLE BALANCE

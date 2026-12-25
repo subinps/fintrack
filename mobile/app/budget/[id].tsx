@@ -14,6 +14,7 @@ import {
   IconButton,
   InfoButton,
   ListItem,
+  LocalPrivacyScope,
   MeterRow,
   Money,
   ProgressBar,
@@ -49,7 +50,7 @@ import { categoryLabel, defaultCategoryRows, slugify } from '../../src/lib/categ
 export default function BudgetDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, privacy } = useTheme();
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
@@ -57,6 +58,7 @@ export default function BudgetDetailScreen() {
   const accountsQuery = useGetAccounts();
   const txFeed = useTransactionFeed({ limit: 300 });
   const [inspectItem, setInspectItem] = useState<BudgetItemStatus | null>(null);
+  const [inspectRevealed, setInspectRevealed] = useState(false);
   const budget = useMemo(() => budgets.data?.find((row) => row.id === id), [budgets.data, id]);
   const otherBudgets = useMemo(() => (budgets.data ?? []).filter((row) => row.id !== id), [budgets.data, id]);
   const activeAccounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
@@ -464,7 +466,10 @@ export default function BudgetDetailScreen() {
         return (
           <Sheet
             visible
-            onClose={() => setInspectItem(null)}
+            onClose={() => {
+              setInspectRevealed(false);
+              setInspectItem(null);
+            }}
             title={inspectItem.name}
             description={`${matchingTx.length} ${matchingTx.length === 1 ? 'entry' : 'entries'} this period`}
             height="80%"
@@ -478,6 +483,7 @@ export default function BudgetDetailScreen() {
                     style={{ flex: 1 }}
                     onPress={() => {
                       const targetId = inspectItem.accountId!;
+                      setInspectRevealed(false);
                       setInspectItem(null);
                       router.push(`/ledger/${targetId}`);
                     }}
@@ -489,6 +495,7 @@ export default function BudgetDetailScreen() {
                   style={{ flex: 1 }}
                   onPress={() => {
                     const target = inspectItem;
+                    setInspectRevealed(false);
                     setInspectItem(null);
                     openEditItem(target);
                   }}
@@ -497,6 +504,18 @@ export default function BudgetDetailScreen() {
             }
           >
             <View style={{ gap: space.md }}>
+              {privacy ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                  <Chip
+                    label={inspectRevealed ? 'Hide balances' : 'Tap to reveal'}
+                    icon={inspectRevealed ? 'eye-off-outline' : 'eye-outline'}
+                    compact
+                    selected={inspectRevealed}
+                    onPress={() => setInspectRevealed((v) => !v)}
+                  />
+                </View>
+              ) : null}
+              <LocalPrivacyScope revealed={inspectRevealed}>
               <Card padding={space.lg} style={{ gap: space.sm }}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
                   <Money value={itemSpent} size="h1" />
@@ -540,6 +559,7 @@ export default function BudgetDetailScreen() {
                   })}
                 </Card>
               )}
+              </LocalPrivacyScope>
             </View>
           </Sheet>
         );

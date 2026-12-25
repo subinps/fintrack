@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   AppBarAction,
@@ -217,16 +216,8 @@ function HomeScreenContent() {
             padding: compact ? space.lg : space.xl,
             gap: compact ? space.md : space.lg,
           },
-          shadow(1),
         ]}
       >
-        <LinearGradient
-          colors={[alpha(colors.primary, dark ? 0.16 : 0.08), 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.7 }}
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
         <View style={styles.heroTop}>
           <Pressable
             accessibilityRole="button"

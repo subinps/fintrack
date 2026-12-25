@@ -34,7 +34,8 @@ import {
   type TextSizePreset,
   type ThemeMode,
 } from '../src/design-system';
-import { alpha, radius, space } from '../src/design-system/tokens';
+import { alpha, radius, space, switchColors } from '../src/design-system/tokens';
+import { ensureAllFontPresetsLoaded } from '../src/design-system/fontLoader';
 import { selectionHaptic } from '../src/lib/haptics';
 import { formatPaise, type NumberSystem } from '../src/lib/money';
 import {
@@ -193,6 +194,7 @@ export default function SetupModulesScreen() {
 
   const {
     colors,
+    dark,
     mode,
     setMode,
     accent,
@@ -567,8 +569,7 @@ export default function SetupModulesScreen() {
                         accessibilityLabel={`${mod.title} module`}
                         value={on}
                         onValueChange={(next) => toggleModule(mod.id, next)}
-                        trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                        thumbColor={colors.onPrimary}
+                        {...switchColors(colors, dark, on)}
                       />
                     }
                   />
@@ -777,9 +778,13 @@ export default function SetupModulesScreen() {
                   <Chip
                     key={entry.id}
                     label={entry.label}
+                    labelFontFamily={entry.set.semibold}
                     compact
                     selected={fontPreset === entry.id}
-                    onPress={() => setFontPreset(entry.id)}
+                    onPress={() => {
+                      void ensureAllFontPresetsLoaded();
+                      setFontPreset(entry.id);
+                    }}
                   />
                 ))}
               </ChipRow>
@@ -1163,8 +1168,7 @@ export default function SetupModulesScreen() {
                       accessibilityLabel="Haptic feedback"
                       value={hapticsEnabled}
                       onValueChange={setHapticsEnabled}
-                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                      thumbColor={colors.onPrimary}
+                      {...switchColors(colors, dark, hapticsEnabled)}
                     />
                   }
                 />
@@ -1182,8 +1186,7 @@ export default function SetupModulesScreen() {
                       accessibilityLabel="Smooth animations"
                       value={motionPreference !== 'reduce'}
                       onValueChange={(on) => setMotionPreference(on ? 'system' : 'reduce')}
-                      trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                      thumbColor={colors.onPrimary}
+                      {...switchColors(colors, dark, motionPreference !== 'reduce')}
                     />
                   }
                 />

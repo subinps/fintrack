@@ -1831,7 +1831,7 @@ export function GoalFormSheet({
               <Chip label="6 months" compact onPress={() => setMonthsOut(6)} />
               <Chip label="1 year" compact onPress={() => setMonthsOut(12)} />
               <Chip label="3 years" compact onPress={() => setMonthsOut(36)} />
-              {targetDate ? <Chip label="Clear" icon="close" compact onPress={() => setTargetDate('')} /> : null}
+              <Chip label="Clear" icon="close" compact disabled={!targetDate} onPress={() => setTargetDate('')} />
             </ChipRow>
             <TextField
               placeholder="YYYY-MM-DD"

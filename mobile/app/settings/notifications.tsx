@@ -34,7 +34,7 @@ import {
 import { selectionHaptic } from '../../src/lib/haptics';
 import { logError } from '../../src/lib/logError';
 
-const REMINDER_TITLE = 'Time to track your finances! 💰';
+const REMINDER_TITLE = 'Time to track your finances!';
 const formatTime = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export default function NotificationsSettingsScreen() {

@@ -5,6 +5,7 @@ import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 import { useAuth } from '../context/AuthContext';
 import { useAlert } from '../context/AlertContext';
+import { claimUpdatePrompt, releaseUpdatePrompt } from '../lib/updatePromptLock';
 import { evaluateUpdate, type AppVersionsPayload } from '../services/appVersion';
 
 const DISMISSED_VERSION_KEY = 'dismissed_update_version';
@@ -38,20 +39,23 @@ export function AppVersionPrompt() {
                 }
                 const notes = decision.notes ? `\n\n${decision.notes}` : '';
                 if (decision.kind === 'required') {
+                    if (!claimUpdatePrompt('store', { force: true })) return;
                     showAlert(
                         'Update required',
                         `This version of fynd.money (${current}) is no longer supported. Update to ${decision.latest} to keep using your server.${notes}`,
-                        [{ text: 'OK' }],
+                        [{ text: 'OK', onPress: () => releaseUpdatePrompt('store') }],
                     );
                 } else {
+                    if (!claimUpdatePrompt('store')) return;
                     showAlert(
                         'Update available',
                         `fynd.money ${decision.latest} is available. You're on ${current}.${notes}`,
                         [
-                            { text: 'Later', style: 'cancel' },
+                            { text: 'Later', style: 'cancel', onPress: () => releaseUpdatePrompt('store') },
                             {
                                 text: 'Dismiss',
                                 onPress: () => {
+                                    releaseUpdatePrompt('store');
                                     void SecureStore.setItemAsync(DISMISSED_VERSION_KEY, decision.latest).catch(
                                         () => undefined,
                                     );

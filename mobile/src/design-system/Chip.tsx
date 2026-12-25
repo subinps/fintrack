@@ -22,6 +22,7 @@ export interface ChipProps {
   field?: boolean;
   trailing?: string;
   accessibilityLabel?: string;
+  labelFontFamily?: string;
 }
 
 /**
@@ -41,6 +42,7 @@ export const Chip = React.memo(function Chip({
   field,
   trailing,
   accessibilityLabel,
+  labelFontFamily,
 }: ChipProps) {
   const { colors, screenWidth, dark, reduceMotion } = useTheme();
   const isCompactPhone = screenWidth < 360;
@@ -130,7 +132,10 @@ export const Chip = React.memo(function Chip({
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.86}
-          style={field ? styles.fieldLabel : styles.label}
+          style={[
+            field ? styles.fieldLabel : styles.label,
+            labelFontFamily ? { fontFamily: labelFontFamily } : null,
+          ]}
         >
           {label}
         </Text>

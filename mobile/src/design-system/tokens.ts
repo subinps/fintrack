@@ -576,6 +576,13 @@ export const hit = {
   icon: 48,
 } as const;
 
+export function switchColors(colors: Colors, dark: boolean, value: boolean) {
+  return {
+    trackColor: { false: colors.surfaceStrong, true: colors.primarySolid },
+    thumbColor: value ? colors.onPrimary : dark ? colors.foreground : colors.card,
+  };
+}
+
 /**
  * Bottom scroll clearance so the last row can scroll clear of the floating
  * controls. Tab scenes stack the Add FAB (16 offset + 56 tall) and the

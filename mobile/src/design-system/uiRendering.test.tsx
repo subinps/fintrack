@@ -6,7 +6,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { ThemeProvider } from './ThemeProvider';
+import { ThemeProvider, LocalPrivacyScope } from './ThemeProvider';
 import { SnackbarProvider, useSnackbar } from './Snackbar';
 import { AppBar } from './AppBar';
 import { Button, IconButton } from './Button';
@@ -34,10 +34,12 @@ import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
-import { COLORS, floatingClearance, hit, resolveSelectedIcon, space, typeScale } from './tokens';
+import { COLORS, floatingClearance, hit, resolveSelectedIcon, space, switchColors, typeScale } from './tokens';
+import { DrilldownSheet } from '../components/DrilldownSheet';
+import { claimUpdatePrompt, releaseUpdatePrompt, resetUpdatePromptLockForTest } from '../lib/updatePromptLock';
 import { useDeleteTransaction } from '../hooks/useQueries';
 import { computeScaledFontMetrics } from './Text';
-import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow, abbreviateCategoryLabel } from './Charts';
+import { ChartBars, ChartDonut, ChartLegend, ChartLine, ChartPillHistogram, ChartRingsRow, abbreviateCategoryLabel } from './Charts';
 import { ChoiceCard, StaggerView, StepProgress } from './ChoiceCard';
 import { Card, GroupedItem, groupPosition, groupRadiusStyle } from './Card';
 import { InfoButton } from './InfoButton';
@@ -1504,7 +1506,7 @@ describe('UI rendering and native interaction components', () => {
     } as never);
 
     try {
-      const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
+      const { getByLabelText, getByRole, getByText, queryByText } = wrap(<SettingsScreen />);
       // Hub opens on the anchored Daily rail category with its items visible immediately.
       await waitFor(() => {
         expect(getByText('Everyday')).toBeTruthy();
@@ -1543,7 +1545,7 @@ describe('UI rendering and native interaction components', () => {
     } as never);
 
     try {
-      const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
+      const { getByLabelText, getByRole, getByText, queryByText } = wrap(<SettingsScreen />);
       await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
 
       // No duplicated Overview quick-action shortcut row inside Hub.
@@ -1836,5 +1838,61 @@ describe('UI rendering and native interaction components', () => {
     expect(getByText('Rs 4800')).toBeTruthy();
 
     expect(StyleSheet.flatten(getByText('This quarter').props.style).fontWeight).toBe('700');
+  });
+
+  it('masks ChartDonut, ChartLegend, and ChartPillHistogram under hide-balances and supports tap-to-reveal in DrilldownSheet', async () => {
+    const themeMod = require('./ThemeProvider') as typeof import('./ThemeProvider');
+    const origUseTheme = themeMod.useTheme;
+    const themeSpy = jest.spyOn(themeMod, 'useTheme').mockImplementation(() => ({
+      ...origUseTheme(),
+      privacy: true,
+    }));
+    try {
+      const { getByLabelText, getByRole, getByText, queryByText } = wrap(
+        <View>
+          <ChartDonut
+            segments={[{ label: 'Food', value: 500, color: COLORS.light.primary }]}
+            centerLabel="Spent"
+            centerValue="Rs 5,000"
+          />
+          <ChartLegend items={[{ label: 'Food', color: COLORS.light.primary, value: '62%' }]} />
+          <ChartPillHistogram data={[{ label: 'Food', value: 500 }]} />
+          <DrilldownSheet
+            data={{
+              kind: 'accounts',
+              title: 'Assets',
+              total: 500000n,
+              totalLabel: 'Total assets',
+              accounts: [],
+            }}
+            onClose={() => {}}
+          />
+        </View>,
+      );
+
+      expect(getByLabelText('Allocation chart, balances hidden')).toBeTruthy();
+      expect(getByLabelText('Category breakdown chart, balances hidden')).toBeTruthy();
+      expect(queryByText('Rs 5,000')).toBeNull();
+      expect(getByText('••%')).toBeTruthy();
+
+      fireEvent.press(getByRole('button', { name: 'Tap to reveal' }));
+      await waitFor(() => expect(getByText('Hide balances')).toBeTruthy());
+    } finally {
+      themeSpy.mockRestore();
+    }
+  });
+
+  it('coordinates update prompts via lock and keeps dark Switch thumb legible', () => {
+    resetUpdatePromptLockForTest();
+    expect(claimUpdatePrompt('ota')).toBe(true);
+    expect(claimUpdatePrompt('store')).toBe(false);
+    expect(claimUpdatePrompt('store', { force: true })).toBe(true);
+    releaseUpdatePrompt('store');
+    expect(claimUpdatePrompt('ota')).toBe(true);
+    releaseUpdatePrompt('ota');
+
+    const offDark = switchColors(COLORS.dark, true, false);
+    expect(offDark.thumbColor).toBe(COLORS.dark.foreground);
+    expect(offDark.thumbColor).not.toBe(COLORS.dark.onPrimary);
   });
 });
