@@ -241,7 +241,7 @@ export function computeUnitHolding(legs: HoldingLeg[], lastPriceRupees: number, 
  * credited into the holding, not a contribution. `invested` is principal still
  * outstanding (floored at 0); `realised` is income actually received (paid out
  * on withdrawal) plus any withdrawal beyond principal plus accrued income.
- * Income legs are excluded from XIRR flows — the terminal market value already
+ * Income legs are excluded from XIRR flows - the terminal market value already
  * carries the accrued interest.
  */
 export function computeBalanceHolding(legs: HoldingLeg[], asOf: Date): HoldingComputation {
@@ -334,7 +334,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
         orderBy: { transaction: { date: 'asc' } },
     });
 
-    // single price source — MarketPrice first, account snapshot as fallback.
+    // single price source - MarketPrice first, account snapshot as fallback.
     const symbols = [...new Set(accounts.map((a) => a.symbol?.toUpperCase()).filter(Boolean))] as string[];
     const marketPrices = symbols.length ? await prisma.marketPrice.findMany({ where: { symbol: { in: symbols } } }) : [];
     const priceBySymbol = new Map<string, { symbol: string; price: unknown; lastUpdated: Date }>(

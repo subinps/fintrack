@@ -511,7 +511,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
               watermark={ReceiptText}
               label="Daily habit"
               title="Log your first transaction"
-              body="Pick an amount, account, and category — balances update automatically."
+              body="Pick an amount, account, and category - balances update automatically."
               action={{ label: 'Open transactions', onClick: () => onNavigate?.('transactions') }}
             />
             <FeatureCard
@@ -771,7 +771,7 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
         title="How much of your income you keep"
         headlineLabel="Savings rate"
         subtitle="Share of income left after spending, month by month. Thirty percent is the target used by the compass."
-        headline={savingsRate === null ? '—' : formatPctCapped(savingsRate, 0).text}
+        headline={savingsRate === null ? '-' : formatPctCapped(savingsRate, 0).text}
         headlineNote={current ? `saved ${formatINR(current.income - current.expense, { signed: true })} of ${formatINR(current.income)}` : undefined}
         points={ratePoints}
         pointsTitle="Rate by month"

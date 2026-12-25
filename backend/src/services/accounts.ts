@@ -35,7 +35,7 @@ export type AccountPatch = Partial<AccountInput>;
 export async function createAccount(userId: string, input: AccountInput & { openingPaise?: bigint; confirmLargeAmount?: boolean }) {
     const openingPaise = input.openingPaise ?? 0n;
     const account = await prisma.$transaction(async (tx) => {
-        // one active account per (name, type) — name-based resolution must stay unambiguous.
+        // one active account per (name, type) - name-based resolution must stay unambiguous.
         const duplicate = await tx.account.findFirst({
             where: { userId, name: { equals: input.name.trim(), mode: 'insensitive' }, type: input.type, deletedAt: null },
             select: { id: true },
@@ -100,7 +100,7 @@ export async function updateAccount(userId: string, accountId: number, patch: Ac
     const account = await prisma.$transaction(async (tx) => {
         const existing = await tx.account.findFirst({ where: { id: accountId, userId } });
         if (!existing) throw new LedgerError(404, 'ACCOUNT_NOT_FOUND', 'Account not found');
-        // type is structural — changing it reinterprets all history. Block when splits exist.
+        // type is structural - changing it reinterprets all history. Block when splits exist.
         if (patch.type !== undefined && patch.type !== existing.type) {
             const splitCount = await tx.transactionSplit.count({ where: { accountId: existing.id } });
             if (splitCount > 0) {

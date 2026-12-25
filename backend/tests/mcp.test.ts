@@ -831,7 +831,7 @@ describe('mcp key editing, deletion, and audit log controls', () => {
 
         const cleared = await api('/api/mcp/audit', { method: 'DELETE', token: user.token });
         assert.equal(cleared.status, 200);
-        // M5: clearing tombstones — payloads are wiped but rows (and the
+        // M5: clearing tombstones - payloads are wiped but rows (and the
         // tombstone record itself) remain as evidence.
         const visible = await prisma.mcpAuditLog.count({ where: { userId: user.id, deletedAt: null } });
         assert.equal(visible, 1, 'only the audit.tombstone record stays visible');

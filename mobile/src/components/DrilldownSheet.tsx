@@ -17,7 +17,7 @@ import {
 import { alpha, space } from '../design-system/tokens';
 import { SourceBadge } from './SourceBadge';
 import { accountBalance } from '../lib/finance';
-import { relativeDay } from '../lib/format';
+import { humanizeSubType, relativeDay } from '../lib/format';
 import { Paise } from '../lib/money';
 import {
   transactionAmount,
@@ -193,9 +193,7 @@ export function DrilldownSheet({
                     displayBalance = BigInt(Math.round(Number(account.units) * price * 100));
                   }
                 }
-                const subtitle = account.subType
-                  ? account.subType.replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())
-                  : account.type.toLowerCase();
+                const subtitle = humanizeSubType(account.subType, account.type.toLowerCase());
                 return (
                   <ListItem
                     key={account.id}

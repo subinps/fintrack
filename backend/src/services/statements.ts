@@ -47,7 +47,7 @@ export interface PreviewRow extends ParsedRow {
         requiresConfirmation?: boolean;
     } | null;
     rule: { ruleId: string; name: string; accountId: number; accountName: string } | null;
-    /** |amount| >= ₹10 lakh — the commit needs confirmLargeAmount. */
+    /** |amount| >= ₹10 lakh - the commit needs confirmLargeAmount. */
     largeAmount?: boolean;
 }
 
@@ -356,7 +356,7 @@ export function parseStatementAmount(value: string | undefined | null): string |
     if (value === undefined || value === null) return null;
     let text = String(value).trim();
     if (!text) return null;
-    // direction markers first — Indian exports encode sign as a Dr/Cr
+    // direction markers first - Indian exports encode sign as a Dr/Cr
     // suffix or a trailing minus, both of which the old stripper destroyed.
     let suffixNegative: boolean | null = null;
     const suffix = text.match(/(dr|cr)\.?$/i);

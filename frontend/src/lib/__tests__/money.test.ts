@@ -111,7 +111,7 @@ describe('percentages (P3)', () => {
   it('caps absurd percentages with the exact figure retained', () => {
     expect(formatPctCapped(-15325)).toEqual({ text: '<−999%', exact: '−15325.0%' });
     expect(formatPctCapped(12.34).text).toBe('+12.3%');
-    expect(formatRatioPct(-100, 0)).toBe('—');
+    expect(formatRatioPct(-100, 0)).toBe('-');
     expect(formatRatioPct(25, 100)).toBe('+25.0%');
   });
 });

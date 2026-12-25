@@ -593,7 +593,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeContext.Provider value={value}>
       {/* the OS reduce-motion setting must reach Reanimated globally too,
-          not only the in-app preference — `reduceMotion` already ORs both. */}
+          not only the in-app preference - `reduceMotion` already ORs both. */}
       {reduceMotion ? <ReducedMotionConfig mode={ReduceMotion.Always} /> : null}
       <PortalProvider>{children}</PortalProvider>
     </ThemeContext.Provider>

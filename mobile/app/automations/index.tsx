@@ -124,7 +124,7 @@ export default function AutomationsScreen() {
         message:
           res.ran > 0
             ? `Ran ${res.ran} due schedule${res.ran === 1 ? '' : 's'}${res.failed ? ` (${res.failed} failed)` : ''}`
-            : `Checked ${res.checked} schedule${res.checked === 1 ? '' : 's'} — none due`,
+            : `Checked ${res.checked} schedule${res.checked === 1 ? '' : 's'} - none due`,
         tone: res.failed ? 'expense' : 'income',
       });
     } catch {
@@ -147,8 +147,8 @@ export default function AutomationsScreen() {
 
   return (
     <Screen
-      title="FinScript Automations"
-      eyebrow={isLocalMode ? 'On-device scripts' : 'Server scripts'}
+      title="Smart rules"
+      eyebrow={isLocalMode ? 'On-device rules (FinScript)' : 'Server rules (FinScript)'}
       info="automations"
       refreshing={list.isRefetching}
       onRefresh={() => void list.refetch()}

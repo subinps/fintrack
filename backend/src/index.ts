@@ -260,7 +260,7 @@ app.use(['/api', '/api/*', '/mcp', '/mcp/*'], (_req, res) => {
 // SPA shell for real frontend routes; a real 404 for everything else.
 // Answering every unmatched GET with 200 + index.html made Google report
 // Soft 404s (the React NotFound page rendered, but the status said 200).
-// Unknown paths still receive the shell so humans see the NotFound page —
+// Unknown paths still receive the shell so humans see the NotFound page -
 // only the status (and an X-Robots-Tag) now tells the truth. Missing asset
 // files get a plain 404 instead of an HTML body. Auth and admin routes are
 // real pages but carry X-Robots-Tag: noindex.

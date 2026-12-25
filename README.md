@@ -13,18 +13,18 @@ A double-entry personal finance app: a React web dashboard, an Expo mobile app (
 
 ## Why fynd.money?
 
-Most people stop tracking expenses after a few days because manually typing every payment gets exhausting — and most trackers count **investments**, **credit card bill payments**, and **transfers** as expenses. fynd.money solves both:
+Most people stop tracking expenses after a few days because manually typing every payment gets exhausting - and most trackers count **investments**, **credit card bill payments**, and **transfers** as expenses. fynd.money solves both:
 
-1. **Effortless multi-channel capture**: record expenses the way that takes the least effort — **Quick Entry**, **Share to fynd.money** (from GPay, PhonePe, Paytm, Slice, or any app), **built-in AI chat with receipt scanning**, **opt-in Android notification capture**, **CSV/XLSX/OFX imports**, or **connecting your email to an AI agent like Muse AI, Claude, or ChatGPT over MCP** to scan bank alert emails and draft entries automatically.
+1. **Effortless multi-channel capture**: record expenses the way that takes the least effort - **Quick Entry**, **Share to fynd.money** (from GPay, PhonePe, Paytm, Slice, or any app), **built-in AI chat with receipt scanning**, **opt-in Android notification capture**, **CSV/XLSX/OFX imports**, or **connecting your email to an AI agent like Muse AI, Claude, or ChatGPT over MCP** to scan bank alert emails and draft entries automatically.
 2. **True double-entry accounting**: every transaction has two balanced sides stored in integer paise. Buying a mutual fund moves cash from Bank → Investment (not an "expense"), paying a credit card clears a liability instead of double-counting spending, and splitting dinner tracks exactly who owes what.
 
 ## Use hosted, self-host, or run offline on mobile
 
 - **Hosted**: Sign up at **[https://fynd.money](https://fynd.money)** and connect the web app or Android app (**[Google Play](https://play.google.com/store/apps/details?id=money.fynd.app)** · `money.fynd.app`).
 - **Self-hosted**: Run the single Docker image (or Node + PostgreSQL) on your own server, set `ALLOW_SIGNUP=first-user` for personal use, and point the mobile app at your server URL.
-- **Offline / Local-only (Mobile)**: Choose Local Mode at first launch — your ledger lives in an encrypted on-device SQLite (SQLCipher) database with no server required.
+- **Offline / Local-only (Mobile)**: Choose Local Mode at first launch - your ledger lives in an encrypted on-device SQLite (SQLCipher) database with no server required.
 
-> **Source-available notice**: fynd.money is published under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may inspect, self-host, modify, and share it for **non-commercial and personal purposes**. Commercial use, SaaS resale, or redistributing modified versions for commercial gain requires a separate written license — contact **admin@fynd.money**.
+> **Source-available notice**: fynd.money is published under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may inspect, self-host, modify, and share it for **non-commercial and personal purposes**. Commercial use, SaaS resale, or redistributing modified versions for commercial gain requires a separate written license - contact **admin@fynd.money**.
 
 ## What it is
 
@@ -160,7 +160,7 @@ cd backend
 node prisma/seed-demo.mjs
 ```
 
-Seeds `demo@fynd.money` / `demo1234` with sample accounts, transactions, budgets, goals, and loans. **This deletes existing rows first** — only run against a disposable database.
+Seeds `demo@fynd.money` / `demo1234` with sample accounts, transactions, budgets, goals, and loans. **This deletes existing rows first** - only run against a disposable database.
 
 ### 5. Optional mobile app
 
@@ -173,7 +173,7 @@ cp .env.example .env      # set EXPO_PUBLIC_API_URL to your computer's LAN IP
 npx expo run:android      # or build via EAS: eas build --profile development --platform android
 ```
 
-On a physical phone, `localhost` points to the phone itself — use your LAN IP (e.g. `http://192.168.1.20:3005/api`) or your hosted server URL.
+On a physical phone, `localhost` points to the phone itself - use your LAN IP (e.g. `http://192.168.1.20:3005/api`) or your hosted server URL.
 
 For Google Play Store builds, set `PLAY_STORE_SAFE=true` to strip `NotificationListenerService` and `BIND_NOTIFICATION_LISTENER_SERVICE` from the compiled Android manifest. See [`docs/GOOGLE_PLAY.md`](docs/GOOGLE_PLAY.md) for the full Play Store submission checklist and Data Safety declarations.
 
@@ -189,7 +189,7 @@ For Google Play Store builds, set `PLAY_STORE_SAFE=true` to strip `NotificationL
 | `JWT_SECRET` | yes | Signs access and refresh tokens (32+ random bytes in prod) |
 | `ENCRYPTION_KEY` | prod | Dedicated 32+ random-byte key for AES-256-GCM encryption of synced AI keys, storage credentials, and automation secrets |
 | `ENCRYPTION_KEY_ID` / `ENCRYPTION_KEY_PREVIOUS` | no | Key ID stamped on new ciphertexts and previous keys for zero-downtime rotation |
-| `ALLOW_SIGNUP` | no | `first-user` (default when unset — closes signups after the owner account), `closed`, or `open` |
+| `ALLOW_SIGNUP` | no | `first-user` (default when unset - closes signups after the owner account), `closed`, or `open` |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` | prod | Mail server credentials (`SMTP_PORT` defaults to `465`; `587` or `1025` for STARTTLS/catcher) |
 | `APP_URL` | prod | Origin used in email verification & password reset links |
 | `FRONTEND_URL` | prod | Allowed CORS origin |
@@ -209,14 +209,14 @@ For Google Play Store builds, set `PLAY_STORE_SAFE=true` to strip `NotificationL
 | `HEALTH_DETAIL_SECRET` | no | Optional secret (`x-health-secret`) for verbose `/api/health` diagnostics |
 | `ADMIN_BOOTSTRAP`, `ADMIN_ALLOWED_IPS` | no | First-boot admin promotion & optional IP/CIDR fence for `/api/admin/*` |
 
-The complete commented list — including pg-boss pool tuning and all `RETENTION_*` sweeps — lives in [`backend/.env.example`](backend/.env.example). `backend/tests/docs-parity.test.ts` fails if code reads an undocumented variable.
+The complete commented list - including pg-boss pool tuning and all `RETENTION_*` sweeps - lives in [`backend/.env.example`](backend/.env.example). `backend/tests/docs-parity.test.ts` fails if code reads an undocumented variable.
 
 ### Frontend (`frontend/.env`) & Mobile (`mobile/.env`)
 
-- **Frontend**: `VITE_API_URL` (default `/api` — keep relative in dev for the Vite proxy).
-- **Mobile**: `EXPO_PUBLIC_API_URL` (default `http://localhost:3005/api` on native, `/api` on web — use LAN IP on a physical device).
+- **Frontend**: `VITE_API_URL` (default `/api` - keep relative in dev for the Vite proxy).
+- **Mobile**: `EXPO_PUBLIC_API_URL` (default `http://localhost:3005/api` on native, `/api` on web - use LAN IP on a physical device).
 
-AI provider keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, custom OpenAI-compatible) are **never** server env vars — users configure them inside the web or mobile app.
+AI provider keys (Gemini, OpenAI, Anthropic Claude, OpenRouter, NVIDIA NIM, custom OpenAI-compatible) are **never** server env vars - users configure them inside the web or mobile app.
 
 ## Deployment (Docker)
 
@@ -262,14 +262,14 @@ Every MCP token has a **write mode**:
 
 - **Claude Desktop / Cursor**: Generate a `ft_pat_` key in **Connect AI**, paste the JSON snippet above into your MCP config (or run the generated `claude mcp add` command for Claude Code).
 - **ChatGPT (OAuth 2.1)**: In ChatGPT → *Apps & Connectors (Developer Mode)* → *Create connector*, paste `https://fynd.money/mcp` (or your self-hosted HTTPS URL) and pick **OAuth**. If registration fails behind a proxy, use **Generate ChatGPT OAuth Client** in **Connect AI**.
-- **Muse AI**: Connect it just like Claude or Cursor — send the generated JSON config straight to Muse AI and ask it to add fynd.money as a connector. Because Muse AI runs as a live 24×7 agent, you can also ask it to watch your transaction emails and draft/record expenses automatically.
+- **Muse AI**: Connect it just like Claude or Cursor - send the generated JSON config straight to Muse AI and ask it to add fynd.money as a connector. Because Muse AI runs as a live 24×7 agent, you can also ask it to watch your transaction emails and draft/record expenses automatically.
 - **Any email-enabled AI agent**: Connect your email inbox + fynd.money MCP (in `DRAFT` mode) to scan incoming bank/UPI alerts, ignore OTPs and promos, check for duplicates, and draft new entries for one-tap approval.
 
 See the complete plain-English walkthrough at **[https://fynd.money/guide](https://fynd.money/guide)** (also accessible at `/docs` and `/faq`).
 
 The server exposes **165 tools** (**77 read**, **88 write**) covering accounts, categories, transactions, history, attachments, budgets, goals, debts/loans, investments/market prices, recurring rules, automations/FinScript, reconciliation, statement imports/rules/saved views, shared splits, notifications, reports, tax, net worth, user preferences, and storage status. Call `tools/list` from your MCP client or view **Connect AI** / **`/api-docs#mcp`** for the live catalog.
 
-Tokens default to **Compact mode** (16 core tools + `find_tools` + `call_tool`, ~2.9K tokens instead of ~23.6K) while keeping every feature reachable on demand. **Tool mode** (`Compact` vs `Full`) controls *how* tools load, while **Limit to feature packs** (empty = all 14 packs) controls *which* features the key can access — even via `find_tools`/`call_tool`. You can also override per connection with `/mcp?mode=compact|full&packs=core,budgets` (query `packs` can only narrow token access, never widen it).
+Tokens default to **Compact mode** (16 core tools + `find_tools` + `call_tool`, ~2.9K tokens instead of ~23.6K) while keeping every feature reachable on demand. **Tool mode** (`Compact` vs `Full`) controls *how* tools load, while **Limit to feature packs** (empty = all 14 packs) controls *which* features the key can access - even via `find_tools`/`call_tool`. You can also override per connection with `/mcp?mode=compact|full&packs=core,budgets` (query `packs` can only narrow token access, never widen it).
 
 ## Documentation & legal pages
 

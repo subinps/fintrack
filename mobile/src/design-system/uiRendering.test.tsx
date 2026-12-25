@@ -35,6 +35,7 @@ import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
 import { COLORS, floatingClearance, hit, resolveSelectedIcon, space, switchColors, typeScale } from './tokens';
+import { formatMonthKey, humanizeSubType } from '../lib/format';
 import { DrilldownSheet } from '../components/DrilldownSheet';
 import { claimUpdatePrompt, releaseUpdatePrompt, resetUpdatePromptLockForTest } from '../lib/updatePromptLock';
 import { useDeleteTransaction } from '../hooks/useQueries';
@@ -1894,5 +1895,31 @@ describe('UI rendering and native interaction components', () => {
     const offDark = switchColors(COLORS.dark, true, false);
     expect(offDark.thumbColor).toBe(COLORS.dark.foreground);
     expect(offDark.thumbColor).not.toBe(COLORS.dark.onPrimary);
+  });
+
+  it('formats YYYY-MM plan keys as Month Year, humanizes subType slugs, and contains no em dashes in mobile app or src', () => {
+    expect(formatMonthKey('2026-12', 'en-IN')).toBe('December 2026');
+    expect(humanizeSubType('credit-card')).toBe('Credit card');
+    expect(humanizeSubType('bank_account')).toBe('Bank account');
+
+    const mobileRoot = path.resolve(__dirname, '..', '..');
+    const emDashFiles: string[] = [];
+    const scanDir = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules' && entry.name !== 'android' && entry.name !== 'ios') scanDir(full);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(entry.name)) continue;
+        const source = fs.readFileSync(full, 'utf8');
+        if (source.includes('\u2014')) {
+          emDashFiles.push(path.relative(mobileRoot, full));
+        }
+      }
+    };
+    scanDir(path.join(mobileRoot, 'app'));
+    scanDir(path.join(mobileRoot, 'src'));
+    expect(emDashFiles).toEqual([]);
   });
 });

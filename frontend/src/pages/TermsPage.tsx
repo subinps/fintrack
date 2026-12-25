@@ -83,7 +83,7 @@ export function TermsPage() {
         <DocSection id="ownership" title="4. Your data & account deletion" kicker="Ownership">
           <p className="ed-prose">
             All accounts, ledger entries, receipts, budgets, and scripts you enter remain yours. You may export your
-            data as JSON/XLSX/CSV or permanently delete your account at any time — see our{' '}
+            data as JSON/XLSX/CSV or permanently delete your account at any time - see our{' '}
             <Link to="/delete-account" className="ed-link">
               Account Deletion page
             </Link>
@@ -94,7 +94,7 @@ export function TermsPage() {
         <DocSection id="third-party" title="5. Third-party AI keys (BYOK), MCP & storage" kicker="Ownership">
           <ul className="ed-prose list-disc space-y-2 pl-5">
             <li>Third-party AI provider API keys (Gemini, OpenAI, Anthropic, OpenRouter, NVIDIA NIM, custom endpoints) are billed and governed by the provider you choose.</li>
-            <li>AI-generated transaction drafts, receipt parses, and categorizations can contain errors — always review drafts before approving them into your ledger.</li>
+            <li>AI-generated transaction drafts, receipt parses, and categorizations can contain errors - always review drafts before approving them into your ledger.</li>
             <li>External MCP clients act under the scopes and write mode you configure (Draft vs. Direct). Revoke unused keys promptly.</li>
             <li>Optional connected storage backends (your Google Drive or Telegram account) are governed by those providers&rsquo; terms and quotas.</li>
           </ul>
@@ -105,7 +105,7 @@ export function TermsPage() {
             fynd.money is a personal bookkeeping tool provided <strong>&ldquo;as is&rdquo;</strong> and{' '}
             <strong>&ldquo;as available&rdquo;</strong> without warranties of any kind. It does <strong>not</strong>{' '}
             provide financial, investment, tax, accounting, or legal advice. Tax slab tables, loan schedules, market
-            prices, and AI outputs are informational only — verify critical numbers independently or with a qualified
+            prices, and AI outputs are informational only - verify critical numbers independently or with a qualified
             professional.
           </p>
           <p className="ed-prose mt-3">

@@ -52,7 +52,7 @@ import {
   sanitizeAmountInput,
   type Paise,
 } from '../../lib/money';
-import { relativeDay } from '../../lib/format';
+import { formatMonthKey, relativeDay } from '../../lib/format';
 import { categoryLabel, defaultCategoryRows, slugify } from '../../lib/categories';
 import { errorMessage, notifyError } from '../../lib/notify';
 import { selectionHaptic } from '../../lib/haptics';
@@ -234,6 +234,7 @@ export function PlanLineAnalyticsSheet({
   const hasChildren = (line.children?.length ?? 0) > 0;
   const title = planLineTitle(line);
   const singleAccountId = !hasChildren && matchedIds.size === 1 ? [...matchedIds][0] : null;
+  const monthLabel = formatMonthKey(plan.monthKey, locale);
 
   return (
     <Sheet
@@ -242,10 +243,10 @@ export function PlanLineAnalyticsSheet({
       title={title}
       description={
         hasChildren
-          ? `Group · ${line.children.length} ${line.children.length === 1 ? 'sub-line' : 'sub-lines'} · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+          ? `Group · ${line.children.length} ${line.children.length === 1 ? 'sub-line' : 'sub-lines'} · ${matchedIds.size} ${matchedIds.size === 1 ? 'account' : 'accounts'} · ${monthLabel}`
           : isDynamic
-            ? `Dynamic category · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
-            : `${line.accountNames.length} ${line.accountNames.length === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+            ? `Dynamic category · ${matchedIds.size} ${matchedIds.size === 1 ? 'account' : 'accounts'} · ${monthLabel}`
+            : `${line.accountNames.length} ${line.accountNames.length === 1 ? 'account' : 'accounts'} · ${monthLabel}`
       }
       height="86%"
       footer={
@@ -896,7 +897,7 @@ export function EditPlanLineSheet({
             ) : parentLine ? (
               <Card padding={space.md} style={{ backgroundColor: colors.surfaceStrong }}>
                 <Text variant="caption" tone="muted">
-                  Sub-line of <Text variant="caption" weight="600">{planLineTitle(parentLine)}</Text> — counts inside that group&apos;s budget instead of adding separately to 100%.
+                  Sub-line of <Text variant="caption" weight="600">{planLineTitle(parentLine)}</Text> - counts inside that group&apos;s budget instead of adding separately to 100%.
                 </Text>
               </Card>
             ) : null}
@@ -927,7 +928,7 @@ export function EditPlanLineSheet({
                 <Text variant="caption" tone="muted">
                   {parentId === null
                     ? 'Standalone budget line counted directly in your plan total.'
-                    : 'Nests this line inside the chosen group — spends its share without double-counting.'}
+                    : 'Nests this line inside the chosen group - spends its share without double-counting.'}
                 </Text>
               </View>
             ) : null}
@@ -1131,7 +1132,7 @@ export function PlanOverviewAnalyticsSheet({
 
   const title =
     mode === 'income'
-      ? `Income · ${plan.monthKey}`
+      ? `Income · ${formatMonthKey(plan.monthKey, locale)}`
       : mode === 'allocation'
         ? 'Plan allocation'
         : `${plan.name} insights`;

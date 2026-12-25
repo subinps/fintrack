@@ -987,7 +987,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   );
                 })}
               </div>
-              {!canUseSimple && <p className="text-[11px] text-warning">Three or more lines — Multi-split only.</p>}
+              {!canUseSimple && <p className="text-[11px] text-warning">Three or more lines - Multi-split only.</p>}
             </div>
 
             <div className="space-y-3.5">
@@ -1451,7 +1451,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
               <div role="alertdialog" aria-label={pendingConfirm.kind === 'large' ? 'Confirm large amount' : 'Confirm overdraft'} className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
                 <p>
                   {pendingConfirm.kind === 'large' ? (
-                    <>This entry moves <strong>{formatINR(pendingConfirm.amountPaise)}</strong> — at or above ₹10,00,000. Large amounts are easy to mistype; record it exactly as shown?</>
+                    <>This entry moves <strong>{formatINR(pendingConfirm.amountPaise)}</strong> - at or above ₹10,00,000. Large amounts are easy to mistype; record it exactly as shown?</>
                   ) : (
                     <>{pendingConfirm.accountName ? <><strong>{pendingConfirm.accountName}</strong> would go to <strong>{formatINR(pendingConfirm.balanceAfterPaise ?? -pendingConfirm.amountPaise)}</strong>. </> : null}This spends more than the account holds. Record it anyway?</>
                   )}

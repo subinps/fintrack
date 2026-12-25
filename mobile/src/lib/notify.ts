@@ -59,7 +59,7 @@ export function errorMessage(error: unknown, fallback = 'Something went wrong. T
   // users retrying against a stale version. Name what happened and that the
   // plan has been refreshed (the mutation hooks invalidate on this code).
   if (candidate?.response?.data?.code === 'VERSION_CONFLICT') {
-    return 'This plan changed somewhere else, so your edit was not saved. The latest version has been loaded — review it and save again.';
+    return 'This plan changed somewhere else, so your edit was not saved. The latest version has been loaded - review it and save again.';
   }
   const server = candidate?.response?.data?.error ?? candidate?.response?.data?.message;
   if (server) return server;

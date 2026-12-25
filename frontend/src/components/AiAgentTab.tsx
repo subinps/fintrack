@@ -1123,9 +1123,9 @@ export function AiAgentWorkspace({
               ? {
                   label: 'Configured',
                   tone: 'configured',
-                  detail: serverHealth.message ?? 'Saved, but the provider did not answer the server probe — run Test in Setup',
+                  detail: serverHealth.message ?? 'Saved, but the provider did not answer the server probe - run Test in Setup',
                 }
-              : { label: 'Configured', tone: 'configured', detail: 'Key saved — run Test in Setup to verify the connection' };
+              : { label: 'Configured', tone: 'configured', detail: 'Key saved - run Test in Setup to verify the connection' };
 
   const [view, setView] = useState<WorkspaceView>(() => {
     const initial = loadStoredAiConfig();
@@ -1354,7 +1354,7 @@ export function AiAgentWorkspace({
               status: 'SAVED_UNVERIFIED',
               message: 'That model cannot chat (it looks like an embedding model). Pick a chat model.',
             });
-            toast.error('That model cannot chat — pick a chat model instead of an embedding model.');
+            toast.error('That model cannot chat - pick a chat model instead of an embedding model.');
           }
         },
       },
@@ -2552,7 +2552,7 @@ export function AiAgentWorkspace({
             {lastTest && (
               <p role="status" className={cn('text-[11.5px] leading-relaxed', lastTest.ok ? 'text-success' : 'text-destructive')}>
                 {lastTest.ok
-                  ? `Connected to ${lastTest.provider} (${lastTest.model}) — verified ${new Date(lastTest.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.`
+                  ? `Connected to ${lastTest.provider} (${lastTest.model}) - verified ${new Date(lastTest.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.`
                   : `Connection failed: ${lastTest.message}`}
               </p>
             )}
@@ -3061,7 +3061,7 @@ export function AiAgentTab() {
             <span>Loading tools…</span>
           ) : toolsQuery.isError ? (
             <button type="button" className="font-medium text-destructive hover:underline" onClick={() => void toolsQuery.refetch()}>
-              Tools unavailable — retry
+              Tools unavailable - retry
             </button>
           ) : (
             <span>{toolsQuery.data?.length ?? 0} tools ready</span>

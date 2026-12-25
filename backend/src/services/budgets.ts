@@ -294,7 +294,7 @@ async function upcomingByAccount(userId: string, window: PeriodWindow, now: Date
         for (const line of edited ?? template?.lines ?? []) {
             const accountId = Number(line.accountId);
             const amount = BigInt(line.amountPaise);
-            // budget items key on the EXPENSE account — the positive (debit) line.
+            // budget items key on the EXPENSE account - the positive (debit) line.
             if (amount <= 0n) continue;
             totals.set(accountId, (totals.get(accountId) ?? 0n) + amount);
         }

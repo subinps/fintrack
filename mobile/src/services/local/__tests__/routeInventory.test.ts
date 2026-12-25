@@ -17,7 +17,7 @@ import { seedLocalData } from '../extra';
  *     screen that renders the NeedsServer card instead of a broken form.
  *
  * Unknown routes must keep answering 404 with the "No local handler"
- * message — that is the signal a new server route has no local mirror yet.
+ * message - that is the signal a new server route has no local mirror yet.
  */
 
 const call = (method: string, url: string, data?: unknown) => handleRequest(method, url, data);

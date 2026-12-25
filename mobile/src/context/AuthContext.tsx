@@ -202,7 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         // on foreground, decode exp and refresh when <60s remain.
-        // Offline failures are swallowed — no sign-out, no toast storm.
+        // Offline failures are swallowed - no sign-out, no toast storm.
         const refreshed = await refreshIfExpiringSoon().catch(() => null);
         const freshToken = refreshed ?? (await getAccessToken().catch(() => null));
         if (freshToken) {

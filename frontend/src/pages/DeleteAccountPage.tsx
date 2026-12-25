@@ -21,7 +21,7 @@ export function DeleteAccountPage() {
             Delete your <em>account.</em>
           </>
         }
-        lede="How to permanently delete your fynd.money hosted account and associated personal data on web, Android, or by email — plus how to erase offline local-only mobile data."
+        lede="How to permanently delete your fynd.money hosted account and associated personal data on web, Android, or by email - plus how to erase offline local-only mobile data."
         meta={
           <>
             <span className="ed-chip">Updated December 19, 2026</span>
@@ -73,7 +73,7 @@ export function DeleteAccountPage() {
 
         <DocSection id="local-mode" title="3. Offline / Local-only mobile data" kicker="How to delete">
           <p className="ed-prose">
-            If you use the mobile app in <strong>Local Mode</strong>, no hosted account or server data exists — your
+            If you use the mobile app in <strong>Local Mode</strong>, no hosted account or server data exists - your
             ledger is stored solely inside an encrypted SQLCipher database on your phone. To erase it permanently:
           </p>
           <ul className="ed-prose list-disc space-y-2 pl-5">

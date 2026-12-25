@@ -166,7 +166,7 @@ export default function AutomationSettingsHubScreen() {
           <ListItem
             title="Approval & writing"
             subtitle={`${writePolicy === 'CONFIRM' ? 'Ask before saving' : 'Auto-save'} · ${
-              writeMode === 'DRAFT' ? 'Drafts first' : 'Direct ledger'
+              writeMode === 'DRAFT' ? 'Drafts first' : 'Save immediately'
             }`}
             icon="shield-checkmark-outline"
             iconTone={colors.income}

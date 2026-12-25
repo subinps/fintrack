@@ -26,6 +26,7 @@ import { useGetBankAccounts, type Account } from '../../src/hooks/useQueries';
 import { isLiquidAssetAccount } from '../../src/lib/finance';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { minor, sumPaise, type Paise } from '../../src/lib/money';
+import { humanizeSubType } from '../../src/lib/format';
 
 const LABELS: Record<string, string> = {
   'bank-account': 'Bank accounts',
@@ -199,7 +200,7 @@ function AccountsScreenContent() {
           <GroupedItem position={row.position} gapAfter={space.sm}>
             <ListItem
               title={account.name}
-              subtitle={account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()}
+              subtitle={humanizeSubType(account.subType, account.type.toLowerCase())}
               icon={account.type === 'LIABILITY' ? 'card-outline' : 'wallet-outline'}
               iconTone={account.type === 'LIABILITY' ? colors.expense : colors.income}
               trailing={<Money value={balance} size="body" tone={balance < 0n ? 'expense' : 'muted'} />}

@@ -284,8 +284,8 @@ export default function AutomationHubScreen() {
         snackbar.show({
           message:
             total === 1
-              ? 'Entry drafted — approve to post it'
-              : `${total} entries drafted — approve to post them`,
+              ? 'Entry drafted - approve to post it'
+              : `${total} entries drafted - approve to post them`,
           tone: 'income',
         });
       } else {

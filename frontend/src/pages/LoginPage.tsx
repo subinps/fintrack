@@ -630,7 +630,7 @@ export function LoginPage() {
                                             {showResendVerification && (
                                                 <div className="rounded-control border border-warning/35 bg-warning/10 p-3">
                                                     <p className="text-[12px] leading-relaxed text-warning">
-                                                        Still waiting on a verification email? Send the link again — it only reaches the inbox if the account needs it.
+                                                        Still waiting on a verification email? Send the link again - it only reaches the inbox if the account needs it.
                                                     </p>
                                                     <Button
                                                         type="button"

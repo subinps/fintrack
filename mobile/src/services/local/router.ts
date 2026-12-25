@@ -149,7 +149,7 @@ patch('/accounts/[^/]+', ({ params, body: input }) => ledger.updateAccount(Numbe
 del('/accounts/[^/]+', ({ params, body: input }) => ledger.deleteAccount(Number(params[1]), input));
 post('/accounts/[^/]+/archive', ({ params }) => ledger.archiveAccount(Number(params[1])));
 post('/accounts/[^/]+/hard-delete/send-otp', () => {
-    throw new ApiError(400, 'Local mode has no email OTP — type the account name to confirm permanent deletion.', 'LOCAL_MODE_NO_OTP');
+    throw new ApiError(400, 'Local mode has no email OTP - type the account name to confirm permanent deletion.', 'LOCAL_MODE_NO_OTP');
 });
 
 // --- categories ------------------------------------------------------------

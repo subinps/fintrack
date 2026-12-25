@@ -30,7 +30,7 @@ const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage').then((m)
 function AppContent() {
   const { user, isLoading } = useAuth();
 
-  // Keep the focused field above the on-screen keyboard — but only on
+  // Keep the focused field above the on-screen keyboard - but only on
   // coarse-pointer devices where a keyboard actually shrinks the visual
   // viewport. Desktop tabbing, reduced motion and modal dialogs
   // that manage their own scroll are left alone.

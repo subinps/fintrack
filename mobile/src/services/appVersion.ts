@@ -54,7 +54,7 @@ export function platformKey(os: string): 'web' | 'android' | 'ios' {
  * Decide what to show for `currentVersion` given the server payload.
  * Below `min` is a required update; below `latest` is a soft prompt the
  * user can dismiss for that version. Anything unparseable or missing
- * decides `none` — a version check must never break startup.
+ * decides `none` - a version check must never break startup.
  */
 export function evaluateUpdate(
     currentVersion: string | null | undefined,

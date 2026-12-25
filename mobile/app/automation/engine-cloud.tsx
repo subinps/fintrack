@@ -654,7 +654,7 @@ export default function CloudEngineSettingsScreen() {
           }}
           placeholder={
             serverKeyMeta.hasApiKey && !apiKey.trim()
-              ? `Synced (${serverKeyMeta.maskedApiKey || 'saved on account'}) — leave blank to keep`
+              ? `Synced (${serverKeyMeta.maskedApiKey || 'saved on account'}) - leave blank to keep`
               : 'Paste key…'
           }
           secureTextEntry={!showKey}

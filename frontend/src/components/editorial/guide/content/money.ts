@@ -144,7 +144,7 @@ export const MONEY_FEATURES: GuideFeature[] = [
           {
             title: 'Step 3, Group lines under parents (optional)',
             detail:
-              'Click “Add sub-line” on any top-level line to split it into smaller caps (for example Food & Dining → Groceries ₹9,000 + Dining Out ₹6,000). A parent can either be folder-only (no accounts selected — leave its target at ₹0 to auto-sum its sub-lines) or track a broad category/account list. When a parent already tracks specific accounts or categories, its sub-line picker defaults to showing only those accounts (with a “Show all” toggle if you want to pick outside it). Spending rolls up automatically with no double-counting, and only top-level lines count toward 100% of your income.',
+              'Click “Add sub-line” on any top-level line to split it into smaller caps (for example Food & Dining → Groceries ₹9,000 + Dining Out ₹6,000). A parent can either be folder-only (no accounts selected - leave its target at ₹0 to auto-sum its sub-lines) or track a broad category/account list. When a parent already tracks specific accounts or categories, its sub-line picker defaults to showing only those accounts (with a “Show all” toggle if you want to pick outside it). Spending rolls up automatically with no double-counting, and only top-level lines count toward 100% of your income.',
           },
           {
             title: 'Step 3b, Using multiple budget plans',

@@ -38,14 +38,14 @@ export default function McpAuditScreen() {
   if (isLocalMode) {
     return (
       <Screen
-        title="MCP Tool Audit"
-        eyebrow="AI access log"
-        subtitle="Control database logging and review recent MCP tool calls"
+        title="AI app activity log"
+        eyebrow="Connector access log"
+        subtitle="Control logging and review recent external AI requests (MCP)"
       >
         <NeedsServer
-          feature="MCP Tool Audit"
-          title="MCP audit logs live on your server"
-          body="In offline mode your ledger stays on this device, so external AI clients cannot connect via MCP and there are no server MCP logs to audit."
+          feature="AI connector log"
+          title="AI connector logs live on your server"
+          body="In offline mode your data stays on this device, so external AI clients cannot connect and there are no remote request logs."
           offlineNotes={[
             'On-device AI and local transactions work normally without a server',
             'Connect to a fynd.money server in Settings if you want remote MCP access and logs',
@@ -96,7 +96,7 @@ export default function McpAuditScreen() {
 
   return (
     <Screen
-      title="MCP Audit Log"
+      title="AI app activity log"
       info="connectAi"
       refreshing={audit.isRefetching}
       onRefresh={() => void audit.refetch()}

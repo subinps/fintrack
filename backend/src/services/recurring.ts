@@ -369,7 +369,7 @@ export function dueDatesForRule(rule: Pick<RecurringRule, 'rrule' | 'startDate' 
         .filter((date) => date.getTime() >= lowerBound && date.getTime() <= endDayLimit);
 }
 
-/** First occurrence on/after `date` (inclusive — a rule starting today runs today, P2-12). */
+/** First occurrence on/after `date` (inclusive - a rule starting today runs today, P2-12). */
 export function firstDueOnOrAfter(rule: Pick<RecurringRule, 'rrule' | 'startDate' | 'endDate'>, date: Date): Date | null {
     const from = startOfUtcDay(date);
     return dueDatesForRule(rule, from, addDays(from, 366 * 4), 1)[0] ?? null;
@@ -577,7 +577,7 @@ export async function processRecurringRule(
 
         const skip: Date[] = [];
         if (rule.catchUp === 'SKIP') {
-            // SKIP skips missed (past) occurrences only — today's still posts.
+            // SKIP skips missed (past) occurrences only - today's still posts.
             skip.push(...work.filter((d) => startOfUtcDay(d).getTime() < today.getTime()));
         } else if (rule.catchUp === 'LATEST' && work.length > 1) {
             skip.push(...work.slice(0, -1));
@@ -624,7 +624,7 @@ export async function processRecurringRule(
             }
             const dueDate = adjusted;
             if (seenDates.has(dueDate.getTime())) {
-                // two raw dates collapsed onto one adjusted date — the second
+                // two raw dates collapsed onto one adjusted date - the second
                 // is SKIPPED (recorded on its raw date), never FAILED.
                 if (rawDate.getTime() !== dueDate.getTime()) {
                     await client.recurringOccurrence.upsert({
@@ -870,7 +870,7 @@ export async function cashFlowForecast(userId: string, days: number, now: Date =
         where: { userId, type: 'ASSET', deletedAt: null },
         select: { id: true, subType: true },
     });
-    // spendable cash is the liquid subtypes only — receivables/property are not cash.
+    // spendable cash is the liquid subtypes only - receivables/property are not cash.
     const liquidIds = new Set(assetAccounts.filter((a) => matchesAnyKey('ASSET', a.subType, ['savings', 'current', 'wallet', 'cash'])).map((account) => account.id));
 
     const balance = liquidIds.size
@@ -1122,7 +1122,7 @@ export async function updateOccurrence(
 
 export { rupeesToPaise, formatPaise };
 
-/** manual retry of a FAILED occurrence — rewinds the rule clock and reprocesses. */
+/** manual retry of a FAILED occurrence - rewinds the rule clock and reprocesses. */
 export async function retryOccurrence(userId: string, occurrenceId: string): Promise<ProcessResult> {
     const occurrence = await prisma.recurringOccurrence.findFirst({
         where: { id: occurrenceId, rule: { userId } },

@@ -130,7 +130,7 @@ export function useUserStepUp() {
             Confirm it&apos;s you
           </DialogTitle>
           <DialogDescription>
-            This change affects who can reach your ledger. Re-enter your credentials to continue — the confirmation
+            This change affects who can reach your ledger. Re-enter your credentials to continue - the confirmation
             works once, for this action only.
           </DialogDescription>
         </DialogHeader>

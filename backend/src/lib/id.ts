@@ -4,7 +4,7 @@
  * `parseInt('12abc')` silently yields 12 and `parseInt('abc')` yields NaN,
  * which used to fall through to Prisma and surface as a 500. Every id that
  * arrives from a client goes through here instead: strict digits, positive,
- * safe integer — anything else is a 400 at the boundary.
+ * safe integer - anything else is a 400 at the boundary.
  */
 
 const STRICT_ID = /^\d{1,15}$/;

@@ -386,7 +386,10 @@ router.post('/login', authLimiter, async (req, res) => {
         if (!user || !validPassword) {
             recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
-            return res.status(401).json({ error: 'Invalid email or password' });
+            return res.status(403).json({
+                error: 'Please verify your email address before signing in. We sent a fresh verification link.',
+                code: 'EMAIL_NOT_VERIFIED',
+            });
         }
 
         if (!user.isVerified) {
@@ -425,7 +428,10 @@ router.post('/login', authLimiter, async (req, res) => {
                     expiryNotice: 'This verification link expires in 24 hours.',
                 }),
             );
-            return res.status(401).json({ error: 'Invalid email or password' });
+            return res.status(403).json({
+                error: 'Please verify your email address before signing in. We sent a fresh verification link.',
+                code: 'EMAIL_NOT_VERIFIED',
+            });
         }
 
         if (user.status !== 'ACTIVE') {
@@ -1734,7 +1740,7 @@ router.post('/change-password', authenticateToken, authLimiter, handleSetPasswor
 // refresh token in the same family and marks the presented one rotated. A
 // rotated token presented again inside the grace window is treated as an
 // in-flight retry and rotated from the family's live session; presented after
-// the grace window it is token reuse — the whole family is revoked and the
+// the grace window it is token reuse - the whole family is revoked and the
 // access-token version bumped, so a stolen token's replay kills the session
 // for thief and owner alike instead of silently renewing access.
 const REFRESH_ROTATION_GRACE_MS = 30 * 1000;

@@ -129,7 +129,7 @@ export const categoryKey = (value: string | null | undefined): string => (value 
 
 /**
  * Label for a stored key. System categories use their catalog name; custom
- * categories display as entered — never silently title-cased, so
+ * categories display as entered - never silently title-cased, so
  * "QA-20261218-cat" stays "QA-20261218-cat".
  */
 export const categoryLabel = (value: string | null | undefined): string => {

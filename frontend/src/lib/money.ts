@@ -5,7 +5,7 @@
  * formatting so values beyond 2^53 paise round-trip exactly. The numeric
  * helpers remain for callers that already work in JS numbers; they are
  * exact for integers up to 2^53 paise (~₹9.0e13), which covers realistic
- * personal ledgers — the string helpers have no such ceiling.
+ * personal ledgers - the string helpers have no such ceiling.
  */
 
 export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n; // ₹10,00,000
@@ -188,7 +188,7 @@ export function maxAbsPaise(values: Array<number | bigint | string>): bigint {
   return max;
 }
 
-/** Percentage change, or null when the base is zero (display "new"/"—", never a fake 100%). */
+/** Percentage change, or null when the base is zero (display "new"/"-", never a fake 100%). */
 export function changePctOrNull(current: number, previous: number): number | null {
   if (!previous) return current === 0 ? 0 : null;
   return ((current - previous) / Math.abs(previous)) * 100;
@@ -201,7 +201,7 @@ export function formatChangePct(current: number, previous: number, decimals = 1)
 }
 
 export function formatPctValue(value: number, decimals = 1): string {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return '-';
   const sign = value > 0 ? '+' : value < 0 ? '−' : '';
   return `${sign}${Math.abs(value).toFixed(decimals)}%`;
 }
@@ -218,7 +218,7 @@ export function formatPctCapped(value: number, decimals = 1): { text: string; ex
   return { text: exact, exact };
 }
 
-/** Ratio as a percent string, or "—" when the denominator is not positive. */
+/** Ratio as a percent string, or "-" when the denominator is not positive. */
 /**
  * Simple annualised return (%) from invested/current rupee amounts and the
  * first-buy date. Used only when the server XIRR is null but the holding
@@ -242,6 +242,6 @@ export function annualisedReturnPct(
 }
 
 export function formatRatioPct(numerator: number, denominator: number, decimals = 1): string {
-  if (!denominator || denominator <= 0 || !Number.isFinite(numerator)) return '—';
+  if (!denominator || denominator <= 0 || !Number.isFinite(numerator)) return '-';
   return formatPctValue((numerator / denominator) * 100, decimals);
 }

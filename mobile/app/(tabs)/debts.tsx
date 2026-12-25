@@ -27,6 +27,7 @@ import { AccountPickerSheet } from '../../src/components/AccountPickerSheet';
 import { useAddAccount, useGetAccounts, useGetDebts, useGetReceivables, type Account } from '../../src/hooks/useQueries';
 import { useAddSplitSettlement, useSplitPeople, type SplitPerson } from '../../src/hooks/useSplits';
 import { currencySymbol, majorToMinor, minor, minorToDecimal, sumPaise } from '../../src/lib/money';
+import { humanizeSubType } from '../../src/lib/format';
 import { errorMessage, notify } from '../../src/lib/notify';
 
 type Mode = 'DEBT' | 'RECEIVABLE' | 'PEOPLE';
@@ -324,13 +325,7 @@ function DebtsScreenContent() {
                 <ListItem
                   key={row.id}
                   title={row.name}
-                  subtitle={
-                    row.subType
-                      ? row.subType.replace(/[-_]/g, ' ')
-                      : isDebt
-                        ? 'Liability'
-                        : 'Receivable'
-                  }
+                  subtitle={humanizeSubType(row.subType, isDebt ? 'Liability' : 'Receivable')}
                   icon={isDebt ? 'trending-down-outline' : 'trending-up-outline'}
                   iconTone={tone}
                   trailing={<Money value={isDebt ? -balance : balance} size="body" tone={isDebt ? 'expense' : 'income'} />}

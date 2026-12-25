@@ -22,7 +22,7 @@ import { ERROR_CODES } from '../src/lib/error-codes';
  *
  * Extraction is deliberately syntactic (the same approach as the route
  * catalog parity checks): codes are string literals at known emission
- * shapes — `LedgerError(status, 'CODE', …)`, `res.status(n).json({ code })`,
+ * shapes - `LedgerError(status, 'CODE', …)`, `res.status(n).json({ code })`,
  * `badRequest(res, …, 'CODE')`, rate-limiter messages, `{ statusCode, code }`
  * result objects, and any remaining `code: 'CODE'` literal. MCP's numeric
  * JSON-RPC codes are a different protocol surface and are not matched.

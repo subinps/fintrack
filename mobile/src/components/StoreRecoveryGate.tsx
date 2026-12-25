@@ -18,8 +18,8 @@ import {
 /**
  * Blocking recovery surface for the on-device ledger. When the local
  * store quarantines a corrupt payload, loses its encryption key, or cannot
- * persist (web quota), the user is told — with export / restore / start-fresh
- * actions — instead of silently facing an empty or unsaved ledger.
+ * persist (web quota), the user is told - with export / restore / start-fresh
+ * actions - instead of silently facing an empty or unsaved ledger.
  */
 export default function StoreRecoveryGate() {
     const { colors } = useTheme();
@@ -76,7 +76,7 @@ export default function StoreRecoveryGate() {
             if (restored) {
                 notifySuccess('Ledger restored from the last good backup');
             } else {
-                notifyError('The backup could not be read either — export the raw data instead');
+                notifyError('The backup could not be read either - export the raw data instead');
             }
         } finally {
             setBusy(false);
@@ -108,7 +108,7 @@ export default function StoreRecoveryGate() {
                     Couldn't save on this device
                 </Text>
                 <Text variant="caption" style={{ color: colors.background }}>
-                    Storage may be full. Export a backup now — unsaved changes will be lost when the app closes.
+                    Storage may be full. Export a backup now - unsaved changes will be lost when the app closes.
                 </Text>
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                     <Button label="Export backup" size="sm" variant="outline" loading={busy} onPress={() => void exportRaw()} />

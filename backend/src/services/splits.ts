@@ -1491,7 +1491,7 @@ export async function updateGroup(
 export async function deleteGroup(userId: string, groupId: string) {
     const group = await accessibleGroup(userId, groupId);
     if (group.userId === userId) {
-        // soft-delete — the group, its shares and receipts stay restorable;
+        // soft-delete - the group, its shares and receipts stay restorable;
         // posted Transactions in members' ledgers are untouched either way.
         await prisma.splitGroup.update({ where: { id: groupId }, data: { deletedAt: new Date() } });
         return;
@@ -1649,7 +1649,7 @@ export async function updateMember(
                     // Only rebalance shares for expenses that have not yet been posted to any ledger.
                     const anyPosted = exp.transactionId != null || exp.shares.some((s) => s.transactionId != null);
                     if (!anyPosted) {
-                        // preserve custom shares — the new member takes an equal
+                        // preserve custom shares - the new member takes an equal
                         // slice and existing shares scale proportionally to fit.
                         const existingMemberIds = exp.shares.map((s) => s.memberId);
                         const equalShare = splitEqually(exp.amountPaise, existingMemberIds.length + 1)[existingMemberIds.length];
@@ -1760,7 +1760,7 @@ export async function removeMember(userId: string, groupId: string, memberId: st
     if (member.isMe || member.userId === userId) {
         throw new LedgerError(400, 'CANNOT_REMOVE_OWNER', 'The group owner cannot be removed');
     }
-    // any financial footprint blocks removal — Cascade would otherwise
+    // any financial footprint blocks removal - Cascade would otherwise
     // erase expenses they paid for and settlements they are party to.
     const [shareCount, paidCount, settlementCount, approvalCount] = await Promise.all([
         prisma.splitShare.count({ where: { memberId } }),
@@ -1928,7 +1928,7 @@ async function postEntryForMember(
     const isIncome = entryType === 'INCOME';
     const myShare = expense.shares.find((share) => share.memberId === member.id);
 
-    // a stored transactionId whose transaction is gone/voided is dangling —
+    // a stored transactionId whose transaction is gone/voided is dangling -
     // clear it and allow reposting instead of wedging on ALREADY_POSTED forever.
     const liveTx = async (txId: number | null | undefined): Promise<boolean> => {
         if (!txId) return false;
@@ -2474,7 +2474,7 @@ export async function addExpense(
         postMine?: boolean;
         /// Uploaded receipt Attachment IDs owned by the creator to link to this shared expense.
         attachmentIds?: string[];
-        /// client idempotency key — a retry with the same key returns the same expense.
+        /// client idempotency key - a retry with the same key returns the same expense.
         clientRequestId?: string | null;
         confirmLargeAmount?: boolean;
         confirmOverdraft?: boolean;
@@ -2620,7 +2620,7 @@ export async function addExpense(
                         confirmOverdraft: input.confirmOverdraft,
                     });
                 } catch (error) {
-                    // create+post is atomic from the caller's view — a failed
+                    // create+post is atomic from the caller's view - a failed
                     // post removes the just-created expense so a retry cannot duplicate it.
                     await prisma.$transaction(async (tx) => {
                         await tx.attachment.updateMany({ where: { splitExpenseId: expense.id }, data: { splitExpenseId: null } });
@@ -3064,7 +3064,7 @@ async function applyCrossNetInternal(
     }
 
     // No new adjustment needed, but earlier adjustment entries may still be
-    // unposted (e.g. an H1 confirmation was outstanding) — retry those now.
+    // unposted (e.g. an H1 confirmation was outstanding) - retry those now.
     const adjustments = await prisma.splitAdjustment.findMany({
         where: { groupId },
         include: { legs: true, entries: true },

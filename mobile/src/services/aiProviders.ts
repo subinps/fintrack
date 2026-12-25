@@ -66,11 +66,11 @@ export const CLOUD_PROVIDER_PRESETS: CloudProviderPreset[] = [
     keyUrl: 'https://openrouter.ai/keys',
     keyPortalLabel: 'Get OpenRouter key',
     howToGetKey: [
-      'Open openrouter.ai and sign in (Google, GitHub, or email works — free account).',
+      'Open openrouter.ai and sign in (Google, GitHub, or email works - free account).',
       'Tap your profile menu → Keys (or open openrouter.ai/keys) → Create Key.',
       'Give it a name like "fynd.money" (optional: set a credit cap, or leave it at $0 to use free models only).',
       'Copy the key starting with sk-or-v1-… right away (shown once) and paste it below.',
-      'Keep openrouter/free selected to automatically route both chat and receipts to available free models — no Base URL needed.',
+      'Keep openrouter/free selected to automatically route both chat and receipts to available free models - no Base URL needed.',
     ],
     hint: 'Free Router (text & vision) + live model catalog with one key.',
   },
@@ -1262,7 +1262,7 @@ async function fetchWithTimeout(
             ? ` (payload ${formatMb(context.payloadBytes)})`
             : '';
         const wrapped = new Error(
-          `Request timed out after ${secs}s waiting for ${label}${sizeHint}. Vision models can be slow on large receipts — retry, crop the photo, or switch to a faster model like Gemini 3.8 Flash.`,
+          `Request timed out after ${secs}s waiting for ${label}${sizeHint}. Vision models can be slow on large receipts - retry, crop the photo, or switch to a faster model like Gemini 3.8 Flash.`,
         ) as Error & { rawCause?: string };
         wrapped.rawCause = rawCause;
         throw wrapped;
@@ -1281,7 +1281,7 @@ async function fetchWithTimeout(
         }
         const sizeHint =
           context?.payloadBytes && context.payloadBytes >= 1_500_000
-            ? ` (image payload is ${formatMb(context.payloadBytes)} — try a smaller or cropped photo)`
+            ? ` (image payload is ${formatMb(context.payloadBytes)} - try a smaller or cropped photo)`
             : '';
         const wrapped = new Error(
           `Network request failed while reaching ${label}${sizeHint}. Check your internet connection and try again.`,
@@ -1411,7 +1411,7 @@ async function fetchOpenRouterVisionModels(
 /**
  * Turn a provider error body into a diagnosable message. OpenRouter wraps
  * upstream failures as { error: { message: "Provider returned error",
- * metadata: { raw, provider_name } } } — the actionable detail lives in
+ * metadata: { raw, provider_name } } } - the actionable detail lives in
  * metadata.raw, so surface it (bounded) instead of the generic wrapper.
  */
 export function formatProviderError(status: number, text: string): string {

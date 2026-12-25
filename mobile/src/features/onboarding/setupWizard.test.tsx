@@ -124,7 +124,7 @@ describe('Interactive 5-step initial setup wizard', () => {
     await waitFor(() => expect(utils.getByText('Final touches')).toBeTruthy());
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Finish & open fynd.money' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Done & open fynd.money' }));
 
     await waitFor(() => {
       expect(utils.getTheme().modulesOnboarded).toBe(true);
