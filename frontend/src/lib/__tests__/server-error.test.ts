@@ -20,6 +20,19 @@ describe('extractServerError (M52)', () => {
     expect(mapServerErrorToField(overdraft)).toBe('amount');
   });
 
+  it('turns generic session 401s into a sign-in-again message (M1/M2)', () => {
+    const expired = 'Your session expired. Please sign in again.';
+    expect(extractServerError({ response: { status: 401, data: { error: 'Invalid token' } } }, 'Could not create the plan').message).toBe(expired);
+    expect(extractServerError({ response: { status: 401, data: { error: 'Access denied. No token provided.' } } }).message).toBe(expired);
+    expect(extractServerError({ response: { status: 401, data: {} }, message: 'Request failed with status code 401' }).message).toBe(expired);
+    expect(extractServerError({ response: { status: 401 } }, 'Could not create the plan').message).toBe(expired);
+    // Specific 401 messages pass through unchanged.
+    expect(extractServerError({ response: { status: 401, data: { error: 'Invalid email or password' } } }).message).toBe('Invalid email or password');
+    expect(extractServerError({ response: { status: 401, data: { error: 'Google sign-in token expired. Please try again.' } } }).message).toBe('Google sign-in token expired. Please try again.');
+    // A generic-looking message on a non-401 status is left alone.
+    expect(extractServerError({ response: { status: 422, data: { error: 'Invalid token' } } }).message).toBe('Invalid token');
+  });
+
   it('falls back cleanly and maps fields', () => {
     expect(extractServerError(new Error('boom')).message).toBe('boom');
     expect(extractServerError(null, 'fallback').message).toBe('fallback');
