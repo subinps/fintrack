@@ -583,21 +583,69 @@ export function PlanLinesSheet({
               catKeys.length > 0
                 ? allActiveAccounts.filter((acc) => catKeys.includes(subTypeKeyOf(acc))).length
                 : 0;
+            const childCount = draft.id ? drafts.filter((d) => d.parentId === draft.id).length : 0;
+            const parentDraft = draft.parentId ? drafts.find((d) => d.id === draft.parentId) ?? null : null;
+            const parentName = parentDraft
+              ? parentDraft.label.trim() ||
+                (parentDraft.categoryKeys ?? []).map((key) => categoryLabel(key)).join(', ') ||
+                'Group'
+              : null;
+            const removeDraft = () => {
+              const removedIds = new Set<string>();
+              if (draft.id) removedIds.add(draft.id);
+              let grew = removedIds.size > 0;
+              while (grew) {
+                grew = false;
+                for (const entry of drafts) {
+                  if (entry.id && entry.parentId && removedIds.has(entry.parentId) && !removedIds.has(entry.id)) {
+                    removedIds.add(entry.id);
+                    grew = true;
+                  }
+                }
+              }
+              setDrafts((cur) => cur.filter((d) => d.key !== draft.key && !(d.id && removedIds.has(d.id))));
+            };
             return (
-              <Card key={draft.key} padding={space.md} style={{ gap: space.sm }}>
+              <Card
+                key={draft.key}
+                padding={space.md}
+                style={[
+                  { gap: space.sm },
+                  parentDraft
+                    ? {
+                        marginLeft: space.md,
+                        borderLeftWidth: 3,
+                        borderLeftColor: colors.primary,
+                      }
+                    : null,
+                ]}
+              >
                 <View style={styles.lineTopRow}>
-                  <Text variant="eyebrow" tone="muted">
-                    LINE {idx + 1}
+                  <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
+                    {parentName
+                      ? `SUB-LINE OF ${parentName.toUpperCase()}`
+                      : childCount > 0
+                        ? `GROUP ${idx + 1} · ${childCount} ${childCount === 1 ? 'SUB-LINE' : 'SUB-LINES'}`
+                        : `LINE ${idx + 1}`}
                   </Text>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Remove line ${idx + 1}`}
-                    onPress={() => setDrafts((cur) => cur.filter((d) => d.key !== draft.key))}
+                    onPress={removeDraft}
                     hitSlop={8}
                   >
                     <Ionicons name="trash-outline" size={18} color={colors.expense} />
                   </Pressable>
                 </View>
+                {childCount > 0 ? (
+                  <Text variant="caption" tone="muted">
+                    Total rolls up its {childCount} {childCount === 1 ? 'sub-line' : 'sub-lines'} plus any direct ledgers or categories picked below. Leave empty to act as a group folder only.
+                  </Text>
+                ) : parentName ? (
+                  <Text variant="caption" tone="muted">
+                    Counts inside {parentName}&apos;s budget (does not add separately to 100%).
+                  </Text>
+                ) : null}
 
                 <SegmentedControl
                   value={mode}
@@ -683,7 +731,7 @@ export function PlanLinesSheet({
                 />
 
                 <View style={styles.cellsRow}>
-                  {planMode !== 'FIXED' ? (
+                  {planMode !== 'FIXED' && !parentDraft ? (
                     <View style={styles.flex}>
                       <TextField
                         label="% of income"
@@ -697,7 +745,7 @@ export function PlanLinesSheet({
                   ) : null}
                   <View style={styles.flex}>
                     <TextField
-                      label={planMode === 'PERCENT' ? 'Fallback ₹ (optional)' : 'Target limit'}
+                      label={planMode === 'PERCENT' ? (parentDraft ? 'Sub-limit ₹ (optional)' : 'Fallback ₹ (optional)') : 'Target limit'}
                       prefix={symbol}
                       placeholder="0"
                       keyboardType="decimal-pad"

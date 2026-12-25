@@ -518,6 +518,8 @@ export interface TransactionInput {
   idempotencyKey?: string;
   /** Set after the user confirms a ₹10 lakh+ entry. */
   confirmLargeAmount?: boolean;
+  /** Set after the user confirms taking a cash/bank account below zero. */
+  confirmOverdraft?: boolean;
 }
 
 function transactionPayload(data: TransactionInput) {
@@ -527,6 +529,7 @@ function transactionPayload(data: TransactionInput) {
     status: data.status ?? 'COMPLETED',
     tags: data.tags,
     ...(data.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
+    ...(data.confirmOverdraft ? { confirmOverdraft: true } : {}),
     splits: data.splits.map((split) => ({
       accountId: split.accountId,
       amount: split.amount,

@@ -592,36 +592,54 @@ function PlanScreenContent() {
                       />
                       <Card entering padding={space.lg} style={{ gap: space.md + 2 }}>
                         {activePlan.lines.map((line, idx) => {
-                          const target = minor(line.effectiveTargetPaise);
-                          const spent = minor(line.spentPaise);
-                          const categoryNames = line.categoryNames ?? [];
-                          const isDynamic = (line.categoryKeys?.length ?? 0) > 0;
-                          const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
-                          const baseTitle =
-                            line.label ??
-                            (categoryNames.length > 0 ? categoryNames.join(', ') : line.accountNames.join(', ') || 'Line');
-                          const title = isDynamic ? `${baseTitle} · Dynamic (${matchedCount})` : baseTitle;
-                          return (
-                            <React.Fragment key={line.id}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                          const renderLineRow = (entry: (typeof activePlan.lines)[number], isChild: boolean) => {
+                            const target = minor(entry.effectiveTargetPaise) + minor(entry.rolloverCarryPaise);
+                            const spent = minor(entry.spentPaise);
+                            const categoryNames = entry.categoryNames ?? [];
+                            const isDynamic = (entry.categoryKeys?.length ?? 0) > 0;
+                            const hasChildren = !isChild && (entry.children?.length ?? 0) > 0;
+                            const matchedCount = entry.matchedAccountCount ?? entry.accountNames.length;
+                            const baseTitle =
+                              entry.label ??
+                              (categoryNames.length > 0 ? categoryNames.join(', ') : entry.accountNames.join(', ') || 'Line');
+                            const tag = hasChildren
+                              ? ` · Group (${entry.children.length})`
+                              : isDynamic
+                                ? ` · Dynamic (${matchedCount})`
+                                : '';
+                            const label =
+                              !isChild && activePlan.mode !== 'FIXED' && entry.percent != null
+                                ? `${baseTitle}${tag} · ${entry.percent}%`
+                                : `${baseTitle}${tag}`;
+                            return (
+                              <View
+                                key={entry.id}
+                                style={[
+                                  { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+                                  isChild
+                                    ? {
+                                        marginLeft: space.md,
+                                        paddingLeft: space.sm,
+                                        borderLeftWidth: 2,
+                                        borderLeftColor: alpha(colors.primary, 0.3),
+                                      }
+                                    : null,
+                                ]}
+                              >
                                 <Pressable
                                   accessibilityRole="button"
                                   accessibilityLabel={`View ${baseTitle} analytics and transactions`}
                                   onPress={() => {
                                     void selectionHaptic();
-                                    setInspectLine(line);
+                                    setInspectLine(entry);
                                   }}
                                   style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.72 : 1 }]}
                                 >
                                   <MeterRow
-                                    label={
-                                      activePlan.mode !== 'FIXED' && line.percent != null
-                                        ? `${title} · ${line.percent}%`
-                                        : title
-                                    }
+                                    label={label}
                                     valueLabel={`${fmt(spent)} / ${fmt(target)}`}
                                     value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
-                                    tone={paceColor(colors, line.pace)}
+                                    tone={paceColor(colors, entry.pace)}
                                   />
                                 </Pressable>
                                 <IconButton
@@ -629,8 +647,16 @@ function PlanScreenContent() {
                                   label={`Edit ${baseTitle}`}
                                   variant="ghost"
                                   size={34}
-                                  onPress={() => setEditingLine(line)}
+                                  onPress={() => setEditingLine(entry)}
                                 />
+                              </View>
+                            );
+                          };
+                          return (
+                            <React.Fragment key={line.id}>
+                              <View style={{ gap: space.sm }}>
+                                {renderLineRow(line, false)}
+                                {(line.children ?? []).map((child) => renderLineRow(child, true))}
                               </View>
                               {idx < activePlan.lines.length - 1 ? <Divider /> : null}
                             </React.Fragment>

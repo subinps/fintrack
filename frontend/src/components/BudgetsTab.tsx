@@ -137,15 +137,27 @@ function LineRow({
   const title = line.label ?? (categoryNames.length > 0 ? categoryNames.join(', ') : line.accountNames.join(', ') || 'Line');
   const grouped = line.label ? line.accountNames : [];
   const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
+  const childCount = line.children?.length ?? 0;
   return (
     <div
-      className={cn('group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed', depth > 0 && 'ml-3 sm:ml-5')}
+      className={cn(
+        'group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed',
+        depth > 0 && 'ml-4 border-l-2 border-l-primary/30 pl-3 sm:ml-6',
+      )}
     >
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="truncate text-[13px] font-medium text-foreground">{title}</p>
-            {hasCategories ? (
+            {childCount > 0 ? (
+              <span
+                className="mono hidden shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:inline-flex"
+                title={`Rolls up ${childCount} sub-line${childCount === 1 ? '' : 's'} plus any direct ledgers or categories assigned to this group`}
+              >
+                <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                Group · {childCount}
+              </span>
+            ) : hasCategories ? (
               <span
                 className="mono hidden shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong sm:inline-flex"
                 title={`Dynamic category tracking: ${categoryNames.join(', ')}${line.accountNames.length > 0 ? ` (${line.accountNames.join(', ')})` : ' (no accounts yet)'}`}
@@ -933,11 +945,16 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
         {formError && <p role="alert" className="text-xs text-destructive">{formError}</p>}
         {drafts.map((draft, draftIndex) => {
           const parent = draft.parentId ? draftById.get(draft.parentId) : undefined;
+          const childCount = draft.id ? drafts.filter((entry) => entry.parentId === draft.id).length : 0;
           return (
           <div key={draft.key} className={cn('space-y-2 rounded-sm border border-border p-2.5', parent && 'ml-4 border-dashed')}>
             {parent ? (
               <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">
-                Under {parent.label.trim() || 'group'} · shares the group budget
+                Sub-line of {parent.label.trim() || 'group'} · counts inside the group budget (not separately toward 100%)
+              </p>
+            ) : childCount > 0 ? (
+              <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-primary-strong">
+                Group with {childCount} sub-line{childCount === 1 ? '' : 's'} · rolls up sub-lines + any direct accounts or categories below
               </p>
             ) : null}
             <div className="flex items-start gap-2">

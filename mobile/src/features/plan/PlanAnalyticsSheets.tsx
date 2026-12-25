@@ -75,6 +75,28 @@ export function planLineTitle(line: PlanLineStatus): string {
   );
 }
 
+/** Flatten a nested plan-line tree in display order without dropping children. */
+export function flattenPlanLines(lines: PlanLineStatus[]): PlanLineStatus[] {
+  return lines.flatMap((line) => [line, ...flattenPlanLines(line.children ?? [])]);
+}
+
+/** Collect a line id plus every nested child id beneath it. */
+export function collectDescendantIds(lines: PlanLineStatus[], targetId: string): Set<string> {
+  const all = flattenPlanLines(lines);
+  const removed = new Set<string>([targetId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const entry of all) {
+      if (entry.parentId && removed.has(entry.parentId) && !removed.has(entry.id)) {
+        removed.add(entry.id);
+        grew = true;
+      }
+    }
+  }
+  return removed;
+}
+
 /** Collect all transactions touching a set of account IDs inside the plan window. */
 export function filterTransactionsForAccounts(
   transactions: Transaction[],
@@ -94,16 +116,22 @@ export function filterTransactionsForAccounts(
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
+/** Resolve all accounts matched by a line AND any sub-lines nested under it. */
 function resolveLineAccountIds(line: PlanLineStatus, accounts: Account[]): Set<number> {
-  const ids = new Set<number>(line.accountIds ?? []);
-  const catKeys = new Set((line.categoryKeys ?? []).map((k) => k.trim().toLowerCase()));
-  if (catKeys.size > 0) {
-    for (const acc of accounts) {
-      if (acc.type === 'EXPENSE' && catKeys.has(subTypeKeyOf(acc))) {
-        ids.add(acc.id);
+  const ids = new Set<number>();
+  const walk = (node: PlanLineStatus) => {
+    for (const id of node.accountIds ?? []) ids.add(id);
+    const catKeys = new Set((node.categoryKeys ?? []).map((k) => k.trim().toLowerCase()));
+    if (catKeys.size > 0) {
+      for (const acc of accounts) {
+        if (acc.type === 'EXPENSE' && catKeys.has(subTypeKeyOf(acc))) {
+          ids.add(acc.id);
+        }
       }
     }
-  }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(line);
   return ids;
 }
 
@@ -188,12 +216,14 @@ export function PlanLineAnalyticsSheet({
   const spent = minor(line.spentPaise);
   const remaining = minor(line.remainingPaise);
   const rolloverCarry = minor(line.rolloverCarryPaise);
+  const limitWithCarry = target + rolloverCarry;
   const tone = paceColor(colors, line.pace);
-  const pct = target > 0n ? Math.min(1, Number(spent) / Number(target)) : 0;
+  const pct = limitWithCarry > 0n ? Math.min(1, Number(spent) / Number(limitWithCarry)) : 0;
   const dailySafe = plan.daysLeft > 0 ? (remaining > 0n ? remaining / BigInt(plan.daysLeft) : 0n) : 0n;
   const isDynamic = (line.categoryKeys?.length ?? 0) > 0;
+  const hasChildren = (line.children?.length ?? 0) > 0;
   const title = planLineTitle(line);
-  const singleAccountId = matchedIds.size === 1 ? [...matchedIds][0] : null;
+  const singleAccountId = !hasChildren && matchedIds.size === 1 ? [...matchedIds][0] : null;
 
   return (
     <Sheet
@@ -201,9 +231,11 @@ export function PlanLineAnalyticsSheet({
       onClose={onClose}
       title={title}
       description={
-        isDynamic
-          ? `Dynamic category · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
-          : `${line.accountNames.length} ${line.accountNames.length === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+        hasChildren
+          ? `Group · ${line.children.length} ${line.children.length === 1 ? 'sub-line' : 'sub-lines'} · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+          : isDynamic
+            ? `Dynamic category · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+            : `${line.accountNames.length} ${line.accountNames.length === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
       }
       height="86%"
       footer={
@@ -280,6 +312,50 @@ export function PlanLineAnalyticsSheet({
             </View>
           </View>
         </Card>
+
+        {/* Sub-lines inside this group */}
+        {hasChildren ? (
+          <Card padding={space.lg} style={{ gap: space.sm }}>
+            <Text variant="title">Sub-lines in this group</Text>
+            <Text variant="caption" tone="muted">
+              This group&apos;s spent total sums all sub-lines below plus any direct ledgers or categories on the group itself.
+            </Text>
+            <View style={{ gap: space.xs }}>
+              {line.children.map((child) => {
+                const cSpent = minor(child.spentPaise);
+                const cTarget = minor(child.effectiveTargetPaise) + minor(child.rolloverCarryPaise);
+                const cTone = paceColor(colors, child.pace);
+                return (
+                  <View
+                    key={child.id}
+                    style={[
+                      styles.breakdownRow,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={[styles.dot, { backgroundColor: cTone }]} />
+                    <View style={styles.flex}>
+                      <Text variant="label" numberOfLines={1}>
+                        {planLineTitle(child)}
+                      </Text>
+                      <Text variant="caption" tone="muted" tabular>
+                        {fmt(cSpent)} of {fmt(cTarget)} · {Math.round(child.percentUsed)}%
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${planLineTitle(child)}`}
+                      hitSlop={8}
+                      onPress={() => onEditLine(child)}
+                    >
+                      <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </Card>
+        ) : null}
 
         {/* Ledger Breakdown Chart */}
         {ledgerBreakdown.length > 0 ? (
@@ -561,7 +637,8 @@ export function EditPlanLineSheet({
       return;
     }
 
-    const nextLines = plan.lines.map((entry) => (entry.id === line.id ? updatedLine : toEditable(entry)));
+    const allLines = flattenPlanLines(plan.lines);
+    const nextLines = allLines.map((entry) => (entry.id === line.id ? updatedLine : toEditable(entry)));
     try {
       await saveLines.mutateAsync({
         version: plan.version,
@@ -575,7 +652,10 @@ export function EditPlanLineSheet({
   };
 
   const handleDelete = async () => {
-    const remaining = plan.lines.filter((entry) => entry.id !== line.id).map(toEditable);
+    const removedIds = collectDescendantIds(plan.lines, line.id);
+    const remaining = flattenPlanLines(plan.lines)
+      .filter((entry) => !removedIds.has(entry.id))
+      .map(toEditable);
     try {
       await saveLines.mutateAsync({
         version: plan.version,
@@ -588,6 +668,9 @@ export function EditPlanLineSheet({
       notifyError(errorMessage(cause, 'Could not remove that budget line'));
     }
   };
+
+  const childCount = line.children?.length ?? 0;
+  const parentLine = line.parentId ? flattenPlanLines(plan.lines).find((entry) => entry.id === line.parentId) ?? null : null;
 
   const filteredCats = expenseCategories.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const filteredAccounts = expenseAccounts.filter((a) =>
@@ -714,6 +797,19 @@ export function EditPlanLineSheet({
           </View>
         ) : (
           <View style={styles.sheetGap}>
+            {childCount > 0 ? (
+              <Card padding={space.md} style={{ backgroundColor: colors.primarySoft, borderColor: alpha(colors.primary, 0.3) }}>
+                <Text variant="caption" color={colors.foreground}>
+                  Group with {childCount} {childCount === 1 ? 'sub-line' : 'sub-lines'}. Its spent total rolls up all sub-lines plus any direct ledgers or categories selected below.
+                </Text>
+              </Card>
+            ) : parentLine ? (
+              <Card padding={space.md} style={{ backgroundColor: colors.surfaceStrong }}>
+                <Text variant="caption" tone="muted">
+                  Sub-line of <Text variant="caption" weight="600">{planLineTitle(parentLine)}</Text> — counts inside that group&apos;s budget instead of adding separately to 100%.
+                </Text>
+              </Card>
+            ) : null}
             <TextField label="Line name" placeholder="e.g. Food & Dining" value={label} onChangeText={setLabel} />
 
             <View style={styles.fieldGap}>
@@ -764,7 +860,7 @@ export function EditPlanLineSheet({
               <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
             </Pressable>
 
-            {isPercentMode ? (
+            {isPercentMode && !parentLine ? (
               <View style={{ gap: space.xs }}>
                 <TextField
                   label="Target (% of income)"
@@ -782,9 +878,15 @@ export function EditPlanLineSheet({
               </View>
             ) : null}
 
-            {plan.mode !== 'PERCENT' ? (
+            {plan.mode !== 'PERCENT' || Boolean(parentLine) ? (
               <TextField
-                label={plan.mode === 'HYBRID' ? 'Fixed target (optional)' : 'Monthly target'}
+                label={
+                  parentLine
+                    ? 'Sub-limit (optional)'
+                    : plan.mode === 'HYBRID'
+                      ? 'Fixed target (optional)'
+                      : 'Monthly target'
+                }
                 placeholder="0"
                 prefix={symbol}
                 keyboardType="decimal-pad"
@@ -827,7 +929,11 @@ export function EditPlanLineSheet({
       <Dialog
         visible={confirmDelete}
         title={`Remove ${planLineTitle(line)}?`}
-        message="This removes the budget line from this plan. Your transactions and ledgers are not affected."
+        message={
+          childCount > 0
+            ? `This also removes ${childCount} ${childCount === 1 ? 'sub-line' : 'sub-lines'} inside this group. Your transactions and ledgers are not affected.`
+            : 'This removes the budget line from this plan. Your transactions and ledgers are not affected.'
+        }
         icon="trash-outline"
         iconColor={colors.expense}
         onClose={() => setConfirmDelete(false)}

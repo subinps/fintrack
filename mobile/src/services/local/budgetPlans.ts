@@ -277,12 +277,12 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
         const spent = own + childSpent;
 
         const childEffective = children.reduce((sum, child) => sum + money(child.effectiveTargetPaise as string), 0);
-        const ownEffectiveBase = baseTarget > 0 ? baseTarget : childEffective;
-        const carry = rolloverCarryForLine(data, plan, line, resolvedIds, now, win.start, ownEffectiveBase);
-        const effectiveTarget = ownEffectiveBase + carry;
+        const effectiveTarget = baseTarget > 0 ? baseTarget : childEffective;
+        const carry = rolloverCarryForLine(data, plan, line, resolvedIds, now, win.start, effectiveTarget);
+        const limitWithCarry = effectiveTarget + carry;
 
-        const remaining = effectiveTarget - spent;
-        const percentUsed = effectiveTarget > 0 ? Math.round((spent / effectiveTarget) * 1000) / 10 : spent > 0 ? 100 : 0;
+        const remaining = limitWithCarry - spent;
+        const percentUsed = limitWithCarry > 0 ? Math.round((spent / limitWithCarry) * 1000) / 10 : spent > 0 ? 100 : 0;
         const pace = percentUsed > HARD_THRESHOLD ? 'OVER' : percentUsed > elapsedShare * HARD_THRESHOLD + 12 ? 'WATCH' : 'ON_TRACK';
         const warningLevel =
             percentUsed > HARD_THRESHOLD ? 'HARD' : percentUsed >= WATCH_THRESHOLD ? 'WATCH' : percentUsed >= SOFT_THRESHOLD ? 'SOFT' : 'NONE';
@@ -317,6 +317,7 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
     const serializedRoots = roots.map((line) => buildLine(line, false));
     const totalTarget = serializedRoots.reduce((sum, line) => sum + money(line.effectiveTargetPaise as string), 0);
     const totalSpent = serializedRoots.reduce((sum, line) => sum + money(line.spentPaise as string), 0);
+    const totalCarry = serializedRoots.reduce((sum, line) => sum + money(line.rolloverCarryPaise as string), 0);
     const totalPercent = roots.reduce((sum, line) => sum + (line.percent ?? 0), 0);
     const warnings = data.planWarnings!.filter((w) => w.planId === plan.id && w.monthKey === win.monthKey);
 
@@ -335,7 +336,7 @@ function serialisePlanStatus(data: Db, plan: BudgetPlanDoc, month?: string, now 
         incomePaise: paise(income),
         totalTargetPaise: paise(totalTarget),
         totalSpentPaise: paise(totalSpent),
-        totalRemainingPaise: paise(totalTarget - totalSpent),
+        totalRemainingPaise: paise(totalTarget + totalCarry - totalSpent),
         percentOfIncomeUsed: income > 0 ? Math.round((totalSpent / income) * 1000) / 10 : 0,
         unallocatedPaise: paise(income - totalTarget),
         unallocatedPercent: Math.round((100 - totalPercent) * 100) / 100,

@@ -894,6 +894,7 @@ export function EntryScreen({
       tags: finalTags,
       idempotencyKey,
       ...(opts.confirmLargeAmount ? { confirmLargeAmount: true } : {}),
+      ...(opts.overdraftConfirmed ? { confirmOverdraft: true } : {}),
       splits: posted.map((split) => ({
         accountId: split.accountId,
         amount: split.amount.toString(),
@@ -998,6 +999,28 @@ export function EntryScreen({
           error as { response?: { data?: { amountPaise?: string } } }
         )?.response?.data?.amountPaise;
         setLargeConfirmAmount(serverAmount ?? maxAbsSplit.toString());
+        return;
+      }
+      if (errorCode(error) === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+        const warnings = (
+          error as {
+            response?: {
+              data?: {
+                warnings?: { accountName?: string; balanceAfterPaise?: string }[];
+              };
+            };
+          }
+        )?.response?.data?.warnings;
+        const first = warnings?.[0];
+        if (first?.accountName && first.balanceAfterPaise) {
+          setOverdraftWarning(
+            `${first.accountName} will go to ${formatPaise(BigInt(first.balanceAfterPaise), { currency, locale })} after this entry. Record it anyway?`,
+          );
+        } else {
+          setOverdraftWarning(
+            'This entry would take a cash or bank account below zero. Record it anyway?',
+          );
+        }
         return;
       }
       notifyError(errorMessage(error, 'Could not save that transaction'));
