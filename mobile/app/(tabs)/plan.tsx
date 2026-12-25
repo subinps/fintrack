@@ -67,6 +67,7 @@ import {
   EditPlanLineSheet,
   PlanLineAnalyticsSheet,
   PlanOverviewAnalyticsSheet,
+  UnbudgetedAccountsSheet,
 } from '../../src/features/plan/PlanAnalyticsSheets';
 import { selectionHaptic } from '../../src/lib/haptics';
 
@@ -136,6 +137,7 @@ function PlanScreenContent() {
   const [inspectLine, setInspectLine] = useState<PlanLineStatus | null>(null);
   const [editingLine, setEditingLine] = useState<PlanLineStatus | null>(null);
   const [planInsightMode, setPlanInsightMode] = useState<'overview' | 'income' | 'allocation' | null>(null);
+  const [unbudgetedSheetOpen, setUnbudgetedSheetOpen] = useState(false);
   const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
 
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
@@ -175,7 +177,10 @@ function PlanScreenContent() {
   const envelopeBudgets = useMemo(() => budgets.data ?? [], [budgets.data]);
   const activeRules = useMemo(() => (rules.data?.data ?? []).filter((rule) => rule.isActive), [rules.data]);
   const unbudgeted = useMemo(
-    () => (planCategories.data ?? []).filter((c) => !c.budgeted && c.spentPaise !== '0').slice(0, 5),
+    () =>
+      (planCategories.data ?? [])
+        .filter((c) => !c.budgeted && c.spentPaise !== '0')
+        .sort((a, b) => Number(minor(b.spentPaise) - minor(a.spentPaise))),
     [planCategories.data],
   );
 
@@ -550,8 +555,8 @@ function PlanScreenContent() {
                           icon="sparkles-outline"
                           compact
                           onPress={() => {
-                            setAddPlanAccountId(unbudgeted[0].accountId);
-                            setEditingPlan(activePlan);
+                            void selectionHaptic();
+                            setUnbudgetedSheetOpen(true);
                           }}
                         />
                       ) : null}
@@ -742,7 +747,21 @@ function PlanScreenContent() {
         </SubTabScene>
       ) : (
         <SubTabScene tabKey="BILLS" direction={tabDir} style={{ gap: space.lg }}>
-          <SectionHeader title="Recurring bills" icon="repeat-outline" iconTone={colors.warning} info="recurring" />
+          <SectionHeader
+            title="Recurring bills"
+            icon="repeat-outline"
+            iconTone={colors.warning}
+            info="recurring"
+            action={
+              activeRules.length > 6 ? (
+                <Chip
+                  label={`See all ${activeRules.length}`}
+                  compact
+                  onPress={() => router.push('/recurring')}
+                />
+              ) : undefined
+            }
+          />
           {rules.isLoading ? (
             <SkeletonList rows={4} />
           ) : activeRules.length === 0 ? (
@@ -768,7 +787,7 @@ function PlanScreenContent() {
                   iconTone={rule.mode === 'AUTO_POST' ? colors.primaryStrong : colors.warning}
                   divider={index < Math.min(activeRules.length, 6) - 1}
                   trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="title" />}
-                  onPress={() => router.push('/recurring')}
+                  onPress={() => router.push({ pathname: '/recurring/[id]', params: { id: rule.id } })}
                   chevron
                 />
               ))}
@@ -871,6 +890,14 @@ function PlanScreenContent() {
           setPlanInsightMode(null);
           setInspectLine(line);
         }}
+      />
+
+      <UnbudgetedAccountsSheet
+        visible={unbudgetedSheetOpen}
+        plan={activePlan}
+        unbudgeted={unbudgeted}
+        accounts={accounts}
+        onClose={() => setUnbudgetedSheetOpen(false)}
       />
 
       <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />

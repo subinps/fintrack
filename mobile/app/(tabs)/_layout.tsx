@@ -275,7 +275,7 @@ export default function TabLayout() {
       <Tabs.Screen name="accounts" options={{ title: 'Wealth' }} />
       <Tabs.Screen name="investments" options={{ href: null, title: 'Investments' }} />
       <Tabs.Screen name="debts" options={{ href: null, title: 'Debts' }} />
-      <Tabs.Screen name="settings" options={{ title: 'More' }} />
+      <Tabs.Screen name="settings" options={{ title: 'Hub' }} />
     </Tabs>
   );
 }

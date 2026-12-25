@@ -100,7 +100,7 @@ function AccountsScreenContent() {
     <View style={{ flex: 1 }}>
       <ScreenList
         title="Accounts"
-      eyebrow="Liquidity"
+      eyebrow="Cash & cards"
       refreshing={isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={swipeNextTab}
@@ -129,7 +129,7 @@ function AccountsScreenContent() {
             />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text variant="eyebrow" tone="muted">
-                TOTAL LIQUIDITY
+                AVAILABLE BALANCE
               </Text>
               <InfoButton topic="wealthAndAccounts" size="xs" />
             </View>

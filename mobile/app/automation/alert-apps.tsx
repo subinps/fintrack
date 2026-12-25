@@ -49,7 +49,13 @@ export default function AlertAppsSettingsScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const isListenerSupported = Platform.OS === 'android' && Boolean(RNAndroidNotificationListener);
 
-  const { apps: installedApps, isLoading: isLoadingApps } = useInstalledApps(showSystemApps);
+  const {
+    apps: installedApps,
+    systemAppCount,
+    isLoading: isLoadingApps,
+    error: appsError,
+    refetch: refetchApps,
+  } = useInstalledApps(showSystemApps);
 
   const checkPermission = useCallback(async () => {
     if (!isListenerSupported) {
@@ -173,7 +179,11 @@ export default function AlertAppsSettingsScreen() {
     const query = searchQuery.trim().toLowerCase();
     const base =
       appFilter === 'SELECTED'
-        ? whitelisted.map((w) => ({ appName: w.appName, packageName: w.packageName }))
+        ? whitelisted.map((w) => ({
+            appName: w.appName,
+            packageName: w.packageName,
+            isSystem: false,
+          }))
         : appFilter === 'PAYMENT'
           ? detectedPaymentApps
           : installedApps;
@@ -257,7 +267,7 @@ export default function AlertAppsSettingsScreen() {
           />
           <ListItem
             title="Auto-draft with AI"
-            subtitle="Run MCP tools automatically on captured alerts"
+            subtitle="Draft transactions automatically from captured alerts"
             icon="sparkles-outline"
             iconTone={autoProcess ? colors.income : colors.mutedForeground}
             trailing={
@@ -302,25 +312,56 @@ export default function AlertAppsSettingsScreen() {
           options={[
             { value: 'PAYMENT', label: 'Payment', count: detectedPaymentApps.length },
             { value: 'SELECTED', label: 'Selected', count: whitelisted.length },
-            { value: 'ALL', label: 'All Apps' },
+            { value: 'ALL', label: 'All Apps', count: installedApps.length },
           ]}
         />
 
-        {appFilter === 'ALL' ? (
+        {appFilter !== 'SELECTED' ? (
           <Card padding={0}>
             <ListItem
               title="Include system apps"
-              subtitle="Show pre-installed SMS & carrier apps"
+              subtitle={
+                isLoadingApps && showSystemApps
+                  ? 'Loading system & carrier apps…'
+                  : showSystemApps
+                    ? `${systemAppCount} system ${systemAppCount === 1 ? 'app' : 'apps'} included (${installedApps.length} total)`
+                    : 'Show pre-installed SMS & carrier apps'
+              }
               icon="layers-outline"
-              iconTone={colors.mutedForeground}
+              iconTone={showSystemApps ? colors.primary : colors.mutedForeground}
               trailing={
                 <Switch
+                  accessibilityLabel="Include system apps"
                   value={showSystemApps}
-                  onValueChange={setShowSystemApps}
+                  onValueChange={(next) => setShowSystemApps(next)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
                   thumbColor={colors.onPrimary}
                 />
               }
+            />
+          </Card>
+        ) : null}
+
+        {appsError && appFilter !== 'SELECTED' ? (
+          <Card
+            padding={space.md}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.sm,
+              borderColor: alpha(colors.expense, 0.35),
+              backgroundColor: alpha(colors.expense, 0.08),
+            }}
+          >
+            <Ionicons name="alert-circle-outline" size={18} color={colors.expense} />
+            <Text variant="caption" style={{ flex: 1 }}>
+              {appsError}
+            </Text>
+            <Button
+              label="Retry"
+              variant="tonal"
+              size="sm"
+              onPress={() => void refetchApps()}
             />
           </Card>
         ) : null}
@@ -352,18 +393,25 @@ export default function AlertAppsSettingsScreen() {
     >
       <FlatList
         data={isLoadingApps && appFilter !== 'SELECTED' ? [] : visibleApps}
+        extraData={`${showSystemApps}-${installedApps.length}-${systemAppCount}-${whitelisted.length}-${isLoadingApps}-${appFilter}`}
         keyExtractor={(item) => item.packageName}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}
+        refreshing={isLoadingApps && appFilter !== 'SELECTED'}
+        onRefresh={() => void refetchApps()}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={7}
-        removeClippedSubviews={Platform.OS === 'android'}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: space.giant }}
         renderItem={({ item: app, index }) => {
           const enabled = whitelistedSet.has(app.packageName);
-          const shortSub = app.packageName === app.appName ? undefined : app.packageName;
+          const baseSub = app.packageName === app.appName ? undefined : app.packageName;
+          const shortSub = app.isSystem
+            ? baseSub
+              ? `System · ${baseSub}`
+              : 'System app'
+            : baseSub;
           const isFirst = index === 0;
           const isLast = index === visibleApps.length - 1;
           return (

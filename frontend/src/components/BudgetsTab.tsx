@@ -828,6 +828,205 @@ function flattenForEdit(lines: PlanLineStatus[]): PlanLineStatus[] {
   return lines.flatMap((line) => [line, ...flattenForEdit(line.children)]);
 }
 
+function AddUnbudgetedDialog({
+  plan,
+  category,
+  onClose,
+}: {
+  plan: PlanStatus;
+  category: { accountId: number; name: string; spentPaise: string };
+  onClose: () => void;
+}) {
+  const { data: accounts = [] } = useGetAccounts();
+  const save = useSavePlanLines(plan.id);
+  const acc = accounts.find((a) => a.id === category.accountId);
+  const catKey = acc ? categoryKey(acc.subType) : '';
+  const canTrackCategory = Boolean(catKey && catKey !== 'other');
+  const categoryLiveCount = canTrackCategory
+    ? accounts.filter((a) => a.type === 'EXPENSE' && categoryKey(a.subType) === catKey).length
+    : 0;
+  const remainingPercent = Math.max(0, Math.round((100 - (plan.totalPercent ?? 0)) * 100) / 100);
+  const spentRupees = Math.ceil(Number(category.spentPaise) / 100 / 100) * 100;
+
+  const [trackMode, setTrackMode] = useState<'ACCOUNT' | 'CATEGORY'>('ACCOUNT');
+  const [label, setLabel] = useState(category.name);
+  const [parentId, setParentId] = useState<string>('');
+  const [percent, setPercent] = useState(() => {
+    const income = Number(plan.incomePaise);
+    const spent = Number(category.spentPaise);
+    if (plan.mode === 'FIXED' || income <= 0 || spent <= 0) return '';
+    return String(Math.min(remainingPercent, Math.max(1, Math.round((spent / income) * 100))));
+  });
+  const [target, setTarget] = useState(plan.mode !== 'PERCENT' && spentRupees > 0 ? String(spentRupees) : '');
+  const [rollover, setRollover] = useState(plan.rolloverDefault);
+  const [error, setError] = useState<string | null>(null);
+
+  const allLines = flattenForEdit(plan.lines);
+  const existingAccountLines = allLines.filter((l) => (l.categoryKeys?.length ?? 0) === 0);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const isDynamic = trackMode === 'CATEGORY' && canTrackCategory;
+    const baseDrafts: LineDraft[] = allLines.map((line) => draftFromLine(line));
+    const newDraft: LineDraft = {
+      key: `new-${Date.now()}`,
+      parentId: parentId || null,
+      trackMode: isDynamic ? 'CATEGORIES' : 'ACCOUNTS',
+      accountIds: isDynamic ? [] : [category.accountId],
+      categoryKeys: isDynamic ? [catKey] : [],
+      label: label.trim() || (isDynamic ? categoryLabel(catKey) : category.name),
+      percent: parentId ? '' : percent,
+      target,
+      rollover,
+      cap: '',
+    };
+    const nextDrafts = [...baseDrafts, newDraft];
+    const nextPct = rootPercentTotal(nextDrafts);
+    if (plan.mode !== 'FIXED' && nextPct > 100) {
+      setError(`Allocation would be ${Math.round(nextPct * 10) / 10}% (over 100%). Lower the % or place under a group.`);
+      return;
+    }
+    setError(null);
+    try {
+      await save.mutateAsync({ version: plan.version, lines: toPlanLinesPayload(nextDrafts, plan.mode) });
+      toast.success(`Added ${newDraft.label} to ${plan.name}`);
+      onClose();
+    } catch (err) {
+      setError(extractServerError(err, 'Could not add budget line').message);
+    }
+  };
+
+  const attachToExisting = async (line: PlanLineStatus) => {
+    const nextDrafts: LineDraft[] = allLines.map((entry) => {
+      const d = draftFromLine(entry);
+      if (entry.id !== line.id) return d;
+      return { ...d, accountIds: Array.from(new Set([...d.accountIds, category.accountId])) };
+    });
+    try {
+      await save.mutateAsync({ version: plan.version, lines: toPlanLinesPayload(nextDrafts, plan.mode) });
+      toast.success(`Added ${category.name} to ${line.label || 'line'}`);
+      onClose();
+    } catch (err) {
+      setError(extractServerError(err, 'Could not attach to that line').message);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="w-[min(460px,95vw)]">
+        <DialogHeader>
+          <DialogTitle>Budget {category.name}</DialogTitle>
+          <DialogDescription>
+            Spent {rupees(category.spentPaise)} this period · create a new line in {plan.name} or attach it to an existing line.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void submit(event)} className="space-y-4">
+          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+          {canTrackCategory ? (
+            <div className="space-y-1.5">
+              <Label>Track by</Label>
+              <div className="grid grid-cols-2 gap-1 rounded-sm border border-border bg-recessed p-0.5">
+                <button
+                  type="button"
+                  onClick={() => { setTrackMode('ACCOUNT'); setLabel(category.name); }}
+                  className={cn(
+                    'rounded-[3px] px-2 py-1.5 text-[12px] font-medium transition-colors',
+                    trackMode === 'ACCOUNT' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  This account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setTrackMode('CATEGORY'); setLabel(categoryLabel(catKey)); }}
+                  className={cn(
+                    'rounded-[3px] px-2 py-1.5 text-[12px] font-medium transition-colors',
+                    trackMode === 'CATEGORY' ? 'bg-background text-primary-strong shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  All {categoryLabel(catKey)} ({categoryLiveCount})
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="unb-label">Line name</Label>
+            <Input id="unb-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+          </div>
+
+          {plan.lines.length > 0 ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="unb-parent">Place in plan</Label>
+              <Select value={parentId || '__root__'} onValueChange={(v) => setParentId(v === '__root__' ? '' : v)}>
+                <SelectTrigger id="unb-parent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__root__">Top-level line</SelectItem>
+                  {plan.lines.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>
+                      Under {g.label || g.accountNames.join(', ') || 'Group'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            {plan.mode !== 'FIXED' && !parentId ? (
+              <div className="flex-1 space-y-1">
+                <Label htmlFor="unb-pct">% of income ({remainingPercent}% left)</Label>
+                <Input id="unb-pct" inputMode="decimal" placeholder="10" value={percent} onChange={(e) => setPercent(e.target.value)} />
+              </div>
+            ) : null}
+            {plan.mode !== 'PERCENT' || parentId ? (
+              <div className="flex-1 space-y-1">
+                <Label htmlFor="unb-target">{parentId ? 'Sub-limit (₹ optional)' : 'Target (₹)'}</Label>
+                <Input id="unb-target" inputMode="decimal" placeholder="0" value={target} onChange={(e) => setTarget(e.target.value)} />
+              </div>
+            ) : null}
+          </div>
+
+          <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <input type="checkbox" checked={rollover} onChange={(e) => setRollover(e.target.checked)} className="accent-[hsl(var(--primary))]" />
+            Roll over unspent amount
+          </label>
+
+          {existingAccountLines.length > 0 && trackMode === 'ACCOUNT' ? (
+            <div className="space-y-1.5 border-t border-border pt-3">
+              <p className="mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Or add to an existing line</p>
+              <div className="flex flex-wrap gap-1.5">
+                {existingAccountLines.map((line) => (
+                  <Button
+                    key={line.id}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={save.isPending}
+                    onClick={() => void attachToExisting(line)}
+                  >
+                    <Plus className="mr-1 h-3 w-3" aria-hidden="true" />
+                    {line.label || line.accountNames.join(', ') || 'Line'}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending ? 'Adding…' : 'Add budget line'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Removing a group removes the lines under it, so no child is left pointing at a missing parent. */
 function withoutLine(drafts: LineDraft[], key: string): LineDraft[] {
   const removed = new Set<string>();
@@ -1228,6 +1427,8 @@ export function BudgetsTab() {
   const [editing, setEditing] = useState<PlanStatus | null>(null);
   const [creating, setCreating] = useState(false);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
+  const [addingUnbudgeted, setAddingUnbudgeted] = useState<{ accountId: number; name: string; spentPaise: string } | null>(null);
+  const [showAllUnbudgeted, setShowAllUnbudgeted] = useState(false);
 
   const plans = plansQuery.data ?? [];
   const plan = plans[0];
@@ -1327,24 +1528,59 @@ export function BudgetsTab() {
             <div className="space-y-6">
               <WeeklySpine planId={plan.id} monthKey={plan.monthKey} />
               <section className="panel px-4 py-4 sm:px-5" aria-label="Unbudgeted categories">
-                <p className="eyebrow flex items-center gap-1.5">
-                  <PiggyBank className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                  Not budgeted yet
-                </p>
-                <div className="mt-2 space-y-1.5">
-                  {(categories.data ?? [])
+                {(() => {
+                  const unbudgetedRows = (categories.data ?? [])
                     .filter((category) => !category.budgeted && category.spentPaise !== '0')
-                    .slice(0, 5)
-                    .map((category) => (
-                      <div key={category.accountId} className="flex items-center justify-between gap-2 text-[12.5px]">
-                        <span className="truncate text-foreground">{category.name}</span>
-                        <span className="mono tabular-nums text-muted-foreground">{rupees(category.spentPaise)}</span>
+                    .sort((a, b) => Number(b.spentPaise) - Number(a.spentPaise));
+                  const totalUnbudgeted = unbudgetedRows.reduce((sum, row) => sum + Number(row.spentPaise), 0);
+                  const visibleRows = showAllUnbudgeted ? unbudgetedRows : unbudgetedRows.slice(0, 6);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="eyebrow flex items-center gap-1.5">
+                          <PiggyBank className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                          Not budgeted yet
+                        </p>
+                        {unbudgetedRows.length > 0 ? (
+                          <span className="mono text-[11px] tabular-nums text-muted-foreground">
+                            {rupees(totalUnbudgeted)}
+                          </span>
+                        ) : null}
                       </div>
-                    ))}
-                  {(categories.data ?? []).filter((category) => !category.budgeted && category.spentPaise !== '0').length === 0 ? (
-                    <p className="text-[12px] text-muted-foreground">Every spending category is in the plan.</p>
-                  ) : null}
-                </div>
+                      <div className="mt-2.5 space-y-1">
+                        {visibleRows.map((category) => (
+                          <button
+                            key={category.accountId}
+                            type="button"
+                            onClick={() => setAddingUnbudgeted(category)}
+                            className="group flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-recessed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span className="truncate text-foreground">{category.name}</span>
+                            <span className="flex shrink-0 items-center gap-2">
+                              <span className="mono tabular-nums text-muted-foreground">{rupees(category.spentPaise)}</span>
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary-strong opacity-80 group-hover:opacity-100">
+                                <Plus className="h-3 w-3" aria-hidden="true" />
+                                Budget
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                        {unbudgetedRows.length > 6 ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllUnbudgeted((v) => !v)}
+                            className="mt-1 px-2 text-[11.5px] font-medium text-primary-strong hover:underline"
+                          >
+                            {showAllUnbudgeted ? 'Show less' : `Show all ${unbudgetedRows.length}`}
+                          </button>
+                        ) : null}
+                        {unbudgetedRows.length === 0 ? (
+                          <p className="text-[12px] text-muted-foreground">Every spending category is in the plan.</p>
+                        ) : null}
+                      </div>
+                    </>
+                  );
+                })()}
               </section>
             </div>
           </div>
@@ -1365,6 +1601,9 @@ export function BudgetsTab() {
       )}
 
       {editing ? <PlanEditor plan={editing} onClose={() => setEditing(null)} /> : null}
+      {addingUnbudgeted && plan ? (
+        <AddUnbudgetedDialog plan={plan} category={addingUnbudgeted} onClose={() => setAddingUnbudgeted(null)} />
+      ) : null}
       {creating ? <NewPlanDialog monthKey={plan?.monthKey ?? new Date().toISOString().slice(0, 7)} onClose={() => setCreating(false)} /> : null}
       {deletingPlan ? (
         <Dialog open onOpenChange={(open) => !open && setDeletingPlan(null)}>

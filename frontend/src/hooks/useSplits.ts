@@ -3,6 +3,67 @@ import { invalidateLedgerCaches } from '../lib/query-keys';
 import api from '../lib/api';
 import { toast } from 'sonner';
 
+const CANCELLED_CONFIRM = Symbol('cancelled_confirm');
+
+function makeCancelledError() {
+  return Object.assign(new Error('Cancelled'), { [CANCELLED_CONFIRM]: true });
+}
+
+function isCancelledError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as Record<symbol, unknown>)[CANCELLED_CONFIRM]);
+}
+
+function formatOverdraftMessage(error: unknown): string {
+  const data = (
+    error as {
+      response?: {
+        data?: {
+          error?: string;
+          message?: string;
+          warnings?: { accountName?: string; balanceAfterPaise?: string }[];
+        };
+      };
+    }
+  )?.response?.data;
+  const first = data?.warnings?.[0];
+  if (first?.accountName && first.balanceAfterPaise) {
+    const formatted = (Number(first.balanceAfterPaise) / 100).toLocaleString('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+    });
+    return `${first.accountName} will go to ${formatted} after this entry. Post anyway?`;
+  }
+  return data?.error ?? data?.message ?? 'This entry would take a cash or bank account below zero. Post anyway?';
+}
+
+async function postWithLedgerConfirm<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const flags: { confirmOverdraft?: boolean; confirmLargeAmount?: boolean } = {};
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await api.post(url, { ...body, ...flags });
+      return res.data.data as T;
+    } catch (error) {
+      const data = (error as { response?: { data?: { code?: string; error?: string; message?: string } } })?.response
+        ?.data;
+      if (data?.code === 'OVERDRAFT_CONFIRMATION_REQUIRED' && !flags.confirmOverdraft) {
+        const ok = window.confirm(`Account will go below zero\n\n${formatOverdraftMessage(error)}`);
+        if (!ok) throw makeCancelledError();
+        flags.confirmOverdraft = true;
+        continue;
+      }
+      if (data?.code === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED' && !flags.confirmLargeAmount) {
+        const msg = data.error ?? data.message ?? 'This entry moves ₹10 lakh or more. Post anyway?';
+        const ok = window.confirm(`Confirm large amount\n\n${msg}`);
+        if (!ok) throw makeCancelledError();
+        flags.confirmLargeAmount = true;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error('Could not complete request after confirmation');
+}
+
 export type SplitPostingMode = 'AUTO' | 'DRAFT' | 'APPROVE';
 export type SplitEntryType = 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME';
 
@@ -322,8 +383,7 @@ export function useRespondToExpense() {
       expenseId: string;
       decision: 'APPROVE' | 'REJECT';
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
     },
     onSuccess: (data, variables) => {
       invalidate(queryClient);
@@ -331,7 +391,10 @@ export function useRespondToExpense() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       return data;
     },
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that answer'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not record that answer');
+    },
   });
 }
 
@@ -462,14 +525,16 @@ export function useAddSplitExpense() {
       /// Uploaded receipt Attachment IDs to attach to this shared entry.
       attachmentIds?: string[];
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/expenses`, payload);
     },
     onSuccess: () => {
       invalidate(queryClient);
       queryClient.invalidateQueries({ queryKey: ['attachments'] });
     },
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not add that expense'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not add that expense');
+    },
   });
 }
 
@@ -552,11 +617,13 @@ export function useAddSplitSettlement() {
       accountId?: number | null;
       applyCrossNet?: boolean;
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/settlements`, payload);
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/settlements`, payload);
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not record that payment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not record that payment');
+    },
   });
 }
 
@@ -564,11 +631,13 @@ export function useApplyCrossNetSettlement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ groupId, postToBooks = true }: { groupId: string; postToBooks?: boolean }) => {
-      const res = await api.post(`/splits/groups/${groupId}/cross-net/apply`, { postToBooks });
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/cross-net/apply`, { postToBooks });
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not apply cross-net adjustment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not apply cross-net adjustment');
+    },
   });
 }
 
@@ -576,11 +645,13 @@ export function usePostAdjustmentToBooks() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ groupId, adjustmentId }: { groupId: string; adjustmentId: string }) => {
-      const res = await api.post(`/splits/groups/${groupId}/adjustments/${adjustmentId}/post`, {});
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/adjustments/${adjustmentId}/post`, {});
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not post cross-net adjustment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not post cross-net adjustment');
+    },
   });
 }
 
@@ -596,14 +667,16 @@ export function usePostSplitSettlement() {
       settlementId: string;
       accountId?: number | null;
     }) => {
-      const res = await api.post(
+      return postWithLedgerConfirm<SplitGroupDetail>(
         `/splits/groups/${groupId}/settlements/${settlementId}/post`,
         accountId ? { accountId } : {}
       );
-      return res.data.data as SplitGroupDetail;
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not add that payment to your books'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not add that payment to your books');
+    },
   });
 }
 
@@ -636,14 +709,19 @@ export function usePostSplitShare() {
       if (counterAccountId != null) payload.counterAccountId = counterAccountId;
       if (description) payload.description = description;
       if (date) payload.date = date;
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, payload);
-      return res.data.data as { transactionId: number; amountPaise: string };
+      return postWithLedgerConfirm<{ transactionId: number; amountPaise: string }>(
+        `/splits/groups/${groupId}/expenses/${expenseId}/post`,
+        payload
+      );
     },
     onSuccess: () => {
       invalidate(queryClient);
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
     },
-    onError: (error: any) => toast.error(error?.response?.data?.error ?? 'Could not post that share'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      toast.error(error?.response?.data?.error ?? 'Could not post that share');
+    },
   });
 }
 

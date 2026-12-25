@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Chip,
+  Dialog,
   ListItem,
   SegmentedControl,
   Sheet,
@@ -1457,6 +1458,9 @@ export function ContributeGoalSheet({
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<'once' | 'auto'>('once');
   const [day, setDay] = useState('5');
+  const [overdraftMessage, setOverdraftMessage] = useState<string | null>(null);
+  const [largeAmountMessage, setLargeAmountMessage] = useState<string | null>(null);
+  const [confirmedFlags, setConfirmedFlags] = useState<{ overdraft?: boolean; large?: boolean }>({});
   const [fromAccountId, setFromAccountId] = useState<number | null>(null);
 
   const sourceAccounts = useMemo(
@@ -1478,10 +1482,13 @@ export function ContributeGoalSheet({
     setAmount('');
     setMode('once');
     setDay('5');
+    setOverdraftMessage(null);
+    setLargeAmountMessage(null);
+    setConfirmedFlags({});
     setFromAccountId(sourceAccountsRef.current[0]?.id ?? null);
   }, [goalId]);
 
-  const submit = async () => {
+  const submit = async (flags?: { overdraft?: boolean; large?: boolean }) => {
     if (!goal) return;
     Keyboard.dismiss();
     const numeric = Number(amount);
@@ -1493,6 +1500,7 @@ export function ContributeGoalSheet({
       notifyError('Choose the account the money comes from');
       return;
     }
+    const nextFlags = flags ?? confirmedFlags;
     const amountPaise = majorToMinor(amount, currency).toString();
     try {
       if (mode === 'auto' && goal.linkedAccountId && fromAccountId) {
@@ -1509,11 +1517,32 @@ export function ContributeGoalSheet({
           id: goal.id,
           amountPaise,
           fromAccountId: goal.linkedAccountId ? fromAccountId ?? undefined : undefined,
+          confirmOverdraft: Boolean(nextFlags.overdraft),
+          confirmLargeAmount: Boolean(nextFlags.large),
         });
         snackbar.show({ message: `Added to ${goal.name}`, tone: 'income' });
       }
       onClose();
     } catch (cause) {
+      const code = errorCode(cause);
+      if (code === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+        const warnings = (
+          cause as { response?: { data?: { warnings?: { accountName?: string; balanceAfterPaise?: string }[] } } }
+        )?.response?.data?.warnings;
+        const first = warnings?.[0];
+        setOverdraftMessage(
+          first?.accountName && first.balanceAfterPaise
+            ? `${first.accountName} will go to ${formatPaise(BigInt(first.balanceAfterPaise), { currency, locale })} after this transfer. Add money anyway?`
+            : 'This transfer would take a cash or bank account below zero. Add money anyway?',
+        );
+        return;
+      }
+      if (code === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+        setLargeAmountMessage(
+          errorMessage(cause, 'This transfer moves ₹10 lakh or more. Add money anyway?'),
+        );
+        return;
+      }
       notifyError(errorMessage(cause, 'Could not add to that goal'));
     }
   };
@@ -1521,6 +1550,7 @@ export function ContributeGoalSheet({
   const busy = contribute.isPending || autoContribute.isPending;
 
   return (
+    <>
     <Sheet
       visible={goal !== null}
       onClose={() => {
@@ -1647,6 +1677,49 @@ export function ContributeGoalSheet({
         </View>
       )}
     </Sheet>
+
+    <Dialog
+      visible={overdraftMessage !== null}
+      title="Account will go below zero"
+      message={overdraftMessage ?? ''}
+      icon="alert-circle-outline"
+      iconColor={colors.warning}
+      onClose={() => setOverdraftMessage(null)}
+      actions={[
+        { label: 'Go back', variant: 'outline', onPress: () => setOverdraftMessage(null) },
+        {
+          label: 'Proceed anyway',
+          onPress: () => {
+            const next = { ...confirmedFlags, overdraft: true };
+            setConfirmedFlags(next);
+            setOverdraftMessage(null);
+            void submit(next);
+          },
+        },
+      ]}
+    />
+
+    <Dialog
+      visible={largeAmountMessage !== null}
+      title="Confirm large amount"
+      message={largeAmountMessage ?? ''}
+      icon="alert-circle-outline"
+      iconColor={colors.warning}
+      onClose={() => setLargeAmountMessage(null)}
+      actions={[
+        { label: 'Check amount', variant: 'outline', onPress: () => setLargeAmountMessage(null) },
+        {
+          label: 'Proceed anyway',
+          onPress: () => {
+            const next = { ...confirmedFlags, large: true };
+            setConfirmedFlags(next);
+            setLargeAmountMessage(null);
+            void submit(next);
+          },
+        },
+      ]}
+    />
+    </>
   );
 }
 

@@ -197,9 +197,13 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
   const [day, setDay] = useState('5');
 
   const [errors, setErrors] = useState<{ amount?: string; from?: string; form?: string }>({});
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    kind: 'overdraft' | 'large';
+    message: string;
+    flags: { overdraft?: boolean; large?: boolean };
+  } | null>(null);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submitWithFlags = async (flags: { overdraft?: boolean; large?: boolean }) => {
     const parsed = parseRupeesToPaiseDetailed(amount);
     const next: typeof errors = {};
     if (!parsed.ok) next.amount = PARSE_RUPEES_MESSAGES[parsed.reason];
@@ -224,13 +228,38 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
           id: goal.id,
           amountPaise,
           fromAccountId: fromAccountId === 'none' ? undefined : Number(fromAccountId),
+          confirmOverdraft: Boolean(flags.overdraft),
+          confirmLargeAmount: Boolean(flags.large),
         });
         toast.success('Contribution recorded');
       }
       onClose();
     } catch (error) {
-      setErrors({ form: extractServerError(error, 'Could not record the contribution').message });
+      const info = extractServerError(error, 'Could not record the contribution');
+      if (info.code === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+        const warnings = (
+          error as { response?: { data?: { warnings?: { accountName?: string; balanceAfterPaise?: string }[] } } }
+        )?.response?.data?.warnings;
+        const first = warnings?.[0];
+        const msg =
+          first?.accountName && first.balanceAfterPaise
+            ? `${first.accountName} will go to ${(Number(first.balanceAfterPaise) / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })} after this transfer. Add money anyway?`
+            : info.message;
+        setPendingConfirm({ kind: 'overdraft', message: msg, flags: { ...flags, overdraft: true } });
+        return;
+      }
+      if (info.code === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+        setPendingConfirm({ kind: 'large', message: info.message, flags: { ...flags, large: true } });
+        return;
+      }
+      setErrors({ form: info.message });
     }
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPendingConfirm(null);
+    await submitWithFlags({});
   };
 
   const busy = contribute.isPending || auto.isPending;
@@ -307,6 +336,37 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
         ) : null}
         {errors.from && <p id="contribute-from-error" role="alert" className="text-xs text-destructive">{errors.from}</p>}
         {errors.form && <p role="alert" className="text-xs text-destructive">{errors.form}</p>}
+        {pendingConfirm ? (
+          <div className="space-y-2 rounded-control border border-warning/40 bg-warning/10 p-3 text-xs">
+            <p className="font-semibold text-foreground">
+              {pendingConfirm.kind === 'overdraft' ? 'Account will go below zero' : 'Confirm large amount'}
+            </p>
+            <p className="text-muted-foreground">{pendingConfirm.message}</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setPendingConfirm(null)}
+              >
+                Go back
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  const flags = pendingConfirm.flags;
+                  setPendingConfirm(null);
+                  void submitWithFlags(flags);
+                }}
+              >
+                {busy ? 'Saving…' : 'Proceed anyway'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </div>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>

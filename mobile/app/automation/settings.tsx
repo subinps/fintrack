@@ -128,13 +128,13 @@ export default function AutomationSettingsHubScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Ionicons name="key-outline" size={18} color={colors.warning} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="label">Connect an AI key to enable fynd.money AI</Text>
+              <Text variant="label">Optional: add a free AI key to scan receipts</Text>
               <Text variant="caption" tone="muted">
-                Selected: {activePreset.shortLabel}
+                Manual entry works free without setup · Selected: {activePreset.shortLabel}
               </Text>
             </View>
             <Button
-              label="Connect"
+              label="Set up"
               variant="filled"
               size="sm"
               onPress={() => router.push('/automation/engine-cloud')}
@@ -228,8 +228,8 @@ export default function AutomationSettingsHubScreen() {
             title="Keyword filters"
             subtitle={
               keywordFilterEnabled
-                ? `${keywordCount} active · ${ignoredKeywordCount} ignored (+ safety block)`
-                : `Include off · ${ignoredKeywordCount} ignored (+ safety block)`
+                ? `${keywordCount} match words · skips promos & OTPs`
+                : `Match filter off · skips promos & OTPs`
             }
             icon="funnel-outline"
             iconTone={colors.info}

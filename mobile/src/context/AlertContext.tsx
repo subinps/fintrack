@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import CustomAlert from '../components/CustomAlert';
 
 type AlertButton = {
@@ -18,6 +18,16 @@ type AlertContextType = {
     hideAlert: () => void;
 };
 
+type AlertListener = (title: string, message: string, buttons?: AlertButton[]) => void;
+let globalAlertListener: AlertListener | null = null;
+
+/** Opens the app's themed CustomAlert outside React components (e.g. mutation hooks). */
+export function showGlobalAlert(title: string, message: string, buttons?: AlertButton[]): boolean {
+    if (!globalAlertListener) return false;
+    globalAlertListener(title, message, buttons);
+    return true;
+}
+
 const AlertContext = createContext<AlertContextType | undefined>(undefined);
 
 export function AlertProvider({ children }: { children: React.ReactNode }) {
@@ -32,6 +42,13 @@ export function AlertProvider({ children }: { children: React.ReactNode }) {
     const hideAlert = useCallback(() => {
         setVisible(false);
     }, []);
+
+    useEffect(() => {
+        globalAlertListener = showAlert;
+        return () => {
+            if (globalAlertListener === showAlert) globalAlertListener = null;
+        };
+    }, [showAlert]);
 
     return (
         <AlertContext.Provider value={{ showAlert, hideAlert }}>

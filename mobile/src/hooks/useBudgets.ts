@@ -307,8 +307,27 @@ export function useDeleteGoal() {
 export function useContributeToGoal() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, amountPaise, fromAccountId }: { id: string; amountPaise: string; fromAccountId?: number }) =>
-      (await api.post(`/goals/${id}/contribute`, { amountPaise, fromAccountId })).data.data as Goal,
+    mutationFn: async ({
+      id,
+      amountPaise,
+      fromAccountId,
+      confirmOverdraft,
+      confirmLargeAmount,
+    }: {
+      id: string;
+      amountPaise: string;
+      fromAccountId?: number;
+      confirmOverdraft?: boolean;
+      confirmLargeAmount?: boolean;
+    }) =>
+      (
+        await api.post(`/goals/${id}/contribute`, {
+          amountPaise,
+          fromAccountId,
+          ...(confirmOverdraft ? { confirmOverdraft: true } : {}),
+          ...(confirmLargeAmount ? { confirmLargeAmount: true } : {}),
+        })
+      ).data.data as Goal,
     onSuccess: () => invalidate(queryClient),
   });
 }

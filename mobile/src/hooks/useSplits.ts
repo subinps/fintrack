@@ -1,6 +1,84 @@
+import { Alert } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { showGlobalAlert } from '../context/AlertContext';
 import api from '../lib/api';
-import { notify, notifyError } from '../lib/notify';
+import { formatPaise } from '../lib/money';
+import { errorCode, errorMessage, notify, notifyError } from '../lib/notify';
+
+const CANCELLED_CONFIRM = Symbol('cancelled_confirm');
+
+function makeCancelledError() {
+  return Object.assign(new Error('Cancelled'), { [CANCELLED_CONFIRM]: true });
+}
+
+function isCancelledError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as Record<symbol, unknown>)[CANCELLED_CONFIRM]);
+}
+
+function confirmLedgerPrompt(title: string, message: string, confirmLabel = 'Proceed anyway'): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    const buttons = [
+      { text: 'Go back', style: 'cancel' as const, onPress: () => finish(false) },
+      { text: confirmLabel, style: 'default' as const, onPress: () => finish(true) },
+    ];
+    if (!showGlobalAlert(title, message, buttons)) {
+      Alert.alert(title, message, buttons, {
+        cancelable: true,
+        onDismiss: () => finish(false),
+      });
+    }
+  });
+}
+
+function formatOverdraftMessage(error: unknown): string {
+  const warnings = (
+    error as { response?: { data?: { warnings?: { accountName?: string; balanceAfterPaise?: string }[] } } }
+  )?.response?.data?.warnings;
+  const first = warnings?.[0];
+  if (first?.accountName && first.balanceAfterPaise) {
+    try {
+      return `${first.accountName} will go to ${formatPaise(BigInt(first.balanceAfterPaise))} after this entry. Post anyway?`;
+    } catch {
+      // fall through to generic server message
+    }
+  }
+  return errorMessage(error, 'This entry would take a cash or bank account below zero. Post anyway?');
+}
+
+async function postWithLedgerConfirm<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const flags: { confirmOverdraft?: boolean; confirmLargeAmount?: boolean } = {};
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await api.post(url, { ...body, ...flags });
+      return res.data.data as T;
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 'OVERDRAFT_CONFIRMATION_REQUIRED' && !flags.confirmOverdraft) {
+        const ok = await confirmLedgerPrompt('Account will go below zero', formatOverdraftMessage(error));
+        if (!ok) throw makeCancelledError();
+        flags.confirmOverdraft = true;
+        continue;
+      }
+      if (code === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED' && !flags.confirmLargeAmount) {
+        const ok = await confirmLedgerPrompt(
+          'Confirm large amount',
+          errorMessage(error, 'This entry moves ₹10 lakh or more. Post anyway?'),
+        );
+        if (!ok) throw makeCancelledError();
+        flags.confirmLargeAmount = true;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error('Could not complete request after confirmation');
+}
 
 export type SplitPostingMode = 'DRAFT' | 'AUTO' | 'APPROVE';
 export type SplitEntryType = 'EXPENSE' | 'ASSET' | 'LIABILITY' | 'INCOME';
@@ -393,8 +471,7 @@ export function useAddSplitExpense() {
       postMine?: boolean;
       attachmentIds?: string[];
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses`, payload);
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/expenses`, payload);
     },
     onSuccess: () => {
       invalidate(queryClient);
@@ -402,7 +479,10 @@ export function useAddSplitExpense() {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['attachments'] });
     },
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not add that expense'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not add that expense');
+    },
   });
 }
 
@@ -482,11 +562,13 @@ export function useAddSplitSettlement() {
       accountId?: number | null;
       applyCrossNet?: boolean;
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/settlements`, payload);
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/settlements`, payload);
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not record that payment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not record that payment');
+    },
   });
 }
 
@@ -494,11 +576,13 @@ export function useApplyCrossNetSettlement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ groupId, postToBooks = true }: { groupId: string; postToBooks?: boolean }) => {
-      const res = await api.post(`/splits/groups/${groupId}/cross-net/apply`, { postToBooks });
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/cross-net/apply`, { postToBooks });
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not apply cross-net adjustment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not apply cross-net adjustment');
+    },
   });
 }
 
@@ -506,11 +590,13 @@ export function usePostAdjustmentToBooks() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ groupId, adjustmentId }: { groupId: string; adjustmentId: string }) => {
-      const res = await api.post(`/splits/groups/${groupId}/adjustments/${adjustmentId}/post`, {});
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/adjustments/${adjustmentId}/post`, {});
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not post cross-net adjustment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not post cross-net adjustment');
+    },
   });
 }
 
@@ -526,14 +612,16 @@ export function usePostSplitSettlement() {
       settlementId: string;
       accountId?: number;
     }) => {
-      const res = await api.post(
+      return postWithLedgerConfirm<SplitGroupDetail>(
         `/splits/groups/${groupId}/settlements/${settlementId}/post`,
         accountId !== undefined ? { accountId } : {},
       );
-      return res.data.data as SplitGroupDetail;
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not post that payment'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not post that payment');
+    },
   });
 }
 
@@ -549,11 +637,13 @@ export function useRespondToExpense() {
       expenseId: string;
       decision: 'APPROVE' | 'REJECT';
     }) => {
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
-      return res.data.data as SplitGroupDetail;
+      return postWithLedgerConfirm<SplitGroupDetail>(`/splits/groups/${groupId}/expenses/${expenseId}/respond`, { decision });
     },
     onSuccess: () => invalidate(queryClient),
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not record response'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not record response');
+    },
   });
 }
 
@@ -583,15 +673,20 @@ export function usePostSplitShare() {
       if (counterAccountId !== undefined) payload.counterAccountId = counterAccountId;
       if (description) payload.description = description;
       if (date) payload.date = date;
-      const res = await api.post(`/splits/groups/${groupId}/expenses/${expenseId}/post`, payload);
-      return res.data.data as { transactionId: number; amountPaise: string };
+      return postWithLedgerConfirm<{ transactionId: number; amountPaise: string }>(
+        `/splits/groups/${groupId}/expenses/${expenseId}/post`,
+        payload,
+      );
     },
     onSuccess: () => {
       invalidate(queryClient);
       queryClient.invalidateQueries({ queryKey: ['accounts'] });
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
     },
-    onError: (error: any) => notifyError(error?.response?.data?.error ?? 'Could not post that share'),
+    onError: (error: any) => {
+      if (isCancelledError(error)) return;
+      notifyError(error?.response?.data?.error ?? 'Could not post that share');
+    },
   });
 }
 

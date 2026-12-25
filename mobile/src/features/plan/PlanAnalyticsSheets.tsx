@@ -26,8 +26,10 @@ import {
 import { alpha, radius, space } from '../../design-system/tokens';
 import {
   type EditableBudgetLine,
+  type PlanCategory,
   type PlanLineStatus,
   type PlanStatus,
+  rootPercentTotal,
   toPlanLinesPayload,
   useSavePlanLines,
 } from '../../hooks/useBudgetPlans';
@@ -1166,6 +1168,439 @@ export function PlanOverviewAnalyticsSheet({
           </>
         )}
       </View>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 4. Unbudgeted Accounts Sheet (inspect all unbudgeted spend & add to plan)
+// ---------------------------------------------------------------------------
+
+export function UnbudgetedAccountsSheet({
+  visible,
+  plan,
+  unbudgeted,
+  accounts,
+  onClose,
+}: {
+  visible: boolean;
+  plan: PlanStatus | null;
+  unbudgeted: PlanCategory[];
+  accounts: Account[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { colors, currency, locale } = useTheme();
+  const symbol = currencySymbol(currency, locale);
+  const snackbar = useSnackbar();
+  const saveLines = useSavePlanLines(plan?.id ?? null);
+
+  const [step, setStep] = useState<'list' | 'create'>('list');
+  const [search, setSearch] = useState('');
+  const [targetAccount, setTargetAccount] = useState<PlanCategory | null>(null);
+  const [trackMode, setTrackMode] = useState<'ACCOUNT' | 'CATEGORY'>('ACCOUNT');
+  const [label, setLabel] = useState('');
+  const [percent, setPercent] = useState('');
+  const [fixedTarget, setFixedTarget] = useState('');
+  const [parentId, setParentId] = useState<string | null>(null);
+  const [rollover, setRollover] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      setStep('list');
+      setSearch('');
+      setTargetAccount(null);
+    }
+  }, [visible]);
+
+  const accById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  const ranked = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...unbudgeted]
+      .sort((a, b) => Number(minor(b.spentPaise) - minor(a.spentPaise)))
+      .filter((row) => {
+        if (!q) return true;
+        const acc = accById.get(row.accountId);
+        return `${row.name} ${acc?.subType ?? ''}`.toLowerCase().includes(q);
+      });
+  }, [unbudgeted, search, accById]);
+
+  if (!plan) return null;
+
+  const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
+  const totalUnbudgeted = unbudgeted.reduce((sum, row) => sum + minor(row.spentPaise), 0n);
+  const incomePaise = minor(plan.incomePaise);
+  const allLines = flattenPlanLines(plan.lines);
+  const rootGroups = plan.lines;
+  const remainingPercent = Math.max(0, Math.round((100 - (plan.totalPercent ?? 0)) * 100) / 100);
+
+  const selectedAcc = targetAccount ? accById.get(targetAccount.accountId) ?? null : null;
+  const selectedCatKey = selectedAcc ? subTypeKeyOf(selectedAcc) : '';
+  const canTrackCategory = Boolean(selectedCatKey);
+  const categoryLiveCount = canTrackCategory
+    ? accounts.filter((a) => a.type === 'EXPENSE' && subTypeKeyOf(a) === selectedCatKey).length
+    : 0;
+
+  const openCreate = (row: PlanCategory) => {
+    const acc = accById.get(row.accountId);
+    const catKey = acc ? subTypeKeyOf(acc) : '';
+    const spent = minor(row.spentPaise);
+    const suggestedRupees = spent > 0n ? Math.ceil(Number(spent) / 100 / 100) * 100 : 0;
+    const suggestedPct =
+      incomePaise > 0n && spent > 0n
+        ? Math.min(remainingPercent, Math.max(1, Math.round((Number(spent) / Number(incomePaise)) * 100)))
+        : 0;
+    setTargetAccount(row);
+    setTrackMode('ACCOUNT');
+    setLabel(row.name);
+    setParentId(null);
+    setRollover(plan.rolloverDefault);
+    setPercent(plan.mode !== 'FIXED' && suggestedPct > 0 ? String(suggestedPct) : '');
+    setFixedTarget(plan.mode !== 'PERCENT' && suggestedRupees > 0 ? String(suggestedRupees) : '');
+    setStep('create');
+  };
+
+  const toEditable = (src: PlanLineStatus): EditableBudgetLine => ({
+    key: src.id,
+    id: src.id,
+    parentId: src.parentId,
+    accountIds: src.accountIds ?? [],
+    categoryKeys: src.categoryKeys ?? [],
+    label: src.label ?? '',
+    percent: src.percent != null ? String(src.percent) : '',
+    target: cleanDecimal(src.baseTargetPaise || src.targetPaise, currency),
+    rollover: src.rollover,
+    cap: '',
+  });
+
+  const handleCreateLine = async () => {
+    if (!targetAccount) return;
+    Keyboard.dismiss();
+    const isDynamic = trackMode === 'CATEGORY' && canTrackCategory;
+    const newLine: EditableBudgetLine = {
+      key: `new-${Date.now()}`,
+      parentId,
+      accountIds: isDynamic ? [] : [targetAccount.accountId],
+      categoryKeys: isDynamic ? [selectedCatKey] : [],
+      label: label.trim() || (isDynamic ? categoryLabel(selectedCatKey) : targetAccount.name),
+      percent: parentId ? '' : percent,
+      target: fixedTarget,
+      rollover,
+      cap: '',
+    };
+    const nextLines = [...allLines.map(toEditable), newLine];
+    const nextPct = rootPercentTotal(nextLines);
+    if (plan.mode !== 'FIXED' && nextPct > 100) {
+      notifyError(`Total allocation would be ${Math.round(nextPct * 10) / 10}%. Lower the % or nest under a group.`);
+      return;
+    }
+    try {
+      await saveLines.mutateAsync({
+        version: plan.version,
+        lines: toPlanLinesPayload(nextLines, plan.mode, currency),
+      });
+      snackbar.show({ message: `Added ${newLine.label} to ${plan.name}`, tone: 'income' });
+      setStep('list');
+      setTargetAccount(null);
+    } catch (cause) {
+      notifyError(errorMessage(cause, 'Could not add that budget line'));
+    }
+  };
+
+  const handleAttachToExisting = async (line: PlanLineStatus) => {
+    if (!targetAccount) return;
+    const nextLines = allLines.map((entry) => {
+      const editable = toEditable(entry);
+      if (entry.id !== line.id) return editable;
+      return {
+        ...editable,
+        accountIds: Array.from(new Set([...editable.accountIds, targetAccount.accountId])),
+      };
+    });
+    try {
+      await saveLines.mutateAsync({
+        version: plan.version,
+        lines: toPlanLinesPayload(nextLines, plan.mode, currency),
+      });
+      snackbar.show({
+        message: `Added ${targetAccount.name} to ${planLineTitle(line)}`,
+        tone: 'income',
+      });
+      setStep('list');
+      setTargetAccount(null);
+    } catch (cause) {
+      notifyError(errorMessage(cause, 'Could not attach to that line'));
+    }
+  };
+
+  const existingAccountLines = allLines.filter((l) => (l.categoryKeys?.length ?? 0) === 0);
+  const previewPaise =
+    plan.mode !== 'FIXED' && !parentId && percent
+      ? (incomePaise * BigInt(Math.round((Number(percent) || 0) * 100))) / 10000n
+      : null;
+
+  return (
+    <Sheet
+      visible={visible}
+      onClose={() => {
+        if (step === 'create') {
+          setStep('list');
+          setTargetAccount(null);
+          return;
+        }
+        onClose();
+      }}
+      title={step === 'create' && targetAccount ? `Budget ${targetAccount.name}` : 'Unbudgeted spending'}
+      description={
+        step === 'create' && targetAccount
+          ? `Spent ${fmt(minor(targetAccount.spentPaise))} this period · add to ${plan.name}`
+          : `${unbudgeted.length} ${unbudgeted.length === 1 ? 'account' : 'accounts'} not covered by ${plan.name}`
+      }
+      height="86%"
+      scroll={step === 'create'}
+      footer={
+        step === 'create' ? (
+          <View style={styles.footerRow}>
+            <Button
+              label="Back"
+              variant="outline"
+              onPress={() => {
+                setStep('list');
+                setTargetAccount(null);
+              }}
+            />
+            <Button
+              label={saveLines.isPending ? 'Adding…' : 'Add budget line'}
+              icon="checkmark"
+              loading={saveLines.isPending}
+              disabled={saveLines.isPending}
+              style={styles.flex}
+              onPress={() => void handleCreateLine()}
+            />
+          </View>
+        ) : (
+          <Button label="Done" variant="tonal" fullWidth onPress={onClose} />
+        )
+      }
+    >
+      {step === 'list' ? (
+        <View style={styles.pickerBody}>
+          <Card padding={space.md} style={{ gap: space.xs, borderColor: alpha(colors.warning, 0.35) }}>
+            <Text variant="eyebrow" tone="muted">
+              TOTAL UNBUDGETED SPEND
+            </Text>
+            <Money value={totalUnbudgeted} size="h2" color={colors.warning} />
+            <Text variant="caption" tone="muted">
+              Tap + Budget on any account to create a new line or group it under an existing one.
+            </Text>
+          </Card>
+
+          {unbudgeted.length > 4 ? (
+            <TextField
+              placeholder="Filter unbudgeted accounts…"
+              value={search}
+              onChangeText={setSearch}
+              icon="search-outline"
+              autoCorrect={false}
+            />
+          ) : null}
+
+          <ScrollView style={styles.flex} keyboardShouldPersistTaps="handled">
+            <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+              {ranked.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon="checkmark-circle-outline"
+                  title={unbudgeted.length === 0 ? 'Everything is budgeted' : 'No matching accounts'}
+                  body={
+                    unbudgeted.length === 0
+                      ? 'Every active expense account with spending is now tracked in your plan.'
+                      : 'Try clearing your search filter.'
+                  }
+                />
+              ) : (
+                ranked.map((row) => {
+                  const spent = minor(row.spentPaise);
+                  const share = totalUnbudgeted > 0n ? Number(spent) / Number(totalUnbudgeted) : 0;
+                  const acc = accById.get(row.accountId);
+                  return (
+                    <Card key={row.accountId} padding={space.md} style={{ gap: space.sm }}>
+                      <View style={styles.rowBetween}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${row.name} ledger`}
+                          style={({ pressed }) => [styles.flex, { gap: 2, opacity: pressed ? 0.72 : 1 }]}
+                          onPress={() => {
+                            onClose();
+                            router.push({ pathname: '/ledger/[id]', params: { id: row.accountId } });
+                          }}
+                        >
+                          <Text variant="label" numberOfLines={1}>
+                            {row.name}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {acc?.subType ? categoryLabel(acc.subType) : 'Expense'} · {Math.round(share * 100)}% of unbudgeted
+                          </Text>
+                        </Pressable>
+                        <Money value={spent} size="body" color={colors.expense} />
+                      </View>
+                      <ProgressBar value={share} tone={colors.warning} height={6} />
+                      <View style={styles.rowBetween}>
+                        <Pressable
+                          hitSlop={6}
+                          onPress={() => {
+                            onClose();
+                            router.push({ pathname: '/ledger/[id]', params: { id: row.accountId } });
+                          }}
+                        >
+                          <Text variant="caption" tone="primary">
+                            View ledger →
+                          </Text>
+                        </Pressable>
+                        <Button
+                          label="Budget this"
+                          size="sm"
+                          variant="tonal"
+                          icon="add-circle-outline"
+                          onPress={() => {
+                            void selectionHaptic();
+                            openCreate(row);
+                          }}
+                        />
+                      </View>
+                    </Card>
+                  );
+                })
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      ) : targetAccount ? (
+        <View style={styles.sheetGap}>
+          {canTrackCategory ? (
+            <View style={styles.fieldGap}>
+              <Text variant="eyebrow" tone="muted">
+                WHAT TO TRACK
+              </Text>
+              <SegmentedControl<'ACCOUNT' | 'CATEGORY'>
+                dense
+                value={trackMode}
+                onChange={(next) => {
+                  setTrackMode(next);
+                  if (next === 'CATEGORY') {
+                    setLabel(categoryLabel(selectedCatKey));
+                  } else {
+                    setLabel(targetAccount.name);
+                  }
+                }}
+                options={[
+                  { value: 'ACCOUNT', label: 'This account' },
+                  { value: 'CATEGORY', label: `All ${categoryLabel(selectedCatKey)} (${categoryLiveCount})` },
+                ]}
+              />
+              <Text variant="caption" tone="muted">
+                {trackMode === 'CATEGORY'
+                  ? `Dynamic: tracks ${categoryLiveCount} existing and any future ${categoryLabel(selectedCatKey)} accounts automatically.`
+                  : `Tracks only the "${targetAccount.name}" ledger.`}
+              </Text>
+            </View>
+          ) : null}
+
+          <TextField label="Line name" value={label} onChangeText={setLabel} placeholder={targetAccount.name} />
+
+          {rootGroups.length > 0 ? (
+            <View style={styles.fieldGap}>
+              <Text variant="eyebrow" tone="muted">
+                PLACE IN PLAN
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                <Chip
+                  label="Top-level line"
+                  compact
+                  selected={parentId === null}
+                  onPress={() => setParentId(null)}
+                />
+                {rootGroups.map((group) => (
+                  <Chip
+                    key={group.id}
+                    label={`Under ${planLineTitle(group)}`}
+                    compact
+                    selected={parentId === group.id}
+                    onPress={() => setParentId(group.id)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {plan.mode !== 'FIXED' && parentId === null ? (
+            <View style={{ gap: space.xs }}>
+              <TextField
+                label={`Target (% of income · ${remainingPercent}% left)`}
+                placeholder="10"
+                suffix="%"
+                keyboardType="decimal-pad"
+                value={percent}
+                onChangeText={(t) => setPercent(sanitizeAmountInput(t))}
+              />
+              {previewPaise !== null && incomePaise > 0n ? (
+                <Text variant="caption" tone="muted">
+                  About {formatPaise(previewPaise, { currency, locale, decimals: 0 })} of this period&apos;s income.
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {plan.mode !== 'PERCENT' || parentId !== null ? (
+            <TextField
+              label={parentId !== null ? 'Sub-limit (optional)' : 'Target limit'}
+              placeholder="0"
+              prefix={symbol}
+              keyboardType="decimal-pad"
+              amount
+              value={fixedTarget}
+              onChangeText={(t) => setFixedTarget(sanitizeAmountInput(t))}
+            />
+          ) : null}
+
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Text variant="label">Roll over unspent balance</Text>
+              <Text variant="caption" tone="muted">
+                Carry leftover funds into next period automatically.
+              </Text>
+            </View>
+            <Switch
+              value={rollover}
+              onValueChange={setRollover}
+              trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+              thumbColor={colors.onPrimary}
+            />
+          </View>
+
+          {existingAccountLines.length > 0 && trackMode === 'ACCOUNT' ? (
+            <View style={{ gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: space.md }}>
+              <Text variant="eyebrow" tone="muted">
+                OR ADD TO AN EXISTING LINE
+              </Text>
+              <Text variant="caption" tone="muted">
+                Track &quot;{targetAccount.name}&quot; inside a line you already created:
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: 4 }}>
+                {existingAccountLines.map((line) => (
+                  <Chip
+                    key={line.id}
+                    label={`+ ${planLineTitle(line)}`}
+                    compact
+                    onPress={() => void handleAttachToExisting(line)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </Sheet>
   );
 }

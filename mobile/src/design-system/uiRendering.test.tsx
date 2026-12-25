@@ -1410,16 +1410,20 @@ describe('UI rendering and native interaction components', () => {
 
     try {
       const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
-      await waitFor(() => expect(getByText('Appearance')).toBeTruthy());
+      // Hub now opens on Explore so every feature is immediately discoverable.
+      await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
 
       const searchInput = getByLabelText('Search settings and tools');
       fireEvent.changeText(searchInput, 'telegram');
       await waitFor(() => {
         expect(getByText('Receipt storage')).toBeTruthy();
-        expect(queryByText('Appearance')).toBeNull();
+        expect(queryByText('Shared groups & splits')).toBeNull();
       });
 
       fireEvent.press(getByLabelText('Clear settings search'));
+      await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
+
+      fireEvent.press(getByText('Settings'));
       await waitFor(() => expect(getByText('Appearance')).toBeTruthy());
     } finally {
       authSpy.mockRestore();

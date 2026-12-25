@@ -53,50 +53,50 @@ interface Slide {
 const SLIDES: Slide[] = [
   {
     id: 'ledger',
-    eyebrow: 'EVERYDAY LEDGER',
+    eyebrow: 'FREE & SIMPLE',
     title: 'fynd.money finds where your money went.',
-    subtitle: 'Track daily spending, cards, cash and goals in one fast app - balanced behind the scenes.',
+    subtitle: 'Track spending, cards, cash and savings in one calm app — free online or fully offline on your phone.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
       { icon: 'checkmark-done-outline', label: 'Always balanced' },
-      { icon: 'flash-outline', label: 'Fast quick entry' },
+      { icon: 'flash-outline', label: 'Quick 5-sec entry' },
     ],
   },
   {
     id: 'budgets',
     eyebrow: 'PLAN & SAVE',
     title: 'Know what is safe to spend',
-    subtitle: 'Envelope rollovers, income plans and savings goals compute your real daily headroom.',
+    subtitle: 'Monthly spending limits, leftover carry-over and savings goals show your real daily headroom.',
     icon: 'compass-outline',
     accentKey: 'income',
     highlights: [
-      { icon: 'layers-outline', label: 'Envelope rollover' },
-      { icon: 'flag-outline', label: 'Goal pace tracking' },
+      { icon: 'layers-outline', label: 'Unspent carry-over' },
+      { icon: 'flag-outline', label: 'Goal progress' },
     ],
   },
   {
     id: 'ai',
-    eyebrow: 'SMART AI ASSISTANT',
-    title: 'Turn alerts into clean entries',
-    subtitle: 'Parse bank & UPI alerts and chat with your ledger using your own AI API key.',
+    eyebrow: 'OPTIONAL AUTO-CAPTURE',
+    title: 'Turn receipts & alerts into entries',
+    subtitle: 'Share payment screenshots or bank alerts to draft entries automatically — skip typing whenever you want.',
     icon: 'chatbubble-ellipses-outline',
     accentKey: 'equity',
     highlights: [
-      { icon: 'key-outline', label: 'Bring your own key' },
-      { icon: 'lock-closed-outline', label: 'Encrypted local storage' },
+      { icon: 'share-social-outline', label: 'Share screenshots' },
+      { icon: 'lock-closed-outline', label: 'Private & optional' },
     ],
   },
   {
     id: 'wealth',
-    eyebrow: 'WEALTH & SPLITS',
-    title: 'Portfolios, debts & trips',
-    subtitle: 'Track holdings, EMIs, and shared group settlements - hide modules you do not need.',
+    eyebrow: 'GROW & SHARE',
+    title: 'Investments, loans & trip splits',
+    subtitle: 'Track stocks, EMIs, and shared bills with friends — hide anything you do not use.',
     icon: 'trending-up-outline',
     accentKey: 'investments',
     highlights: [
-      { icon: 'people-outline', label: 'Group settlements' },
-      { icon: 'apps-outline', label: 'Modular workspace' },
+      { icon: 'people-outline', label: 'Easy bill splits' },
+      { icon: 'eye-off-outline', label: 'Hide unused tools' },
     ],
   },
 ];
@@ -224,7 +224,7 @@ function FeaturePreviewCard({ slideId }: { slideId: string }) {
           <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
             <Chip label="Food & Dining" compact tone={colors.warning} />
             <Chip label="HDFC Savings" compact tone={colors.primary} />
-            <Chip label="Local AI" icon="hardware-chip-outline" compact tone={colors.equity} />
+            <Chip label="Auto-drafted" icon="sparkles-outline" compact tone={colors.equity} />
           </View>
         </View>
       </Card>
