@@ -59,10 +59,10 @@ import {
 
 const WIZARD_STEPS = [
   { id: 'look', label: 'Look', icon: 'color-palette-outline' as const },
-  { id: 'comfort', label: 'Comfort', icon: 'resize-outline' as const },
-  { id: 'features', label: 'Modules', icon: 'apps-outline' as const },
-  { id: 'ai', label: 'AI Setup', icon: 'chatbubble-ellipses-outline' as const },
-  { id: 'finish', label: 'Finish', icon: 'checkmark-done-outline' as const },
+  { id: 'comfort', label: 'Size', icon: 'resize-outline' as const },
+  { id: 'features', label: 'Features', icon: 'apps-outline' as const },
+  { id: 'ai', label: 'AI', icon: 'chatbubble-ellipses-outline' as const },
+  { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
 ] as const;
 
 const THEME_OPTIONS: readonly {
@@ -1190,7 +1190,7 @@ export default function SetupModulesScreen() {
 
       <View style={styles.footerNav}>
         {stepIdx > 0 ? (
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 96 }}>
             <Button
               label="Back"
               variant="outline"

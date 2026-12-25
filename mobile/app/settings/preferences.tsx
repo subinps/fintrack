@@ -115,6 +115,16 @@ export default function PreferencesSettingsScreen() {
               ]}
             />
           </View>
+
+          <View style={{ gap: 2 }}>
+            <Text variant="caption" tone="muted">
+              App language
+            </Text>
+            <Text variant="body">English</Text>
+            <Text variant="caption" tone="muted">
+              Hindi and additional languages are coming soon. Dates and numbers follow your device region.
+            </Text>
+          </View>
         </Card>
       </Animated.View>
 

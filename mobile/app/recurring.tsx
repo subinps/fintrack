@@ -466,7 +466,7 @@ export default function RecurringScreen() {
                         month: 'short',
                       })
                     : ''}{' '}
-                  · {activeRules.length} active {activeRules.length === 1 ? 'rule' : 'rules'}
+                  · {activeRules.length} of {allRules.length} {allRules.length === 1 ? 'rule' : 'rules'} active
                 </Text>
                 <ChartLine
                   data={forecastPoints}
