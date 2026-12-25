@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,12 +22,56 @@ import { useSearch } from '../src/hooks/useAnalytics';
 
 const SUGGESTIONS = ['Rent', 'Groceries', 'Salary', 'UPI', 'Fuel'];
 
+type DateFilter = 'ALL' | 'YEAR' | 'MONTH';
+
+const DATE_FILTERS: readonly { id: DateFilter; label: string }[] = [
+  { id: 'ALL', label: 'All time' },
+  { id: 'YEAR', label: 'This year' },
+  { id: 'MONTH', label: 'Last 30 days' },
+];
+
+function inferMatchReason(
+  hit: { description: string; accountName?: string | null; tags: string[]; amount: string },
+  query: string,
+): string {
+  const q = query.trim().toLowerCase();
+  if (!q) return 'Matched';
+  if (hit.description.toLowerCase().includes(q)) return 'Matched description';
+  if (hit.tags.some((t) => t.toLowerCase().includes(q))) return 'Matched tag';
+  if (hit.accountName && hit.accountName.toLowerCase().includes(q)) return 'Matched account';
+  if (/\d/.test(q)) return 'Matched amount';
+  return 'Matched entry';
+}
+
 export default function SearchScreen() {
   const router = useRouter();
-  const { colors, locale, currency } = useTheme();
+  const { colors, locale } = useTheme();
   const [term, setTerm] = useState('');
+  const [dateFilter, setDateFilter] = useState<DateFilter>('ALL');
   const results = useSearch(term);
   const tooShort = term.trim().length < 2;
+
+  const groupedTransactions = useMemo(() => {
+    const raw = results.data?.transactions ?? [];
+    const now = Date.now();
+    const currentYear = new Date(now).getFullYear();
+    const filtered = raw.filter((hit) => {
+      if (dateFilter === 'ALL') return true;
+      const d = new Date(hit.date);
+      if (dateFilter === 'YEAR') return d.getFullYear() === currentYear;
+      return now - d.getTime() <= 30 * 24 * 60 * 60 * 1000;
+    });
+    const buckets = new Map<string, typeof filtered>();
+    for (const hit of filtered) {
+      const year = String(new Date(hit.date).getFullYear());
+      const list = buckets.get(year);
+      if (list) list.push(hit);
+      else buckets.set(year, [hit]);
+    }
+    return [...buckets.entries()].sort(([a], [b]) => Number(b) - Number(a));
+  }, [results.data?.transactions, dateFilter]);
+
+  const filteredCount = groupedTransactions.reduce((sum, [, list]) => sum + list.length, 0);
 
   return (
     <Screen
@@ -47,6 +91,18 @@ export default function SearchScreen() {
         accessibilityLabel="Search transactions and accounts"
       />
 
+      <View style={styles.chips}>
+        {DATE_FILTERS.map((opt) => (
+          <Chip
+            key={opt.id}
+            label={opt.label}
+            compact
+            selected={dateFilter === opt.id}
+            onPress={() => setDateFilter(opt.id)}
+          />
+        ))}
+      </View>
+
       {tooShort ? (
         <View style={{ gap: space.md }}>
           <SectionHeader title="Try one of these" hint="Matched against descriptions, tags and accounts" />
@@ -64,36 +120,44 @@ export default function SearchScreen() {
         <>
           <SectionHeader
             title="Transactions"
-            hint={`${results.data?.totals.transactions ?? 0} matched`}
+            hint={`${filteredCount} matched`}
           />
-          {(results.data?.transactions.length ?? 0) === 0 ? (
+          {groupedTransactions.length === 0 ? (
             <EmptyState
               icon="search-outline"
-              title={`Nothing matched “${term.trim()}”`}
-              body="Try a shorter word, a tag, or an account name."
+              title={`Nothing matched "${term.trim()}"`}
+              body="Try a shorter word, widen the date filter, or search an account name."
               actionLabel="Add new entry"
               onAction={() => router.push('/add-transaction')}
             />
           ) : (
-            <Card padding={0}>
-              {results.data?.transactions.map((hit, index) => (
-                <ListItem
-                  key={hit.id}
-                  title={hit.description || (hit.accountName ? `${hit.accountName} entry` : 'Transaction')}
-                  subtitle={`${new Date(hit.date).toLocaleDateString(locale, {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  })}${hit.accountName ? ` · ${hit.accountName}` : ''}${
-                    hit.tags.length ? ` · ${hit.tags.join(', ')}` : ''
-                  }`}
-                  divider={index < (results.data?.transactions.length ?? 0) - 1}
-                  onPress={() => router.push(`/edit-transaction/${hit.id}`)}
-                  trailing={<Money value={hit.amount} size="title" />}
-                  chevron
-                />
-              ))}
-            </Card>
+            groupedTransactions.map(([year, hits]) => (
+              <View key={year} style={{ gap: space.xs }}>
+                <Text variant="eyebrow" tone="muted" style={{ paddingHorizontal: space.xs }}>
+                  {year}
+                </Text>
+                <Card padding={0}>
+                  {hits.map((hit, index) => (
+                    <ListItem
+                      key={hit.id}
+                      title={hit.description || (hit.accountName ? `${hit.accountName} entry` : 'Transaction')}
+                      subtitle={`${new Date(hit.date).toLocaleDateString(locale, {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}${hit.accountName ? ` · ${hit.accountName}` : ''}${
+                        hit.tags.length ? ` · ${hit.tags.join(', ')}` : ''
+                      }`}
+                      meta={inferMatchReason(hit, term)}
+                      divider={index < hits.length - 1}
+                      onPress={() => router.push(`/edit-transaction/${hit.id}`)}
+                      trailing={<Money value={hit.amount} size="title" />}
+                      chevron
+                    />
+                  ))}
+                </Card>
+              </View>
+            ))
           )}
 
           {(results.data?.accounts.length ?? 0) > 0 ? (
