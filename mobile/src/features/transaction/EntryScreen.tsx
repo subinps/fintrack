@@ -125,7 +125,7 @@ const RECENT_FROM_KEY = 'tx_recent_from';
 const RECENT_TO_KEY = 'tx_recent_to';
 /** On-device entry draft: survives the app being killed mid-entry. */
 const ENTRY_DRAFT_KEY = 'fynd.entryDraft.v1';
-/** ₹10 lakh in paise — the H1 confirmation threshold, mirrored from the ledger. */
+/** ₹10 lakh in paise, the H1 confirmation threshold mirrored from the ledger. */
 const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
 
 interface EntryDraft {
@@ -943,9 +943,9 @@ export function EntryScreen({
         | { id?: number; queued?: boolean; warnings?: { code?: string; message?: string }[] }
         | undefined;
       if (created?.queued) {
-        // offline in server mode — the entry is safely in the outbox.
+        // offline in server mode: the entry is safely in the outbox.
         clearEntryDraft();
-        notifySuccess('Saved on this phone — it will send when you are back online');
+        snackbar.show({ message: 'Saved on this phone. It will send when you are back online.', tone: 'income' });
         if (repeat) {
           setAttempted(false);
           commitAmountNow('');
@@ -2196,7 +2196,7 @@ export function EntryScreen({
         title="Confirm large amount"
         message={
           largeConfirmAmount
-            ? `This entry moves ${formatPaise(BigInt(largeConfirmAmount), { currency, locale })} — ₹10 lakh or more. Record it exactly as entered?`
+            ? `This entry moves ${formatPaise(BigInt(largeConfirmAmount), { currency, locale })} (₹10 lakh or more). Record it exactly as entered?`
             : ''
         }
         icon="alert-circle-outline"
