@@ -1499,6 +1499,11 @@ describe('UI rendering and native interaction components', () => {
       await waitFor(() => expect(getByLabelText('Show sidebar')).toBeTruthy());
       fireEvent.press(getByLabelText('Show sidebar'));
       await waitFor(() => expect(getByLabelText('Hide sidebar')).toBeTruthy());
+
+      // Tapping the profile avatar opens the SVG avatar picker sheet.
+      fireEvent.press(getByLabelText('Change profile icon'));
+      await waitFor(() => expect(getByText('Choose profile icon')).toBeTruthy());
+      fireEvent.press(getByLabelText('Orbit avatar'));
     } finally {
       authSpy.mockRestore();
     }

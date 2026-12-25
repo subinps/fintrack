@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle } from 'react-native-svg';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
@@ -57,6 +58,11 @@ import {
 } from '../../src/lib/navigationLayout';
 import { persistentKv } from '../../src/services/persistentKv';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
+import {
+  ProfileAvatar,
+  ProfileAvatarPickerSheet,
+  useProfileAvatar,
+} from '../../src/components/ProfileAvatar';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 
 type CategoryId = 'everyday' | 'wealth' | 'insights' | 'automation' | 'extras' | 'settings';
@@ -346,6 +352,8 @@ function SettingsScreenContent() {
   });
   const [search, setSearch] = useState('');
   const [railHidden, setRailHidden] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const { avatarId, setAvatarId } = useProfileAvatar();
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusNote, setUpdateStatusNote] = useState<string | null>(null);
@@ -946,92 +954,107 @@ function SettingsScreenContent() {
       ]}
     >
       <SwipeDeck onSwipeRight={!isSearching ? swipePrevTab : undefined}>
-        {/* Gradient profile header zone, eliminates dead space and feels native */}
-        <View style={styles.headerZone}>
+        {/* Curved gradient profile header card, soft ambient arcs + SVG avatar */}
+        <View
+          style={[
+            styles.headerZone,
+            {
+              backgroundColor: colors.card,
+              borderColor: alpha(colors.primary, 0.2),
+            },
+          ]}
+        >
           <LinearGradient
             colors={[
-              alpha(colors.primary, 0.22),
-              alpha(colors.info, 0.08),
-              colors.background,
+              alpha(colors.primary, 0.26),
+              alpha(colors.info, 0.12),
+              alpha(colors.background, 0.2),
             ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Account, profile and security"
-            onPress={() => {
-              void selectionHaptic();
-              router.push('/settings/account');
-            }}
-            style={({ pressed }) => [
-              styles.profileHeader,
-              { paddingHorizontal: sidePadding },
-              pressed && { opacity: 0.78 },
-            ]}
-          >
-            <View
-              style={[
-                styles.avatar,
-                {
-                  backgroundColor: alpha(colors.primary, 0.22),
-                  borderColor: alpha(colors.primary, 0.35),
-                },
-              ]}
+          <View pointerEvents="none" style={styles.headerDecor}>
+            <Svg width="220" height="160" viewBox="0 0 220 160">
+              <Circle cx="192" cy="14" r="78" fill={colors.primary} opacity="0.11" />
+              <Circle cx="145" cy="-12" r="52" fill={colors.info} opacity="0.09" />
+            </Svg>
+          </View>
+
+          <View style={[styles.profileHeader, { paddingHorizontal: sidePadding }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Change profile icon"
+              hitSlop={6}
+              onPress={() => {
+                void selectionHaptic();
+                setAvatarPickerOpen(true);
+              }}
+              style={({ pressed }) => [pressed && { opacity: 0.78 }]}
             >
-              <Text variant="label" weight="700" color={colors.primary}>
-                {initials}
-              </Text>
-              <View
-                style={[
-                  styles.avatarDot,
-                  {
-                    backgroundColor: isLocalMode ? colors.warning : colors.income,
-                    borderColor: colors.background,
-                  },
-                ]}
+              <ProfileAvatar
+                avatarId={avatarId}
+                initials={initials}
+                size={46}
+                showEditBadge
+                borderColor={colors.card}
               />
-            </View>
+            </Pressable>
 
-            <View style={styles.profileText}>
-              <View style={styles.profileNameRow}>
-                <Text variant="title" numberOfLines={1} style={styles.profileName}>
-                  {displayName}
-                </Text>
-                <View
-                  style={[
-                    styles.syncTag,
-                    {
-                      backgroundColor: isLocalMode
-                        ? alpha(colors.warning, 0.18)
-                        : alpha(colors.primary, 0.16),
-                    },
-                  ]}
-                >
-                  <Text
-                    variant="eyebrow"
-                    color={isLocalMode ? colors.warning : colors.primary}
-                    style={styles.syncTagText}
-                  >
-                    {isLocalMode ? 'LOCAL' : 'SYNCED'}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Account, profile and security"
+              onPress={() => {
+                void selectionHaptic();
+                router.push('/settings/account');
+              }}
+              style={({ pressed }) => [styles.profileTapArea, pressed && { opacity: 0.78 }]}
+            >
+              <View style={styles.profileText}>
+                <View style={styles.profileNameRow}>
+                  <Text variant="h3" numberOfLines={1} style={styles.profileName}>
+                    {displayName}
                   </Text>
+                  <View
+                    style={[
+                      styles.syncTag,
+                      {
+                        backgroundColor: isLocalMode
+                          ? alpha(colors.warning, 0.2)
+                          : alpha(colors.primary, 0.2),
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.syncTinyDot,
+                        { backgroundColor: isLocalMode ? colors.warning : colors.income },
+                      ]}
+                    />
+                    <Text
+                      variant="eyebrow"
+                      color={isLocalMode ? colors.warning : colors.primary}
+                      style={styles.syncTagText}
+                    >
+                      {isLocalMode ? 'LOCAL' : 'SYNCED'}
+                    </Text>
+                  </View>
                 </View>
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {displaySubtitle}
+                </Text>
               </View>
-              <Text variant="caption" tone="muted" numberOfLines={1}>
-                {displaySubtitle}
-              </Text>
-            </View>
 
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={alpha(colors.mutedForeground, 0.75)}
-            />
-          </Pressable>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={alpha(colors.foreground, 0.65)}
+              />
+            </Pressable>
+          </View>
 
-          {/* Search pill + optional sidebar rail toggle */}
+          {/* Search pill + sidebar toggle tucked neatly inside curved header */}
           <View style={[styles.searchRow, { paddingHorizontal: sidePadding }]}>
             {!isSearching && !forceHorizontalRail ? (
               <Pressable
@@ -1042,8 +1065,8 @@ function SettingsScreenContent() {
                   styles.railToggleBtn,
                   {
                     backgroundColor: railHidden
-                      ? alpha(colors.primary, 0.16)
-                      : alpha(colors.foreground, 0.07),
+                      ? alpha(colors.primary, 0.18)
+                      : alpha(colors.background, 0.45),
                     opacity: pressed ? 0.7 : 1,
                   },
                 ]}
@@ -1058,7 +1081,7 @@ function SettingsScreenContent() {
             <View
               style={[
                 styles.searchPill,
-                { backgroundColor: alpha(colors.foreground, 0.07) },
+                { backgroundColor: alpha(colors.background, 0.48) },
               ]}
             >
               <Ionicons name="search" size={17} color={colors.mutedForeground} />
@@ -1088,13 +1111,6 @@ function SettingsScreenContent() {
             </View>
           </View>
         </View>
-
-        <View
-          style={[
-            styles.topDivider,
-            { backgroundColor: alpha(colors.foreground, 0.08) },
-          ]}
-        />
 
         {isSearching ? (
           <ScrollView
@@ -1327,6 +1343,14 @@ function SettingsScreenContent() {
           </View>
         )}
       </SwipeDeck>
+
+      <ProfileAvatarPickerSheet
+        visible={avatarPickerOpen}
+        selectedId={avatarId}
+        initials={initials}
+        onSelect={setAvatarId}
+        onClose={() => setAvatarPickerOpen(false)}
+      />
     </View>
   );
 }
@@ -1345,38 +1369,35 @@ const styles = StyleSheet.create({
   },
   headerZone: {
     overflow: 'hidden',
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    borderBottomWidth: 1,
+    marginBottom: space.xs,
+  },
+  headerDecor: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
   },
   profileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingTop: space.sm,
+    paddingTop: space.sm + 2,
     paddingBottom: space.sm + 2,
-    minHeight: 60,
+    minHeight: 62,
   },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1,
+  profileTapArea: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    flexShrink: 0,
-  },
-  avatarDot: {
-    position: 'absolute',
-    right: -1,
-    bottom: -1,
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    borderWidth: 2,
+    gap: space.sm,
   },
   profileText: {
     flex: 1,
     minWidth: 0,
-    gap: 1,
+    gap: 2,
   },
   profileNameRow: {
     flexDirection: 'row',
@@ -1385,12 +1406,20 @@ const styles = StyleSheet.create({
   },
   profileName: {
     flexShrink: 1,
-    fontFamily: fontFamily.semibold,
+    fontFamily: fontFamily.bold,
   },
   syncTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
     borderRadius: radius.pill,
+  },
+  syncTinyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   syncTagText: {
     fontSize: 9.5,
@@ -1400,7 +1429,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs + 2,
-    paddingBottom: space.sm + 2,
+    paddingBottom: space.md,
   },
   railToggleBtn: {
     width: 42,
@@ -1424,9 +1453,6 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.regular,
     fontSize: 14,
     paddingVertical: 0,
-  },
-  topDivider: {
-    height: StyleSheet.hairlineWidth,
   },
   splitRow: {
     flex: 1,

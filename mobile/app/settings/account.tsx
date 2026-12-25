@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -25,6 +25,11 @@ import api from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { logError } from '../../src/lib/logError';
 import { detectDeviceTimeZone, getSuggestedTimeZones, isValidTimeZone } from '../../src/lib/timezone';
+import {
+  ProfileAvatar,
+  ProfileAvatarPickerSheet,
+  useProfileAvatar,
+} from '../../src/components/ProfileAvatar';
 
 export default function AccountSettingsScreen() {
   const router = useRouter();
@@ -45,6 +50,8 @@ export default function AccountSettingsScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const [showProfileSheet, setShowProfileSheet] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const { avatarId, setAvatarId } = useProfileAvatar();
   const [editName, setEditName] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -167,22 +174,21 @@ export default function AccountSettingsScreen() {
           style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
         />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View
-            style={{
-              width: 52,
-              height: 52,
-              borderRadius: 26,
-              backgroundColor: colors.primarySoft,
-              borderWidth: 1,
-              borderColor: alpha(colors.primary, 0.3),
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change profile icon"
+            hitSlop={6}
+            onPress={() => setAvatarPickerOpen(true)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
           >
-            <Text variant="title" tone="primary">
-              {initials}
-            </Text>
-          </View>
+            <ProfileAvatar
+              avatarId={avatarId}
+              initials={initials}
+              size={54}
+              showEditBadge
+              borderColor={colors.card}
+            />
+          </Pressable>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text variant="title" numberOfLines={1}>
               {user?.name ?? 'Your account'}
@@ -420,6 +426,13 @@ export default function AccountSettingsScreen() {
           />
         </View>
       </Sheet>
+      <ProfileAvatarPickerSheet
+        visible={avatarPickerOpen}
+        selectedId={avatarId}
+        initials={initials}
+        onSelect={setAvatarId}
+        onClose={() => setAvatarPickerOpen(false)}
+      />
     </Screen>
   );
 }
