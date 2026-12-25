@@ -509,9 +509,9 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
                 onPress={() => setShowPassword((value) => !value)}
                 style={({ pressed }) => [
                   {
-                    width: 44,
-                    height: 44,
-                    marginRight: -space.sm,
+                    width: 48,
+                    height: 48,
+                    marginRight: -space.md,
                     alignItems: 'center',
                     justifyContent: 'center',
                     opacity: pressed ? 0.6 : 1,
@@ -628,7 +628,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
               accessibilityRole="link"
               accessibilityLabel="Forgot password"
               onPress={() => router.push('/auth/forgot-password')}
-              style={({ pressed }) => [styles.forgotLink, { opacity: pressed ? 0.6 : 1 }]}
+              style={({ pressed }) => [styles.forgotLink, { minHeight: 48, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
               android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
             >
               <Text variant="label" color={colors.primaryStrong}>

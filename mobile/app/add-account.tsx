@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   Card,
@@ -74,6 +75,7 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 
 export default function AddAccountScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { name: initialName, type: initialType, subType: initialSubType } = useLocalSearchParams<{
     name?: string;
     type?: string;
@@ -135,7 +137,12 @@ export default function AddAccountScreen() {
   };
 
   return (
-    <Screen title="New account" eyebrow="Chart of accounts" right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View style={{ flex: 1 }}>
+    <Screen title="New account" eyebrow="Accounts" right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}>
       <Card padding={space.lg} style={{ gap: space.md }}>
         <TextField
           label="Account name"
@@ -202,13 +209,6 @@ export default function AddAccountScreen() {
         onOpeningBalanceChange={setOpeningBalance}
       />
 
-      <Button
-        label={addAccount.isPending ? 'Saving…' : 'Create account'}
-        fullWidth
-        size="lg"
-        loading={addAccount.isPending}
-        onPress={() => void save()}
-      />
       <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
         You can add transactions to this account straight away.
       </Text>
@@ -276,5 +276,31 @@ export default function AddAccountScreen() {
         ) : null}
       </Sheet>
     </Screen>
+      </View>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: colors.border,
+          backgroundColor: colors.surface,
+          paddingHorizontal: space.lg,
+          paddingTop: space.sm,
+          paddingBottom: Math.max(insets.bottom, space.sm),
+          gap: space.xs,
+        }}
+      >
+        {error ? (
+          <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          label={addAccount.isPending ? 'Saving…' : 'Create account'}
+          fullWidth
+          size="lg"
+          loading={addAccount.isPending}
+          onPress={() => void save()}
+        />
+      </View>
+    </KeyboardAvoidingView>
   );
 }
