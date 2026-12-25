@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from '../lib/secureStore';
 import { Ionicons } from '@expo/vector-icons';
-import { Button, Text, useTheme } from '../design-system';
+import { BrandLoader, Button, Text, useTheme } from '../design-system';
 import { useAuth } from '../context/AuthContext';
 
 export default function BiometricLock({ children }: { children: React.ReactNode }) {
@@ -154,7 +154,7 @@ export default function BiometricLock({ children }: { children: React.ReactNode 
 
     // Fail closed during initial auth/biometric preference read while a session may exist
     if (authLoading || checkingLock) {
-        return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+        return <BrandLoader label="Preparing your vault…" />;
     }
 
     if (isLocked && user) {

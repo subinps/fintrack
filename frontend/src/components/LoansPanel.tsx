@@ -7,7 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { CalendarClock, CreditCard, Landmark, Loader2, Settings2 } from 'lucide-react';
+import { CalendarClock, CreditCard, Landmark, Settings2 } from 'lucide-react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useCards, useLoans, useUpdateLoanTerms } from '../hooks/useFinance';
@@ -262,7 +263,7 @@ export function LoansPanel() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
             <Button onClick={saveTerms} disabled={update.isPending}>
-              {update.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
+              {update.isPending ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : null}
               Save details
             </Button>
           </DialogFooter>

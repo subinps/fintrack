@@ -8,7 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { fetchAllTransactionPages, useGetAccounts, useDeleteTransaction, useRestoreTransaction, Transaction, useGetTransactionsInfinite, useTransactionTags, useTransactionSources, useTransactionDrafts, useAttachmentUsage, type TransactionAttachment } from '../hooks/useQueries';
-import { Plus, Download, ArrowRight, Trash2, Edit, Loader2, Calendar as CalendarIcon, Search, Repeat, MoreVertical, Paperclip } from 'lucide-react';
+import { Plus, Download, ArrowRight, Trash2, Edit, Calendar as CalendarIcon, Search, Repeat, MoreVertical, Paperclip } from 'lucide-react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 
@@ -660,7 +661,7 @@ export function TransactionsTab({
               disabled={isFetchingNextPage}
               className="rounded-full px-8 border-primary/20 hover:bg-primary/10 hover:text-primary-strong"
             >
-              {isFetchingNextPage ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              {isFetchingNextPage ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
               {isFetchingNextPage ? 'Loading...' : 'Load More'}
             </Button>
           </div>

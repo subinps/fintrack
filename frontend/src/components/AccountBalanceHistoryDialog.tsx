@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { ResizableDialog } from '@/components/system/ResizableDialog';
+import { FinanceLoader } from '@/components/system/FinanceLoader';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetAccountBalanceHistory } from '../hooks/useQueries';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { format } from 'date-fns';
-import { Loader2 } from 'lucide-react';
 import { formatINR } from '../lib/finance';
 
 interface AccountBalanceHistoryDialogProps {
@@ -55,7 +55,7 @@ export function AccountBalanceHistoryDialog({ accountId, accountName, isOpen, on
             <div className="h-[400px] w-full">
                 {isLoading ? (
                     <div className="h-full w-full flex items-center justify-center">
-                        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                        <FinanceLoader variant="inline" label="Loading balance history…" />
                     </div>
                 ) : history && history.length > 0 ? (
                     <ResponsiveContainer width="100%" height="100%">

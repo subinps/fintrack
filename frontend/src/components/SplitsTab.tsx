@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '@/lib/lazy-retry';
+import { FinanceLoader, SparkBars } from '@/components/system/FinanceLoader';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +12,6 @@ import {
   Download,
   FileText,
   Image as ImageIcon,
-  Loader2,
   MailPlus,
   Paperclip,
   Pencil,
@@ -611,7 +611,7 @@ function CreateGroupDialog({
         </div>
         <DialogFooter>
           <Button onClick={submit} disabled={create.isPending} className="min-h-11">
-            {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {create.isPending && <SparkBars size="xs" bars={3} className="mr-2" />}
             Create group
           </Button>
         </DialogFooter>
@@ -1250,7 +1250,7 @@ function GroupExpenseDialog({
             Cancel
           </Button>
           <Button onClick={submit} disabled={addExpense.isPending || uploadingReceipts} className="min-h-11">
-            {(addExpense.isPending || uploadingReceipts) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {(addExpense.isPending || uploadingReceipts) && <SparkBars size="xs" bars={3} className="mr-2" />}
             Add {meta.label.toLowerCase()}
           </Button>
         </DialogFooter>
@@ -1630,7 +1630,7 @@ function PostShareDialog({
             onClick={submit}
             disabled={postShare.isPending || selectableTargetAccounts.length === 0 || (iAmPayer && !accountId)}
           >
-            {postShare.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {postShare.isPending ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
             Add to books
           </Button>
         </DialogFooter>
@@ -1889,7 +1889,7 @@ export function SettleUpDialog({
             Cancel
           </Button>
           <Button className="min-h-11" onClick={submit} disabled={!canSubmit}>
-            {addSettlement.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {addSettlement.isPending ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
             {mode === 'ledger' ? 'Settle & post' : 'Settle in group'}
           </Button>
         </DialogFooter>
@@ -2684,7 +2684,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                       }
                     }}
                   >
-                    {applyCrossNet.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                    {applyCrossNet.isPending ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : null}
                     Apply simplified settlement
                   </Button>
                 ) : null}
@@ -3336,7 +3336,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   }
                 }}
               >
-                {postSettlement.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {postSettlement.isPending ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
                 Add to books
               </Button>
             </DialogFooter>
@@ -3430,7 +3430,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 }
               }}
             >
-              {updateGroup.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {updateGroup.isPending ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
               Save settings
             </Button>
           </DialogFooter>
@@ -3853,14 +3853,13 @@ function SplitReceiptPreviewDialog({
         </DialogHeader>
         <div className="min-h-[220px]">
           {loading ? (
-            <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading receipt...
+            <div className="flex h-56 items-center justify-center">
+              <FinanceLoader variant="inline" label="Loading receipt…" />
             </div>
           ) : error ? (
             <p className="py-12 text-center text-sm text-destructive">Could not load this receipt.</p>
           ) : isPdf && buffer ? (
-            <Suspense fallback={<div className="flex h-56 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Preparing PDF...</div>}>
+            <Suspense fallback={<div className="flex h-56 items-center justify-center"><FinanceLoader variant="inline" label="Preparing PDF…" /></div>}>
               <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
             </Suspense>
           ) : isImage && blobUrl ? (
@@ -4102,7 +4101,7 @@ function EditMemberDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={isPending}>
-              {isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {isPending ? <SparkBars size="xs" bars={3} className="mr-2" /> : null}
               Save member
             </Button>
           </DialogFooter>

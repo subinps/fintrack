@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import {
   AlertCircle,
   ArrowUp,
@@ -14,7 +15,6 @@ import {
   History,
   ImagePlus,
   KeyRound,
-  Loader2,
   Maximize2,
   MessageSquareText,
   Pencil,
@@ -455,7 +455,7 @@ function SuggestedAccountsCard({
                       }
                     }}
                   >
-                    {savingCategory ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
+                    {savingCategory ? <SparkBars size="xs" bars={3} className="mr-1" /> : null}
                     Save group
                   </Button>
                   <Button
@@ -518,7 +518,7 @@ function SuggestedAccountsCard({
                     }}
                   >
                     {creatingIdx === idx ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <SparkBars size="xs" bars={3} />
                     ) : (
                       <Plus className="h-3.5 w-3.5" />
                     )}
@@ -970,7 +970,7 @@ function ActionApprovalCard({
               onApprove(nextArgs, isQuickExpense && rememberAccount && selectedAccount ? selectedAccount : undefined);
             }}
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            {busy ? <SparkBars size="xs" bars={3} /> : <Check className="h-3.5 w-3.5" />}
             {action.confirmation
               ? 'Post anyway'
               : writeMode === 'DIRECT'
@@ -2255,7 +2255,7 @@ export function AiAgentWorkspace({
                   }
                 >
                   {listModelsMutation.isPending ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <SparkBars size="xs" bars={3} />
                   ) : (
                     <RefreshCw className="h-3 w-3" />
                   )}
@@ -2533,7 +2533,7 @@ export function AiAgentWorkspace({
                 onClick={() => void handleTest()}
               >
                 {testProvider.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <SparkBars size="xs" bars={3} />
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
@@ -2694,7 +2694,7 @@ export function AiAgentWorkspace({
                                 className="inline-flex items-center gap-1 rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] text-success transition-colors hover:border-success/60 hover:bg-success/20 disabled:opacity-60"
                               >
                                 {loadingEditTxId === toolTxId ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  <SparkBars size="xs" bars={3} />
                                 ) : (
                                   <CheckCircle2 className="h-3 w-3" />
                                 )}
@@ -2764,7 +2764,7 @@ export function AiAgentWorkspace({
                           {posted ? (
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-2.5 py-1 text-[11px] font-medium text-success">
                               {loadingEditTxId === savedTx.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <SparkBars size="xs" bars={3} />
                               ) : (
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                               )}
@@ -2782,7 +2782,7 @@ export function AiAgentWorkspace({
                               }}
                             >
                               {postingDraftId === savedTx.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <SparkBars size="xs" bars={3} />
                               ) : (
                                 <Check className="h-3 w-3" />
                               )}
@@ -3012,7 +3012,7 @@ export function AiAgentWorkspace({
                     className="h-8 w-8 shrink-0 rounded-full shadow-xs"
                   >
                     {isAiPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <SparkBars size="xs" bars={3} />
                     ) : (
                       <ArrowUp className="h-4 w-4" strokeWidth={2.4} />
                     )}

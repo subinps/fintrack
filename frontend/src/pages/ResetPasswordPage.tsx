@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Eye, EyeOff, Loader2, Lock } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, Lock } from 'lucide-react';
 import { FyndMark } from '@/components/system/FyndLogo';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -151,7 +152,7 @@ export function ResetPasswordPage() {
                             <Button type="submit" className="h-11 w-full" disabled={loading}>
                                 {loading ? (
                                     <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                        <SparkBars size="xs" bars={4} />
                                         Saving…
                                     </>
                                 ) : isSetupMode ? (

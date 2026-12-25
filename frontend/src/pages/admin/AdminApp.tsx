@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { FinanceLoader } from '@/components/system/FinanceLoader';
 import { AdminShell } from './AdminShell';
 import { StepUpProvider } from './StepUp';
 import { AdminDashboard } from './AdminDashboard';
@@ -31,12 +32,7 @@ export default function AdminApp() {
     });
 
     if (identity.isLoading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center bg-background" aria-busy="true">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
-                <span className="sr-only">Checking admin access…</span>
-            </div>
-        );
+        return <FinanceLoader label="Checking admin access" />;
     }
 
     if (identity.isError || !identity.data) {

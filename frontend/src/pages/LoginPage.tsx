@@ -5,6 +5,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import api, { setSessionHint } from '../lib/api';
 import { Button } from '@/components/ui/button';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
@@ -15,7 +16,6 @@ import {
     Lock,
     User,
     ArrowRight,
-    Loader2,
     ShieldCheck,
     Server,
     Activity,
@@ -569,10 +569,10 @@ export function LoginPage() {
                                     </p>
                                 )}
 
-                                <Button type="submit" variant="cta" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.99]" disabled={loading}>
+                                <Button type="submit" variant="cta" className="mt-2 h-11 w-full text-sm transition-transform active:scale-[0.98]" disabled={loading}>
                                     {loading ? (
                                         <>
-                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                            <SparkBars size="xs" bars={4} />
                                             Please wait…
                                         </>
                                     ) : (

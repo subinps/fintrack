@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Keyboard,
   Linking,
   Pressable,
@@ -17,6 +16,7 @@ import {
   Screen,
   SelectField,
   Sheet,
+  SparkPulse,
   Text,
   TextField,
   useSnackbar,
@@ -718,7 +718,7 @@ export default function CloudEngineSettingsScreen() {
             ]}
           >
             {loadingModels ? (
-              <ActivityIndicator size="small" color={colors.primaryStrong} />
+              <SparkPulse size="sm" color={colors.primaryStrong} />
             ) : (
               <Ionicons name="refresh-outline" size={15} color={colors.primaryStrong} />
             )}

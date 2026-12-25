@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { CheckCircle2, Mail } from 'lucide-react';
 import { FyndMark } from '@/components/system/FyndLogo';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -100,7 +101,7 @@ export function VerifyEmailPage() {
                     <Button type="submit" variant="outline" className="h-10 w-full" disabled={resending}>
                         {resending ? (
                             <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <SparkBars size="xs" bars={4} />
                                 Sending…
                             </>
                         ) : (

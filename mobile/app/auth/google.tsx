@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Button, Text, useTheme } from '../../src/design-system';
+import { BrandLoader, Button, Text, useTheme } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useAuth } from '../../src/context/AuthContext';
 import { exchangeGoogleCode } from '../../src/services/googleAuth';
@@ -60,12 +60,7 @@ export default function GoogleAuthCallbackScreen() {
           <Button label="Back to sign in" onPress={() => router.replace('/auth/login')} />
         </>
       ) : (
-        <>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text variant="body" tone="muted">
-            Completing Google sign-in…
-          </Text>
-        </>
+        <BrandLoader label="Completing Google sign-in…" />
       )}
     </View>
   );

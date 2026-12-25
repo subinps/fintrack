@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FinanceLoader } from '@/components/system/FinanceLoader';
 import { useAuth } from '../context/AuthContext';
 import api from '../lib/api';
 
@@ -60,12 +61,7 @@ export function GoogleAuthPage() {
                         </Button>
                     </>
                 ) : (
-                    <>
-                        <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" aria-hidden="true" />
-                        <p className="mt-4 text-[13px] text-muted-foreground" role="status">
-                            Signing you in with Google…
-                        </p>
-                    </>
+                    <FinanceLoader variant="inline" label="Signing you in with Google…" />
                 )}
             </div>
         </div>

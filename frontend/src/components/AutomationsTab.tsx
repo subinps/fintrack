@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '@/lib/lazy-retry';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import {
   AlertTriangle,
   BookOpen,
@@ -17,7 +18,6 @@ import {
   FlaskConical,
   History,
   KeyRound,
-  Loader2,
   Maximize2,
   Minimize2,
   Pause,
@@ -716,7 +716,7 @@ function TabScriptStudio({
             </select>
           ) : null}
           <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={runDry} disabled={evaluate.isPending}>
-            {evaluate.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            {evaluate.isPending ? <SparkBars size="xs" bars={3} /> : <Play className="h-3.5 w-3.5" />}
             Rehearse
           </Button>
           <Button size="sm" className="h-9 gap-1.5" onClick={() => onPromote(script, variables)}>
@@ -1134,7 +1134,7 @@ function AutomationCard({
             disabled={running}
             title="Dry-run without posting"
           >
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+            {running ? <SparkBars size="xs" bars={3} /> : <FlaskConical className="h-3.5 w-3.5" />}
             Rehearse
           </Button>
           {automation.isActive ? (
@@ -1453,7 +1453,7 @@ function AutomationEditor({
             disabled={evalScript.isPending || !script.trim()}
             title="Test script against real data without saving (Ctrl+Enter)"
           >
-            {evalScript.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+            {evalScript.isPending ? <SparkBars size="xs" bars={3} /> : <FlaskConical className="h-3.5 w-3.5" />}
             Rehearse
           </Button>
           <Button
@@ -1462,7 +1462,7 @@ function AutomationEditor({
             onClick={save}
             disabled={busy}
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {busy ? <SparkBars size="xs" bars={3} /> : <Save className="h-3.5 w-3.5" />}
             {savedId ? 'Save' : 'Create'}
           </Button>
         </div>
@@ -1807,7 +1807,7 @@ function AutomationEditor({
             onClick={runDryPreview}
             disabled={evalScript.isPending || !script.trim()}
           >
-            {evalScript.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />}
+            {evalScript.isPending ? <SparkBars size="xs" bars={3} /> : <FlaskConical className="h-3.5 w-3.5" />}
             Rehearse
           </Button>
           <Button
@@ -1817,7 +1817,7 @@ function AutomationEditor({
             onClick={save}
             disabled={busy}
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            {busy ? <SparkBars size="xs" bars={3} /> : <Save className="h-3.5 w-3.5" />}
             {savedId ? 'Save changes' : 'Create automation'}
           </Button>
         </div>
@@ -1858,7 +1858,7 @@ function EvalOutputPanel({
   if (pending) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 rounded-panel border border-border bg-background/40 py-12 text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        <SparkBars size="sm" bars={4} />
         <p className="text-[12px]">Running rehearsal…</p>
       </div>
     );

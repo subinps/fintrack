@@ -1,7 +1,8 @@
 import { isAllowedOAuthRedirect } from '@/lib/oauth-url';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Cloud, FolderOpen, HardDrive, Loader2, Plug, Send, Trash2, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Cloud, FolderOpen, HardDrive, Plug, Send, Trash2, TriangleAlert } from 'lucide-react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
@@ -362,7 +363,7 @@ export function StorageConnectionsCard() {
                         onClick={() => testConnection.mutate('google_drive')}
                         disabled={testConnection.isPending}
                       >
-                        {testConnection.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
+                        {testConnection.isPending ? <SparkBars size="xs" bars={3} /> : <Plug className="h-4 w-4" />}
                         Test
                       </Button>
                       <Button
@@ -403,7 +404,7 @@ export function StorageConnectionsCard() {
                       onClick={() => startGoogle.mutate()}
                       disabled={!driveProvider?.configured || startGoogle.isPending}
                     >
-                      {startGoogle.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+                      {startGoogle.isPending ? <SparkBars size="xs" bars={3} /> : <FolderOpen className="h-4 w-4" />}
                       Connect Google Drive
                     </Button>
                   </>
@@ -452,7 +453,7 @@ export function StorageConnectionsCard() {
                         onClick={() => testConnection.mutate('telegram')}
                         disabled={testConnection.isPending}
                       >
-                        {testConnection.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plug className="h-4 w-4" />}
+                        {testConnection.isPending ? <SparkBars size="xs" bars={3} /> : <Plug className="h-4 w-4" />}
                         Test
                       </Button>
                       <Button type="button" size="sm" variant="outline" onClick={() => setEditingTelegram(true)}>
@@ -504,7 +505,7 @@ export function StorageConnectionsCard() {
                         disabled={!telegramBotToken.trim() || !telegramChatId.trim() || connectTelegram.isPending}
                         onClick={() => connectTelegram.mutate()}
                       >
-                        {connectTelegram.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                        {connectTelegram.isPending ? <SparkBars size="xs" bars={3} /> : <Send className="h-4 w-4" />}
                         Connect Telegram
                       </Button>
                       {telegramConnection && (

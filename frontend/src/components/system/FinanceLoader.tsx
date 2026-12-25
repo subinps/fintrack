@@ -8,10 +8,38 @@ const DEFAULT_STATUS_MESSAGES = [
 ] as const;
 
 export interface FinanceLoaderProps {
-  /** "screen" fills the viewport; "compact" renders a sleek inline status pill. */
-  variant?: 'screen' | 'compact';
+  /** "screen" fills the viewport; "compact" renders an inline status pill; "inline" fits inside cards/tables. */
+  variant?: 'screen' | 'compact' | 'inline';
   /** Optional explicit label. When omitted in screen mode, messages cycle calmly. */
   label?: string;
+}
+
+/**
+ * Compact cashflow sparkline equalizer bars (inspired by CRED 1664886709)
+ * for buttons, inline table states, and async badges.
+ */
+export function SparkBars({
+  size = 'sm',
+  bars = 4,
+  className = '',
+}: {
+  size?: 'xs' | 'sm' | 'md';
+  bars?: 3 | 4 | 5;
+  className?: string;
+}) {
+  const scaleClass = size === 'xs' ? 'scale-75' : size === 'md' ? 'scale-110' : '';
+  const items = Array.from({ length: bars }, (_, idx) => idx);
+  return (
+    <span className={`ft-spark-bars ${scaleClass} ${className}`.trim()} aria-hidden="true">
+      {items.map((idx) => (
+        <span
+          key={idx}
+          className="ft-spark-bar"
+          style={{ animationDelay: `${idx * 110}ms` }}
+        />
+      ))}
+    </span>
+  );
 }
 
 /**
@@ -33,6 +61,38 @@ export function FinanceLoader({ variant = 'screen', label }: FinanceLoaderProps)
 
   const activeText = label ?? DEFAULT_STATUS_MESSAGES[step];
 
+  if (variant === 'inline') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex flex-col items-center justify-center gap-3 py-8 text-center"
+      >
+        <div className="relative flex h-12 w-12 items-center justify-center">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 96 96"
+            className="ft-loader-orbit-outer absolute inset-0 h-full w-full"
+          >
+            <circle cx="48" cy="48" r="42" fill="none" stroke="hsl(var(--primary) / 0.16)" strokeWidth="3" />
+            <circle
+              cx="48"
+              cy="48"
+              r="42"
+              fill="none"
+              stroke="hsl(var(--primary))"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeDasharray="76 200"
+            />
+          </svg>
+          <SparkBars size="sm" bars={4} />
+        </div>
+        {label ? <p className="text-xs font-medium text-muted-foreground">{label}</p> : null}
+      </div>
+    );
+  }
+
   if (variant === 'compact') {
     return (
       <div
@@ -40,12 +100,7 @@ export function FinanceLoader({ variant = 'screen', label }: FinanceLoaderProps)
         aria-live="polite"
         className="inline-flex items-center gap-2.5 rounded-full border border-border/80 bg-card/80 px-3.5 py-1.5 backdrop-blur-sm"
       >
-        <span className="ft-spark-bars" aria-hidden="true">
-          <span className="ft-spark-bar" style={{ animationDelay: '0ms' }} />
-          <span className="ft-spark-bar" style={{ animationDelay: '120ms' }} />
-          <span className="ft-spark-bar" style={{ animationDelay: '240ms' }} />
-          <span className="ft-spark-bar" style={{ animationDelay: '360ms' }} />
-        </span>
+        <SparkBars size="sm" bars={4} />
         <span className="text-xs font-medium text-muted-foreground">
           {label ?? 'Loading view'}
         </span>

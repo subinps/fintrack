@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import {
   AlertTriangle,
   Bot,
@@ -19,7 +20,6 @@ import {
   Laptop,
   LayoutDashboard,
   LayoutGrid,
-  Loader2,
   LogOut,
   Mail,
   Palette,
@@ -763,7 +763,7 @@ export function ProfileTab({
                 onClick={handleExport}
                 disabled={exporting}
               >
-                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                {exporting ? <SparkBars size="xs" bars={3} /> : <Download className="h-3.5 w-3.5" />}
                 Backup
               </Button>
               <Button
@@ -1505,7 +1505,7 @@ export function ProfileTab({
                 className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
-                  {exporting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
+                  {exporting ? <SparkBars size="xs" bars={3} /> : <Download className="h-5 w-5" />}
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-foreground">
@@ -1524,7 +1524,7 @@ export function ProfileTab({
                 className="flex items-start gap-3 rounded-xl border border-border bg-surface/60 p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-60"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary-strong">
-                  {importing ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+                  {importing ? <SparkBars size="xs" bars={3} /> : <Upload className="h-5 w-5" />}
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-foreground">
@@ -1885,7 +1885,7 @@ function SensitiveVerificationBlock({
             >
               {sendingOtp ? (
                 <>
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  <SparkBars size="xs" bars={3} className="mr-1.5" />
                   Sending...
                 </>
               ) : challengeToken ? (
@@ -1957,7 +1957,7 @@ function SessionRow({
         disabled={isPending}
         className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
       >
-        {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Revoke'}
+        {isPending ? <SparkBars size="xs" bars={3} /> : 'Revoke'}
       </Button>
     </div>
   );

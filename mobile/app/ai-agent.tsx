@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -38,6 +37,7 @@ import {
   SegmentedControl,
   SelectField,
   Sheet,
+  SparkPulse,
   Text,
   useScaledTextMetrics,
   useSnackbar,
@@ -2985,7 +2985,7 @@ export default function AiAgentScreen() {
                       { backgroundColor: colors.surfaceStrong, borderColor: alpha(colors.primary, 0.25) },
                     ]}
                   >
-                    <ActivityIndicator size="small" color={colors.primaryStrong} />
+                    <SparkPulse size="sm" color={colors.primaryStrong} />
                   </View>
                 ) : null}
               </ScrollView>

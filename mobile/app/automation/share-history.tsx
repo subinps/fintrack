@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -11,6 +11,7 @@ import {
   SectionHeader,
   SegmentedControl,
   SkeletonList,
+  SparkPulse,
   Text,
   TextField,
   useSnackbar,
@@ -383,7 +384,7 @@ export default function ShareHistoryScreen() {
                           },
                         ]}
                       >
-                        {activeInFlight ? <ActivityIndicator size="small" color={tone} /> : null}
+                        {activeInFlight ? <SparkPulse size="sm" color={tone} /> : null}
                         <Text variant="caption" color={tone} style={{ fontWeight: '700' }}>
                           {statusLabel}
                         </Text>

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -14,6 +13,7 @@ import {
   Dialog,
   IconButton,
   Sheet,
+  SparkPulse,
   Text,
   TextField,
   useTheme,
@@ -297,7 +297,7 @@ export function TransactionAttachmentsSection({
 
           {mode === 'edit' && attachmentsQuery.isLoading ? (
             <View style={styles.loadingRow}>
-              <ActivityIndicator size="small" color={colors.primary} />
+              <SparkPulse size="sm" color={colors.primary} />
               <Text variant="caption" tone="muted">
                 Loading receipts…
               </Text>
@@ -323,7 +323,7 @@ export function TransactionAttachmentsSection({
                     >
                       <View style={[styles.iconBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                         {openingId === att.id ? (
-                          <ActivityIndicator size="small" color={colors.primary} />
+                          <SparkPulse size="sm" color={colors.primary} />
                         ) : (
                           <Ionicons
                             name={isImg ? 'image-outline' : isPdf ? 'document-text-outline' : 'attach-outline'}
@@ -460,7 +460,10 @@ export function TransactionAttachmentsSection({
         description="Pick from receipts you uploaded earlier without a transaction"
       >
         {unlinkedQuery.isLoading ? (
-          <ActivityIndicator size="small" color={colors.primary} />
+          <View style={styles.loadingRow}>
+            <SparkPulse size="sm" color={colors.primary} />
+            <Text variant="caption" tone="muted">Loading unlinked receipts…</Text>
+          </View>
         ) : unlinkedItems.length === 0 ? (
           <Text variant="body" tone="muted">
             No unlinked receipts found. Upload one here or in the Receipts vault first.

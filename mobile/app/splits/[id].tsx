@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -21,6 +21,7 @@ import {
   SelectField,
   Sheet,
   SkeletonList,
+  SparkPulse,
   Text,
   TextField,
   toLocalIsoDate,
@@ -2844,7 +2845,7 @@ export default function SplitGroupScreen() {
                         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
                       >
                         {openingReceiptId === att.id ? (
-                          <ActivityIndicator size="small" color={colors.primary} />
+                          <SparkPulse size="sm" color={colors.primary} />
                         ) : (
                           <Ionicons name="document-attach-outline" size={20} color={colors.primary} />
                         )}

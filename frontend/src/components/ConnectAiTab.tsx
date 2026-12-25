@@ -2,6 +2,7 @@ import { secureMcpEndpoint } from '@/lib/oauth-url';
 import { useUserStepUp } from '@/components/system/UserStepUp';
 import { extractServerError } from '@/lib/server-error';
 import { useEffect, useMemo, useState } from 'react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import {
   AlertCircle,
   Ban,
@@ -10,7 +11,6 @@ import {
   ClipboardCopy,
   Clock3,
   KeyRound,
-  Loader2,
   Pencil,
   Plus,
   Save,
@@ -427,7 +427,7 @@ function KeyEditorDialog({
             </Button>
             <Button onClick={() => void submit()} disabled={pending} className="gap-2">
               {pending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <SparkBars size="xs" bars={3} />
               ) : isEditing ? (
                 <Save className="h-4 w-4" />
               ) : (
@@ -996,7 +996,7 @@ export function ConnectAiTab() {
                 }
               }}
             >
-              {createOAuthClient.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+              {createOAuthClient.isPending ? <SparkBars size="xs" bars={3} /> : <KeyRound className="h-3.5 w-3.5" />}
               Generate ChatGPT OAuth Client
             </Button>
             {oauthClient ? (

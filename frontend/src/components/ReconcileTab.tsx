@@ -16,7 +16,6 @@ import {
   CircleAlert,
   FileSpreadsheet,
   Filter,
-  Loader2,
   Plus,
   RotateCcw,
   ScanSearch,
@@ -24,6 +23,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useGetAccounts } from '../hooks/useQueries';
@@ -265,7 +265,7 @@ function ReconcilePanel({ accountId, accountName }: { accountId: number; account
                 className="h-9 min-w-[7rem] flex-1 font-mono text-sm sm:w-36 sm:flex-none"
               />
               <Button size="sm" onClick={handleComplete} disabled={selected.size === 0 || complete.isPending}>
-                {complete.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <BadgeCheck className="mr-1.5 h-3.5 w-3.5" />}
+                {complete.isPending ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : <BadgeCheck className="mr-1.5 h-3.5 w-3.5" />}
                 Reconcile {selected.size > 0 ? selected.size : ''}
               </Button>
             </div>
@@ -476,7 +476,7 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 </SelectContent>
               </Select>
               <Button onClick={handlePreview} disabled={!file || previewMutation.isPending} className="h-11">
-                {previewMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <ScanSearch className="mr-1.5 h-4 w-4" />}
+                {previewMutation.isPending ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : <ScanSearch className="mr-1.5 h-4 w-4" />}
                 Preview
               </Button>
             </div>
@@ -508,7 +508,7 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                   disabled={commit.isPending || committableRows.length === 0 || (largeRows.length > 0 && !largeConfirmed) || (overdraftWarning !== null && !overdraftConfirmed)}
                   title={committableRows.length === 0 ? 'Every row is already posted or unreadable' : largeRows.length > 0 && !largeConfirmed ? 'Confirm the large amounts first' : undefined}
                 >
-                  {commit.isPending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine className="mr-1.5 h-3.5 w-3.5" />}
+                  {commit.isPending ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : <ArrowDownToLine className="mr-1.5 h-3.5 w-3.5" />}
                   Import
                 </Button>
               </div>

@@ -7,7 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { format } from 'date-fns';
-import { Calendar as CalendarIcon, Loader2, Filter, Download, ArrowRight } from 'lucide-react';
+import { Calendar as CalendarIcon, Filter, Download, ArrowRight } from 'lucide-react';
+import { FinanceLoader } from '@/components/system/FinanceLoader';
 import { cn } from '@/lib/utils';
 import { useGetLedger } from '../hooks/useQueries';
 import api from '../lib/api';
@@ -353,8 +354,8 @@ export function LedgerViewDialog({ accountId, accountName, open, onOpenChange, o
                             <TableBody>
                                 {isLoading ? (
                                     <TableRow>
-                                        <TableCell colSpan={6} className="h-24 text-center">
-                                            <Loader2 className="h-6 w-6 animate-spin mx-auto" />
+                                        <TableCell colSpan={6} className="h-28 text-center">
+                                            <FinanceLoader variant="inline" label="Loading ledger…" />
                                         </TableCell>
                                     </TableRow>
                                 ) : filteredData.length === 0 ? (

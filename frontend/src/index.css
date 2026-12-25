@@ -926,6 +926,22 @@
     animation: ft-check-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
+  /* Smooth tab-panel entrance */
+  @keyframes ft-tab-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ft-tab-enter[data-state="active"] {
+    animation: ft-tab-enter 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ft-loader-glow,
     .ft-loader-orbit-outer,
@@ -933,7 +949,8 @@
     .ft-loader-coin,
     .ft-spark-bar,
     .ft-loader-caption,
-    .ft-toast-check-pop {
+    .ft-toast-check-pop,
+    .ft-tab-enter[data-state="active"] {
       animation: none;
     }
 

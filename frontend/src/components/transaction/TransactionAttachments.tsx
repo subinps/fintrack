@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '@/lib/lazy-retry';
+import { FinanceLoader, SparkBars } from '@/components/system/FinanceLoader';
 import {
   Camera,
   Check,
@@ -10,7 +11,6 @@ import {
   HardDrive,
   Image as ImageIcon,
   Link2,
-  Loader2,
   Maximize2,
   Paperclip,
   Pencil,
@@ -203,7 +203,7 @@ function InlineRenameControl({
           disabled={updateAttachment.isPending}
           onClick={() => void commit()}
         >
-          {updateAttachment.isPending ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3.5" />}
+          {updateAttachment.isPending ? <SparkBars size="xs" bars={3} /> : <Check className="size-3.5" />}
         </Button>
         <Button
           type="button"
@@ -298,7 +298,7 @@ function AttachmentThumbnail({
     >
       {canPreviewImage ? (
         loading ? (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <SparkBars size="xs" bars={3} />
         ) : blobUrl && !error ? (
           <img
             src={blobUrl}
@@ -373,17 +373,14 @@ function AttachmentLightbox({
 
         <div className="flex max-h-[72vh] min-h-[16rem] items-center justify-center bg-surface/60 p-4">
           {loading ? (
-            <div className="flex flex-col items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-5 animate-spin" />
-              <span>Loading receipt…</span>
-            </div>
+            <FinanceLoader variant="inline" label="Loading receipt…" />
           ) : error || (!buffer && !blobUrl) ? (
             <div className="flex flex-col items-center gap-2 py-8 text-center text-xs text-muted-foreground">
               <FileText className="size-8 text-muted-foreground/60" />
               <p>Preview unavailable for this file type. Download it to view locally.</p>
             </div>
           ) : isPdf && buffer ? (
-            <Suspense fallback={<div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" /><span>Preparing PDF…</span></div>}>
+            <Suspense fallback={<FinanceLoader variant="inline" label="Preparing PDF…" />}>
               <PdfDocumentPreview data={buffer} blobUrl={blobUrl} />
             </Suspense>
           ) : blobUrl ? (
@@ -477,8 +474,8 @@ function LinkSavedReceiptPopover({
             />
           </div>
           {isLoading ? (
-            <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
-              <Loader2 className="mr-1.5 size-3.5 animate-spin" /> Loading…
+            <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+              <SparkBars size="xs" bars={3} /> <span>Loading…</span>
             </div>
           ) : visible.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">
@@ -633,7 +630,7 @@ export function TransactionAttachmentsPanel({
             disabled={uploadAttachment.isPending || attachments.length >= MAX_CLIENT_FILES_PER_TX}
             onClick={() => inputRef.current?.click()}
           >
-            {uploadAttachment.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+            {uploadAttachment.isPending ? <SparkBars size="xs" bars={3} /> : <Upload className="size-3.5" />}
             Attach
           </Button>
         </div>
@@ -940,8 +937,8 @@ function LinkToTransactionPopover({
             />
           </div>
           {isLoading ? (
-            <div className="flex items-center justify-center py-4 text-xs text-muted-foreground">
-              <Loader2 className="mr-1.5 size-3.5 animate-spin" /> Loading entries…
+            <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+              <SparkBars size="xs" bars={3} /> <span>Loading entries…</span>
             </div>
           ) : matching.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">No matching transactions</p>
@@ -1132,7 +1129,7 @@ export function ReceiptsVaultView({
                 disabled={uploadAttachment.isPending}
                 onClick={() => inputRef.current?.click()}
               >
-                {uploadAttachment.isPending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+                {uploadAttachment.isPending ? <SparkBars size="xs" bars={3} /> : <Upload className="size-4" />}
                 Upload receipt
               </Button>
               <input
@@ -1328,7 +1325,7 @@ export function ReceiptsVaultView({
             onClick={() => void fetchNextPage()}
             disabled={isFetchingNextPage}
           >
-            {isFetchingNextPage ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+            {isFetchingNextPage ? <SparkBars size="xs" bars={3} className="mr-1.5" /> : null}
             {isFetchingNextPage ? 'Loading receipts…' : 'Load more receipts'}
           </Button>
         </div>

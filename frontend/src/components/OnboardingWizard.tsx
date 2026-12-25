@@ -12,13 +12,13 @@ import {
   FileSpreadsheet,
   Landmark,
   Layers,
-  Loader2,
   Plus,
   Sparkles,
   Trash2,
   TrendingUp,
   Upload,
 } from 'lucide-react';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -1047,7 +1047,7 @@ export function OnboardingWizard({
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {importAccounts.isPending ? (
-                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      <SparkBars size="xs" bars={3} className="mr-1.5" />
                     ) : (
                       <Upload className="mr-1.5 h-3.5 w-3.5" />
                     )}
@@ -1139,7 +1139,7 @@ export function OnboardingWizard({
             <Button type="button" variant="cta" size="sm" disabled={saving} onClick={() => void handleFinish()}>
               {saving ? (
                 <>
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  <SparkBars size="xs" bars={3} className="mr-1.5" />
                   Setting up…
                 </>
               ) : (

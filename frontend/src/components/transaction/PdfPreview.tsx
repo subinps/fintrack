@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { Download, FileText, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, FileText, ZoomIn, ZoomOut } from 'lucide-react';
+import { FinanceLoader } from '@/components/system/FinanceLoader';
 import { Button } from '@/components/ui/button';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -138,9 +139,8 @@ export function PdfDocumentPreview({
 
   if (loading) {
     return (
-      <div className="flex h-[56vh] w-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" />
-        <span>Rendering PDF…</span>
+      <div className="flex h-[56vh] w-full items-center justify-center">
+        <FinanceLoader variant="inline" label="Rendering PDF…" />
       </div>
     );
   }

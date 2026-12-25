@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -15,6 +15,7 @@ import {
   SegmentedControl,
   Sheet,
   SkeletonList,
+  SparkPulse,
   Text,
   TextField,
   useTheme,
@@ -294,7 +295,7 @@ export default function ReceiptsVaultScreen() {
                     >
                       <View style={[styles.iconBox, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}>
                         {openingId === att.id ? (
-                          <ActivityIndicator size="small" color={colors.primary} />
+                          <SparkPulse size="sm" color={colors.primary} />
                         ) : (
                           <Ionicons
                             name={isImg ? 'image-outline' : isPdf ? 'document-text-outline' : 'attach-outline'}

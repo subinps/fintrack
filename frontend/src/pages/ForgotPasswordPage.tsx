@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Mail } from 'lucide-react';
 import { FyndMark } from '@/components/system/FyndLogo';
+import { SparkBars } from '@/components/system/FinanceLoader';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -136,7 +137,7 @@ export function ForgotPasswordPage() {
                             <Button type="submit" className="h-11 w-full" disabled={loading}>
                                 {loading ? (
                                     <>
-                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                        <SparkBars size="xs" bars={4} />
                                         Sending…
                                     </>
                                 ) : (
