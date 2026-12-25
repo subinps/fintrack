@@ -8,6 +8,7 @@ export type PageHelp = {
   example?: string;
   steps: string[];
   tip?: string;
+  guideHref?: string;
 };
 
 export type FieldHelp = {
@@ -16,11 +17,13 @@ export type FieldHelp = {
   example?: string;
   steps?: string[];
   tip?: string;
+  guideHref?: string;
 };
 
 export const PAGE_HELP = {
   'chart-of-accounts': {
     title: 'How this page works',
+    guideHref: '/guide#accounts-categories',
     steps: [
       'Each tab is one account type: Assets and Liabilities are what you own and owe; Income, Expense, and Equity track inflows, spending, and opening/balancing equity.',
       'Search by name or group to find an account, then edit it, open its GL ledger, or record a transfer.',
@@ -30,6 +33,7 @@ export const PAGE_HELP = {
   },
   automations: {
     title: 'How automations work',
+    guideHref: '/guide#automations',
     steps: [
       'Start from a template or write a finScript rule to react to schedules, webhooks, or matching transactions.',
       'Rehearse runs your script safely against real ledger data and shows what it would post without modifying books.',
@@ -39,6 +43,7 @@ export const PAGE_HELP = {
   },
   budgets: {
     title: 'How budget plans & envelopes work',
+    guideHref: '/guide#budget-plans',
     steps: [
       'Budget plans split your monthly or periodic income across categories by percentage (total <= 100%) or fixed limits.',
       'Rollover optionally carries unused budget into the next period up to your configured cap; warnings alert at 50%, 80%, and 100%.',
@@ -48,6 +53,7 @@ export const PAGE_HELP = {
   },
   goals: {
     title: 'How goals work',
+    guideHref: '/guide#goals',
     steps: [
       'A goal holds a target amount and optional target date.',
       'Linking a savings or asset account derives progress directly from its real balance - contributing creates a real transfer rather than duplicate numbers.',
@@ -57,6 +63,7 @@ export const PAGE_HELP = {
   },
   'ai-agent': {
     title: 'In-House fynd.money AI Agent',
+    guideHref: '/guide#ai-assistant',
     steps: [
       'Choose any supported AI provider (Google Gemini, OpenAI, Anthropic Claude, or any OpenAI-compatible URL like OpenRouter, Groq, DeepSeek, or local Ollama) and paste your own API key.',
       'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth - it calls fynd.money’s live MCP tools directly.',
@@ -66,6 +73,7 @@ export const PAGE_HELP = {
   },
   'connect-ai': {
     title: 'Connect an AI assistant via MCP',
+    guideHref: '/guide#mcp',
     steps: [
       'Sign in via MCP OAuth 2.1 (Password or Google Sign-In) directly from supported clients like Claude or Cursor, or create a Personal Access Token (PAT) here.',
       'Control write safety with Draft mode (entries wait for your review) or Direct mode, plus scopes and account allow-lists.',
@@ -75,6 +83,7 @@ export const PAGE_HELP = {
   },
   profile: {
     title: 'Account, appearance & data safety',
+    guideHref: '/guide#security',
     steps: [
       'Customise theme, palette, typography, density, text size, start screen, and number formatting.',
       'Review active signed-in devices under Security and revoke unfamiliar sessions.',
@@ -83,6 +92,7 @@ export const PAGE_HELP = {
   },
   overview: {
     title: 'How the overview works',
+    guideHref: '/guide#networth',
     steps: [
       'Net worth sums every active Asset and Liability account balance by actual sign - negative asset or receivable balances reduce net worth accurately.',
       'Change the range (1M, 3M, 6M, 1Y) to inspect net-worth trends and monthly cash flow from the double-entry ledger.',
@@ -92,6 +102,7 @@ export const PAGE_HELP = {
   },
   transactions: {
     title: 'How the journal works',
+    guideHref: '/guide#transactions',
     steps: [
       'Record Expense, Income, or Transfer entries in two quick steps, or switch to multi-line splits for complex bookings.',
       'Filter by search, account, category, tag, or date range; attach receipts stored on Cloudflare R2 or local disk (never bloating the database).',
@@ -101,6 +112,7 @@ export const PAGE_HELP = {
   },
   accounts: {
     title: 'How accounts work',
+    guideHref: '/guide#accounts-categories',
     steps: [
       'Every bank account, wallet, credit card, asset, and liability derives its live balance from its double-entry splits.',
       'Opening balances are posted against Equity once when creating an account.',
@@ -110,6 +122,7 @@ export const PAGE_HELP = {
   },
   investments: {
     title: 'How investments work',
+    guideHref: '/guide#investments',
     steps: [
       'Track stocks, mutual funds, and holdings with units and average buy price.',
       'Refresh live prices on demand; unrealized gain/loss compares current market value against cost basis.',
@@ -119,6 +132,7 @@ export const PAGE_HELP = {
   },
   debts: {
     title: 'How debts & receivables work',
+    guideHref: '/guide#debts',
     steps: [
       'Loans and credit cards you owe appear under Liabilities; money owed to you is tracked under Assets / Receivables.',
       'Person accounts created by Shared Groups act as an Asset while someone owes you and flip negative (payable) when you owe them.',
@@ -128,6 +142,7 @@ export const PAGE_HELP = {
   },
   'income-expense': {
     title: 'How income and expenses work',
+    guideHref: '/guide#insights-search',
     steps: [
       'Compare inflows and outflows month by month grouped by category account.',
       'Click any category card to inspect the underlying ledger entries.',
@@ -137,6 +152,7 @@ export const PAGE_HELP = {
   },
   recurring: {
     title: 'How recurring rules work',
+    guideHref: '/guide#recurring',
     steps: [
       'Schedule repeating bills, subscriptions, EMIs, or income on fixed dates.',
       'Use fixed amounts for flat bills or computed formulas for balance/interest-based rules.',
@@ -146,6 +162,7 @@ export const PAGE_HELP = {
   },
   reconcile: {
     title: 'How reconciliation works',
+    guideHref: '/guide#reconciliation',
     steps: [
       'Import CSV/bank statement lines and match them against existing ledger transactions to avoid duplicates.',
       'Unmatched statement lines can be posted immediately as new expenses, income, or bank fees.',
@@ -155,6 +172,7 @@ export const PAGE_HELP = {
   },
   reports: {
     title: 'How financial reports work',
+    guideHref: '/guide#reports',
     steps: [
       'Profit & Loss covers Income vs Expenses over a period; Balance Sheet snapshots Assets, Liabilities, and Equity at a date; Cash Flow tracks movement.',
       'Select any date window and export statements cleanly as CSV.',
@@ -163,6 +181,7 @@ export const PAGE_HELP = {
   },
   tax: {
     title: 'How tax estimates work',
+    guideHref: '/guide#tax',
     steps: [
       'Tag deductible transactions (such as 80C, 80D, HRA) and choose your tax regime to preview estimated liability.',
       'Grouped deductions only sum real ledger amounts matching each section tag.',
@@ -172,6 +191,7 @@ export const PAGE_HELP = {
   },
   shared: {
     title: 'How shared groups & splits work',
+    guideHref: '/guide#splits',
     example: 'Buy a ₹60,000 laptop split 3 ways (Expense or Asset), attach the invoice receipt, or settle A -> B -> C chains in one Cross-Net step.',
     steps: [
       'Record any shared Expense, Asset purchase, Liability payment, or Income - you do not have to restrict splits to expenses.',
@@ -183,6 +203,7 @@ export const PAGE_HELP = {
   },
   insights: {
     title: 'How insights work',
+    guideHref: '/guide#insights-search',
     steps: [
       'Insights compute savings rate, liquid runway, category movers, and monthly digests directly from posted splits.',
       'Liquid runway estimates how many months liquid cash and bank accounts cover average monthly spending.',
@@ -191,6 +212,7 @@ export const PAGE_HELP = {
   },
   trash: {
     title: 'How trash works',
+    guideHref: '/guide#drafts-trash',
     steps: [
       'Deleting a transaction voids it cleanly rather than destroying audit history, immediately removing its splits from charts, net worth, and budgets.',
       'Click Restore on any voided row to return it to active books with all splits intact.',
@@ -202,11 +224,13 @@ export const PAGE_HELP = {
 export const FIELD_HELP = {
   myPostingAccount: {
     label: 'My posting account',
+    guideHref: '/guide#splits',
     summary: 'Your personal bank, wallet, or card account used to book your share in this group. Auto-post skips any member who has not set one, and always lets each person pick the right Expense, Asset, Liability, or Income category account per item.',
     example: 'If you pick "HDFC Savings" here and Alice pays ₹900 for dinner (₹300 your share), fynd.money uses HDFC Savings / Person Receivable while asking you which Expense category (e.g. Food) to debit.',
   },
   postingMode: {
     label: 'Posting & approval rules',
+    guideHref: '/guide#splits',
     summary: 'Controls when shared group entries post into members’ personal ledgers.',
     steps: [
       'Draft: Everyone posts their own share manually from the group screen when ready.',
@@ -216,11 +240,13 @@ export const FIELD_HELP = {
   },
   crossNet: {
     label: 'Cross-net settlement',
+    guideHref: '/guide#splits',
     summary: 'Group-level debt simplification that cancels circular or chain IOUs across all members and posts balanced counterparty GL adjustments.',
     example: 'If A owes B ₹100 and B owes C ₹200, Cross-Net replaces them with A pays C ₹100 and B pays C ₹100 - zero extra transfers needed, with full calculation steps shown.',
   },
   splitEntryTypes: {
     label: 'Shared entry type',
+    guideHref: '/guide#splits',
     summary: 'Choose what accounting event the split represents in everyone’s personal ledger.',
     steps: [
       'Expense: Shared bills, food, rent, or travel.',
@@ -231,60 +257,74 @@ export const FIELD_HELP = {
   },
   safeToSpend: {
     label: 'Safe to spend',
+    guideHref: '/guide#budgets',
     summary: 'Live cash and bank balances minus remaining unspent budgets and upcoming recurring bills over the next horizon days.',
     example: '₹25,000 liquid − ₹8,000 remaining budget − ₹5,000 bills due = ₹12,000 Safe to Spend (about ₹400/day over 30 days).',
   },
   budgetPlansVsEnvelopes: {
     label: 'Budget plans vs Envelopes',
+    guideHref: '/guide#budget-plans',
     summary: 'Plans split total monthly income across categories by % or fixed rules. Envelopes set standalone period spending limits for specific expense accounts or tags.',
   },
   personLedger: {
     label: 'Person ledger (GL)',
+    guideHref: '/guide#splits',
     summary: 'Opens the dedicated ledger account tracking every shared bill, settlement, and counterparty adjustment between you and this member.',
   },
   mcpAuth: {
     label: 'MCP OAuth & tokens',
+    guideHref: '/guide#mcp',
     summary: 'Connect AI assistants via OAuth 2.1 (Password or Google Sign-In) or a manual Personal Access Token. Audit logging and Write Mode (Draft vs Direct) protect your ledger.',
   },
   accountDeletion: {
     label: 'Delete account safely',
+    guideHref: '/guide#security',
     summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches - while transferring shared groups you own with other fynd.money users and disconnecting your profile so others keep their shared history.',
   },
   netWorthCalc: {
     label: 'Net worth',
+    guideHref: '/guide#networth',
     summary: 'Sum of all active Assets (including investments and positive receivables) minus Liabilities. Negative asset balances automatically reduce Net Worth.',
   },
   insightsRunway: {
     label: 'Savings rate & liquid runway',
+    guideHref: '/guide#insights-search',
     summary: 'Savings rate = (Income − Spend) ÷ Income for this month. Liquid runway divides total cash and bank balances by your average monthly spend.',
     example: '₹1,80,000 in cash & bank accounts ÷ ₹45,000 monthly spend = 4.0 months of runway.',
   },
   monthlyDigest: {
     label: 'Monthly digest',
+    guideHref: '/guide#insights-search',
     summary: 'Summarizes total inflows, total outflows, net surplus/deficit, and your top expense categories for the active calendar month directly from posted GL entries.',
   },
   journalFilters: {
     label: 'Ledger, drafts & receipts',
+    guideHref: '/guide#drafts-trash',
     summary: 'Ledger holds all posted double-entry transactions. Drafts collects pending entries from AI tools or scheduled rules for your review. Receipts lists uploaded attachments across entries.',
   },
   reconcileMatching: {
     label: 'Statement matching & import rules',
+    guideHref: '/guide#reconciliation',
     summary: 'Imported bank lines auto-match against existing ledger transactions by date and amount so importing statements never creates duplicates. Learned rules assign accounts automatically next time.',
   },
   taxRegime: {
     label: 'Regimes & advance tax',
+    guideHref: '/guide#tax',
     summary: 'New regime uses revised slab rates with standard deduction; Old regime unlocks Section 80C/80D/HRA deductions tracked via transaction tags. Advance tax quarterly checkpoints follow statutory Indian tax schedules.',
   },
   capitalGains: {
     label: 'FIFO capital gains',
+    guideHref: '/guide#tax',
     summary: 'Investment sell entries match against your earliest purchase lots (First-In, First-Out) by units to split realized gains into short-term and long-term buckets.',
   },
   finscriptStudio: {
     label: 'Rules vs Script Studio',
+    guideHref: '/guide#finscript-learn',
     summary: 'Rules attach automated triggers (cron schedules, webhooks, or transaction events) to run silently. Script Studio lets you rehearse finScript snippets read-only against live ledger data.',
   },
   trialBalance: {
     label: 'Trial Balance check',
+    guideHref: '/guide#reports',
     summary: 'Confirms every debit and credit across all ledger accounts sums to zero over the selected date window.',
   },
 } as const satisfies Record<string, FieldHelp>;

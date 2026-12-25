@@ -197,6 +197,7 @@ export default function AiMemoriesScreen() {
       title="AI Memories"
       eyebrow="Saved preferences"
       subtitle="Default accounts and categorization rules fynd.money AI remembers for you"
+      info="aiAssistant"
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
       right={

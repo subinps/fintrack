@@ -255,7 +255,7 @@ export default function StorageConnectionsScreen() {
   const unlimited = usage?.maxBytes == null;
 
   return (
-    <Screen title="Receipt storage" eyebrow="Data">
+    <Screen title="Receipt storage" eyebrow="Data" info="storage">
       {isLocalMode ? (
         <InlineBanner
           tone="info"

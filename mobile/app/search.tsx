@@ -33,6 +33,7 @@ export default function SearchScreen() {
     <Screen
       title="Search"
       eyebrow="Everything you have recorded"
+      info="search"
       right={<IconButton icon="close" label="Close search" onPress={() => router.back()} />}
     >
       <TextField

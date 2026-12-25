@@ -397,7 +397,7 @@ export function AutomationsTab() {
                 <Code2 className="h-3.5 w-3.5" /> Script Studio
               </button>
             </div>
-            <InfoButton label={FIELD_HELP.finscriptStudio.label} summary={FIELD_HELP.finscriptStudio.summary} />
+            <InfoButton label={FIELD_HELP.finscriptStudio.label} summary={FIELD_HELP.finscriptStudio.summary} guideHref={FIELD_HELP.finscriptStudio.guideHref} />
             <Button className="h-10 gap-1.5" onClick={() => setEditor({ mode: 'create' })}>
               <Plus className="h-4 w-4" /> New automation
             </Button>

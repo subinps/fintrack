@@ -113,6 +113,7 @@ export default function InsightsScreen() {
     <Screen
       title="Insights"
       eyebrow={monthLabel}
+      info="insights"
       refreshing={digest.isRefetching || insights.isRefetching}
       onRefresh={() => {
         void digest.refetch();

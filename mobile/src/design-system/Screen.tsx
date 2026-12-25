@@ -24,7 +24,9 @@ import { SwipeDeck } from './SwipeDeck';
 import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { Text, computeScaledFontMetrics } from './Text';
+import { InfoButton } from './InfoButton';
 import { floatingClearance, fontFamily, space, typeScale } from './tokens';
+import type { FeatureHelpItem, FeatureHelpKey } from '../lib/featureHelp';
 import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../lib/haptics';
 import { fallbackRouteForPath, TAB_ROOT_PATHS, useNativeBackHandler } from '../lib/navigationBack';
 
@@ -34,6 +36,8 @@ export interface ScreenProps {
   eyebrow?: string;
   /** One line under the title, e.g. the period or a count. */
   subtitle?: string;
+  /** Optional "i" button beside the title linking to the feature explanation and user guide. */
+  info?: FeatureHelpKey | FeatureHelpItem;
   /** Header action row, right aligned (search, filters, privacy). */
   right?: React.ReactNode;
   children: React.ReactNode;
@@ -192,13 +196,14 @@ export function ScreenHeader({
   title,
   eyebrow,
   subtitle,
+  info,
   headerExtra,
   largeStyle,
   inline = false,
   right,
   onBack,
   backLabel,
-}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'headerExtra' | 'right' | 'onBack' | 'backLabel'> & {
+}: Pick<ScreenProps, 'title' | 'eyebrow' | 'subtitle' | 'info' | 'headerExtra' | 'right' | 'onBack' | 'backLabel'> & {
   largeStyle?: StyleProp<ViewStyle>;
   inline?: boolean;
 }) {
@@ -225,24 +230,28 @@ export function ScreenHeader({
                 {eyebrow}
               </Text>
             ) : null}
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.82}
-              style={[
-                styles.largeTitle,
-                {
-                  color: colors.foreground,
-                  fontFamily: fonts.bold,
-                  fontSize: heroMetrics.fontSize,
-                  lineHeight: heroMetrics.lineHeight,
-                  letterSpacing: heroMetrics.letterSpacing,
-                },
-              ]}
-            >
-              {title}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                style={[
+                  styles.largeTitle,
+                  {
+                    flexShrink: 1,
+                    color: colors.foreground,
+                    fontFamily: fonts.bold,
+                    fontSize: heroMetrics.fontSize,
+                    lineHeight: heroMetrics.lineHeight,
+                    letterSpacing: heroMetrics.letterSpacing,
+                  },
+                ]}
+              >
+                {title}
+              </Text>
+              {info ? <InfoButton topic={info} size="xs" /> : null}
+            </View>
           </View>
           {right ? <View style={styles.inlineActions}>{right}</View> : null}
         </View>
@@ -268,25 +277,28 @@ export function ScreenHeader({
           {eyebrow}
         </Text>
       ) : null}
-      <Animated.Text
-        accessibilityRole="header"
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.84}
-        style={[
-          styles.largeTitle,
-          {
-            color: colors.foreground,
-            fontFamily: fonts.bold,
-            fontSize: heroMetrics.fontSize,
-            lineHeight: heroMetrics.lineHeight,
-            letterSpacing: heroMetrics.letterSpacing,
-          },
-          largeStyle,
-        ]}
-      >
-        {title}
-      </Animated.Text>
+      <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }, largeStyle]}>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.84}
+          style={[
+            styles.largeTitle,
+            {
+              flexShrink: 1,
+              color: colors.foreground,
+              fontFamily: fonts.bold,
+              fontSize: heroMetrics.fontSize,
+              lineHeight: heroMetrics.lineHeight,
+              letterSpacing: heroMetrics.letterSpacing,
+            },
+          ]}
+        >
+          {title}
+        </Text>
+        {info ? <InfoButton topic={info} size="xs" /> : null}
+      </Animated.View>
       {subtitle ? (
         <Text variant="body" tone="muted" numberOfLines={2} style={styles.subtitle}>
           {subtitle}
@@ -306,6 +318,7 @@ export function Screen({
   title,
   eyebrow,
   subtitle,
+  info,
   right,
   children,
   scroll = true,
@@ -373,8 +386,8 @@ export function Screen({
 
   const showPinnedBar = !scroll || stickyHeader;
   const chrome = showPinnedBar
-    ? { title, eyebrow, subtitle, headerExtra, largeStyle }
-    : { title, eyebrow, subtitle, headerExtra, right, onBack, backLabel, inline: true };
+    ? { title, eyebrow, subtitle, info, headerExtra, largeStyle }
+    : { title, eyebrow, subtitle, info, headerExtra, right, onBack, backLabel, inline: true };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>

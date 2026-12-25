@@ -144,6 +144,7 @@ export default function AppearanceSettingsScreen() {
     <Screen
       title="Appearance"
       subtitle="Theme, accent & readability"
+      info="appearance"
       right={
         <Button
           label="Wizard"

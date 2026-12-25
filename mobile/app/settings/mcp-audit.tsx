@@ -97,6 +97,7 @@ export default function McpAuditScreen() {
   return (
     <Screen
       title="MCP Audit Log"
+      info="connectAi"
       refreshing={audit.isRefetching}
       onRefresh={() => void audit.refetch()}
     >

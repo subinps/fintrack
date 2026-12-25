@@ -71,6 +71,7 @@ export default function CategoriesScreen() {
     <Screen
       title="Categories"
       eyebrow="Chart of accounts"
+      info="chartOfAccounts"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
     >

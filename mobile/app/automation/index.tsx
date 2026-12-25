@@ -466,6 +466,7 @@ export default function AutomationHubScreen() {
     <Screen
       title="Alert Capture"
       eyebrow="AI notification parser"
+      info="automationParser"
       refreshing={refreshing}
       onRefresh={() => {
         setRefreshing(true);

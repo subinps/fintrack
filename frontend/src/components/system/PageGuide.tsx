@@ -1,8 +1,25 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, Info, Lightbulb } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronDown, Info, Lightbulb } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { PAGE_HELP, type PageHelp } from '@/lib/page-help';
+
+function GuideLinkFooter({ href, label = 'Read the guide' }: { href: string; label?: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mt-2.5 inline-flex min-h-[32px] w-full items-center justify-between gap-2 rounded-control border border-border/80 bg-surface/70 px-2.5 py-1.5 text-[12px] font-medium text-primary-strong transition-colors duration-feedback hover:border-primary/40 hover:bg-primary-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+    </a>
+  );
+}
 
 const HELP_EVENT = 'fynd:help';
 
@@ -18,10 +35,14 @@ export function openPageHelp(id: string) {
 export function InfoTip({
   label,
   example,
+  guideHref,
+  guideLabel,
   children,
 }: {
   label: string;
   example?: string;
+  guideHref?: string;
+  guideLabel?: string;
   children: ReactNode;
 }) {
   return (
@@ -44,6 +65,7 @@ export function InfoTip({
             {example}
           </div>
         ) : null}
+        {guideHref ? <GuideLinkFooter href={guideHref} label={guideLabel} /> : null}
       </PopoverContent>
     </Popover>
   );
@@ -51,7 +73,7 @@ export function InfoTip({
 
 /**
  * The small "i" that sits beside a page, card title, or setting: what it shows, how it works,
- * an optional concrete example, and optional keyboard shortcut.
+ * an optional concrete example, optional keyboard shortcut, and link to the full guide.
  */
 export function InfoButton({
   id,
@@ -61,6 +83,8 @@ export function InfoButton({
   steps,
   tip,
   shortcut,
+  guideHref,
+  guideLabel,
   className,
   align = 'start',
 }: {
@@ -71,6 +95,8 @@ export function InfoButton({
   steps?: string[];
   tip?: string;
   shortcut?: string;
+  guideHref?: string;
+  guideLabel?: string;
   className?: string;
   align?: 'start' | 'center' | 'end';
 }) {
@@ -138,6 +164,7 @@ export function InfoButton({
             opens this help anywhere in the app
           </p>
         ) : null}
+        {guideHref ? <GuideLinkFooter href={guideHref} label={guideLabel} /> : null}
       </PopoverContent>
     </Popover>
   );
@@ -166,6 +193,7 @@ export function PageHelpButton({
       steps={help.steps}
       tip={help.tip}
       shortcut="?"
+      guideHref={help.guideHref}
       className={className}
     />
   );
@@ -179,11 +207,13 @@ export function PageGuide({
   title,
   steps,
   tip,
+  guideHref,
   defaultOpen = false,
 }: {
   title: string;
   steps: string[];
   tip?: string;
+  guideHref?: string;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -225,6 +255,7 @@ export function PageGuide({
               <span>{tip}</span>
             </p>
           ) : null}
+          {guideHref ? <GuideLinkFooter href={guideHref} /> : null}
         </div>
       ) : null}
     </section>

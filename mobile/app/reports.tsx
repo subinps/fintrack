@@ -241,6 +241,7 @@ export default function ReportsScreen() {
     <Screen
       title="Reports"
       eyebrow="Statements from the ledger"
+      info="reports"
       right={
         <Button label="Tax" variant="ghost" size="sm" onPress={() => router.push('/tax')} />
       }

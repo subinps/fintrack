@@ -43,6 +43,7 @@ export function ScreenList<T>({
   title,
   eyebrow,
   subtitle,
+  info,
   right,
   headerExtra,
   gutter,
@@ -146,6 +147,7 @@ export function ScreenList<T>({
                 title={title}
                 eyebrow={eyebrow}
                 subtitle={subtitle}
+                info={info}
                 headerExtra={headerExtra}
                 largeStyle={stickyHeader ? largeStyle : undefined}
                 inline={!stickyHeader}

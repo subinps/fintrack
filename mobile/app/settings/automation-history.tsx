@@ -65,6 +65,7 @@ export default function AutomationHistoryScreen() {
     <Screen
       title="Automation log"
       eyebrow="What the rules did"
+      info="automations"
       refreshing={refreshing}
       onRefresh={onRefresh}
       right={logs.length > 0 ? <Button label="Clear" variant="ghost" size="sm" icon="trash-outline" onPress={clear} /> : undefined}

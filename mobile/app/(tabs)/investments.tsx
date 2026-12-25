@@ -158,6 +158,7 @@ function InvestmentsScreenContent() {
         <ScreenList
           title={typeLabel(selectedType)}
           eyebrow="Holdings"
+          info="investments"
           onBack={() => setSelectedType(null)}
           backLabel="Back to portfolio"
           right={
@@ -202,6 +203,7 @@ function InvestmentsScreenContent() {
       <Screen
         title="Portfolio"
       eyebrow="Investments"
+      info="investments"
       refreshing={busy || isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={swipeNextTab}

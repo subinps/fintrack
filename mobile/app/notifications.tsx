@@ -133,6 +133,7 @@ export default function NotificationsScreen() {
     <ScreenList
       title="Notifications"
       eyebrow={unread > 0 ? `${unread} unread` : 'All caught up'}
+      info="notifications"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={

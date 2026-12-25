@@ -150,6 +150,7 @@ export default function AccountSettingsScreen() {
     <Screen
       title="Account & Security"
       subtitle="Profile, sign-in methods, devices & backups"
+      info="security"
       refreshing={userRefreshing || sessionsRefreshing}
       onRefresh={() => {
         if (!isLocalMode) {

@@ -347,6 +347,7 @@ export default function AlertAppsSettingsScreen() {
       title="Monitored Apps"
       eyebrow="Alert capture"
       subtitle="Only notifications from chosen apps are captured"
+      info="automationParser"
       scroll={false}
     >
       <FlatList

@@ -265,6 +265,7 @@ export default function ShareHistoryScreen() {
     <Screen
       title="Share history"
       eyebrow="Share to fynd.money"
+      info="receipts"
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
       right={

@@ -147,6 +147,7 @@ function DebtsScreenContent() {
       <Screen
         title="Debts & receivables"
       eyebrow="Owed both ways"
+      info="debts"
       refreshing={debts.isRefetching || receivables.isRefetching || people.isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={mode !== 'PEOPLE' || goNextBottomTab ? swipeNextMode : undefined}

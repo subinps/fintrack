@@ -8,6 +8,7 @@ import { Button } from './Button';
 import { alpha } from './tokens';
 import { radius, space } from './tokens';
 import { FEATURE_HELP, type FeatureHelpItem, type FeatureHelpKey } from '../lib/featureHelp';
+import { openDocsGuide } from '../lib/docsUrl';
 import { selectionHaptic } from '../lib/haptics';
 
 export interface InfoButtonProps {
@@ -58,7 +59,21 @@ export function InfoButton({ topic, size = 'sm', label }: InfoButtonProps) {
         onClose={() => setOpen(false)}
         title={help.title}
         scroll
-        footer={<Button label="Got it" variant="tonal" fullWidth onPress={() => setOpen(false)} />}
+        footer={
+          <View style={{ gap: space.sm }}>
+            <Button
+              label="Read the full guide"
+              variant="outline"
+              icon="book-outline"
+              fullWidth
+              onPress={() => {
+                setOpen(false);
+                void openDocsGuide(help.guideId);
+              }}
+            />
+            <Button label="Got it" variant="tonal" fullWidth onPress={() => setOpen(false)} />
+          </View>
+        }
       >
         <View style={{ gap: space.md, paddingBottom: space.md }}>
           <Text variant="body" style={{ lineHeight: 22 }}>

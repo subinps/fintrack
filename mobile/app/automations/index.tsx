@@ -149,6 +149,7 @@ export default function AutomationsScreen() {
     <Screen
       title="FinScript Automations"
       eyebrow={isLocalMode ? 'On-device scripts' : 'Server scripts'}
+      info="automations"
       refreshing={list.isRefetching}
       onRefresh={() => void list.refetch()}
       right={<Button label="New" variant="tonal" size="sm" icon="add" onPress={openBlank} />}

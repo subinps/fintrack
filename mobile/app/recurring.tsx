@@ -290,6 +290,7 @@ export default function RecurringScreen() {
     <Screen
       title="Recurring"
       eyebrow="Scheduled cash flow"
+      info="recurring"
       right={<IconButton icon="add" label="New recurring rule" variant="solid" onPress={openNewRule} />}
       refreshing={rules.isRefetching || forecast.isRefetching}
       onRefresh={() => {

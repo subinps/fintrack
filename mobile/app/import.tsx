@@ -111,6 +111,7 @@ export default function StatementImportScreen() {
     <Screen
       title="Statement import"
       eyebrow={isLocalMode ? 'CSV or OFX' : 'CSV, Excel or OFX'}
+      info="imports"
       right={
         <Button
           label={account ? account.name : 'Account'}

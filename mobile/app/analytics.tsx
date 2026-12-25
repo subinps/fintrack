@@ -143,6 +143,7 @@ export default function AnalyticsScreen() {
     <Screen
       title="Analytics"
       eyebrow={`Last ${MONTHS} months`}
+      info="analytics"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       headerExtra={

@@ -34,6 +34,7 @@ import {
   Chip,
   EmptyState,
   IconButton,
+  InfoButton,
   SegmentedControl,
   SelectField,
   Sheet,
@@ -2035,9 +2036,12 @@ export default function AiAgentScreen() {
               <Ionicons name="arrow-back" size={19} color={colors.foreground} />
             </Pressable>
             <View style={{ minWidth: 0, flexShrink: 1 }}>
-              <Text variant="title" numberOfLines={1}>
-                fynd.money AI
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+                  fynd.money AI
+                </Text>
+                <InfoButton topic="aiAssistant" size="xs" />
+              </View>
               <Text
                 variant="caption"
                 color={engineInfo?.ready ? colors.primaryStrong : colors.warning}

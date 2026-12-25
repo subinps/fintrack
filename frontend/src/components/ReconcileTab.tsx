@@ -102,7 +102,7 @@ export function ReconcileTab() {
             <TabsTrigger value="import">Import statement</TabsTrigger>
             <TabsTrigger value="rules">Rules</TabsTrigger>
           </TabsList>
-          <InfoButton label={FIELD_HELP.reconcileMatching.label} summary={FIELD_HELP.reconcileMatching.summary} />
+          <InfoButton label={FIELD_HELP.reconcileMatching.label} summary={FIELD_HELP.reconcileMatching.summary} guideHref={FIELD_HELP.reconcileMatching.guideHref} />
         </div>
 
         <TabsContent value="reconcile" className="mt-4">

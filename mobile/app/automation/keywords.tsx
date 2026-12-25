@@ -137,6 +137,7 @@ export default function KeywordFilterSettingsScreen() {
       title="Keyword Filters"
       eyebrow="Alert matching"
       subtitle="Only capture notifications containing any active keyword"
+      info="automationParser"
     >
       <Card padding={0}>
         <ListItem

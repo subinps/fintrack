@@ -4,11 +4,14 @@ export interface FeatureHelpItem {
   example?: string;
   bullets?: readonly string[];
   tip?: string;
+  /** Section anchor on /guide (e.g. 'budgets', 'splits', 'mcp'). */
+  guideId?: string;
 }
 
 export const FEATURE_HELP = {
   netWorth: {
     title: 'Net worth',
+    guideId: 'networth',
     summary:
       'Live sum of all active Assets (cash, banks, investments, and positive receivables) minus Liabilities. Negative asset balances reduce net worth automatically.',
     example:
@@ -16,11 +19,13 @@ export const FEATURE_HELP = {
   },
   cashFlow: {
     title: 'Monthly cash flow',
+    guideId: 'insights-search',
     summary:
       'Compares posted Income against Expense entries over each month. Internal transfers between your own bank, card, or wallet accounts never inflate income or spending.',
   },
   safeToSpend: {
     title: 'Safe to spend',
+    guideId: 'budgets',
     summary:
       'Calculates what you can spend freely over the next 30 days: liquid Cash & Bank balances minus remaining unspent budget targets and upcoming scheduled bills.',
     example:
@@ -28,6 +33,7 @@ export const FEATURE_HELP = {
   },
   budgetPlans: {
     title: 'Budget plans vs Envelopes',
+    guideId: 'budget-plans',
     summary:
       'Plans divide monthly income across categories by percentage (<= 100%) or fixed targets, with optional weekly income tracking and capped rollover.',
     bullets: [
@@ -38,11 +44,13 @@ export const FEATURE_HELP = {
   },
   goals: {
     title: 'Savings goals',
+    guideId: 'goals',
     summary:
       'Track target milestones cleanly. Linked goals read live progress straight from the linked savings/asset account balance; contributing posts a real double-entry transfer.',
   },
   recurring: {
     title: 'Recurring bills & rules',
+    guideId: 'recurring',
     summary:
       'Automate repeating rent, salary, EMIs, and subscriptions on fixed schedules.',
     bullets: [
@@ -52,12 +60,14 @@ export const FEATURE_HELP = {
   },
   transactions: {
     title: 'Double-entry activity & drafts',
+    guideId: 'transactions',
     summary:
       'Every transaction debits one account and credits another so books stay balanced. Pull down to refresh anytime; drafts from rules, notifications, or AI appear at the top for review.',
     tip: 'Use Tags (like "travel", "80C", or "medical") to group Tax deductions and trips without cluttering Expense categories.',
   },
   entryKinds: {
     title: 'Expense, Income, Transfer & Journal',
+    guideId: 'transactions',
     summary: 'Record any two-ledger entry in Quick entry or split across multiple ledgers:',
     bullets: [
       'Expense: Money spent from your bank, wallet, or card to an expense ledger.',
@@ -69,6 +79,7 @@ export const FEATURE_HELP = {
   },
   wealthAndAccounts: {
     title: 'Accounts, Wealth & Debts',
+    guideId: 'accounts-categories',
     summary:
       'Assets (banks, cash, investments) show what you own; Liabilities (credit cards, loans) show what you owe; Person accounts represent shared balances with friends.',
     bullets: [
@@ -78,6 +89,7 @@ export const FEATURE_HELP = {
   },
   splitEntryTypes: {
     title: 'Shared entry types',
+    guideId: 'splits',
     summary:
       'Splits are not limited to expenses. Pick the exact accounting nature of each shared record:',
     bullets: [
@@ -89,6 +101,7 @@ export const FEATURE_HELP = {
   },
   myPostingAccount: {
     title: 'My posting account',
+    guideId: 'splits',
     summary:
       'Your fixed personal Bank, Wallet, or Card account for this group. fynd.money uses it when posting your share or settlement. Expense, Asset, Liability, and Income category accounts differ per entry, so Auto-post prompts you to choose them rather than guessing.',
     example:
@@ -96,6 +109,7 @@ export const FEATURE_HELP = {
   },
   postingMode: {
     title: 'Group posting & approval rules',
+    guideId: 'splits',
     summary: 'Controls when group entries move into each fynd.money member’s personal books:',
     bullets: [
       'Draft: Everyone posts their own share manually when ready.',
@@ -105,6 +119,7 @@ export const FEATURE_HELP = {
   },
   crossNet: {
     title: 'Cross-net settlement',
+    guideId: 'splits',
     summary:
       'Group-level simplification that collapses multi-person chains into minimum direct transfers and creates balanced counterparty GL adjustment entries.',
     example:
@@ -112,6 +127,7 @@ export const FEATURE_HELP = {
   },
   splitGroupDeleteAndInvites: {
     title: 'Invites, receipts & deleting groups',
+    guideId: 'splits',
     summary:
       'Receipts attach directly to shared entries (stored on Cloudflare R2/disk) so all members can view them.',
     bullets: [
@@ -121,6 +137,7 @@ export const FEATURE_HELP = {
   },
   connectAi: {
     title: 'Connect AI (MCP)',
+    guideId: 'mcp',
     summary:
       'Connect Claude, Cursor, or compatible assistants via MCP OAuth 2.1 (Password or Google Sign-In) or a Personal Access Token (PAT).',
     bullets: [
@@ -130,6 +147,7 @@ export const FEATURE_HELP = {
   },
   aiEngineModes: {
     title: 'Cloud API vs On-Device AI',
+    guideId: 'ai-assistant',
     summary:
       'Pick how fynd.money AI thinks. Keys and models stay on your device only.',
     bullets: [
@@ -140,6 +158,7 @@ export const FEATURE_HELP = {
   },
   aiSafetyRules: {
     title: 'AI safety & draft mode',
+    guideId: 'ai-assistant',
     summary:
       'Control how much fynd.money AI asks before updating your ledger:',
     bullets: [
@@ -150,17 +169,179 @@ export const FEATURE_HELP = {
   },
   modulesAndNav: {
     title: 'Modules & layout customization',
+    guideId: 'mobile',
     summary:
       'Enable only the fynd.money tools you use daily (such as Shared Groups, Investments, Debts, Tax, or AI) to keep tabs uncluttered. Disabled modules hide from navigation without deleting data.',
   },
   accountDeletion: {
     title: 'Account deletion & data reset',
+    guideId: 'security',
     summary:
       'Both sensitive actions verify with your Password or a 6-digit Email OTP.',
     bullets: [
       'Reset financial data: Clears personal transactions, accounts, budgets, and goals while keeping your login active.',
       'Delete account permanently: Wipes all personal data, receipts, sessions, MCP logs, and device caches and logs you out - while safely transferring shared groups you created with other fynd.money members so their group history remains intact.',
     ],
+  },
+  investments: {
+    title: 'Investments & portfolio',
+    guideId: 'investments',
+    summary:
+      'Track stocks, mutual funds, ETFs, crypto, gold, and bonds with unit counts, average buy price, and unrealized gain or loss.',
+    bullets: [
+      'Buying an investment is a Transfer from your bank to the investment ledger — never counted as an expense.',
+      'Refresh prices on demand to compare current market value against cost basis.',
+    ],
+    tip: 'Recording unit counts accurately keeps FIFO capital gains inside Tax accurate automatically.',
+  },
+  debts: {
+    title: 'Debts & receivables',
+    guideId: 'debts',
+    summary:
+      'Loans and credit cards you owe live under Liabilities; money owed to you lives under Assets / Receivables.',
+    bullets: [
+      'Person accounts from shared groups show as receivable (> 0) when someone owes you and payable (< 0) when you owe them.',
+      'Pair loan EMIs with a Recurring rule so upcoming dues factor into Safe to spend.',
+    ],
+  },
+  analytics: {
+    title: 'Analytics & trends',
+    guideId: 'insights-search',
+    summary:
+      'Compare monthly income, expenses, net savings, and top spending categories straight from posted journal entries.',
+    tip: 'Tap any month bar or category row to inspect the underlying transactions.',
+  },
+  insights: {
+    title: 'Financial insights',
+    guideId: 'insights-search',
+    summary:
+      'Computes savings rate, liquid cash runway, category movers, and monthly digests directly from your ledger.',
+    tip: 'Two or more months of history unlocks period-over-period comparisons.',
+  },
+  reports: {
+    title: 'Financial reports',
+    guideId: 'reports',
+    summary:
+      'Standard double-entry statements generated straight from your posted splits.',
+    bullets: [
+      'Profit & Loss: Income minus Expenses over any date window.',
+      'Balance Sheet: Assets, Liabilities, and Equity as of a date.',
+      'Cash Flow & Trial Balance: Verify cash movement and confirm debits equal credits.',
+    ],
+    tip: 'Tap any category group to expand the ledgers inside it, or tap a summary figure to drill down.',
+  },
+  tax: {
+    title: 'Tax helper & capital gains',
+    guideId: 'tax',
+    summary:
+      'Estimate annual liability across tax regimes, inspect tagged deductions, and review FIFO capital gains from investment sales.',
+    tip: 'Tag deductible entries (such as 80C, 80D, or HRA) so totals stay ready all year.',
+  },
+  reconcile: {
+    title: 'Bank reconciliation',
+    guideId: 'reconciliation',
+    summary:
+      'Match imported bank statement lines against existing ledger transactions so balances agree and nothing is double-counted.',
+    tip: 'Reconcile bank and card accounts monthly against the closing statement balance.',
+  },
+  imports: {
+    title: 'Import statements',
+    guideId: 'imports',
+    summary:
+      'Bring in CSV or bank statements to catch up quickly. Matching rules remember merchant-to-ledger mappings for future imports.',
+    tip: 'Always check the preview before posting so transfers and payments land on the right ledgers.',
+  },
+  receipts: {
+    title: 'Receipts & attachments',
+    guideId: 'receipts',
+    summary:
+      'Attach photos or PDFs to any transaction or shared entry. Files stay in your configured storage (default, Google Drive, or Telegram).',
+    tip: 'Share a payment screenshot straight to fynd.money from any UPI or banking app to draft it automatically.',
+  },
+  search: {
+    title: 'Global search',
+    guideId: 'insights-search',
+    summary:
+      'Search across transactions, descriptions, tags, accounts, and amounts in one place.',
+  },
+  trash: {
+    title: 'Trash & restore',
+    guideId: 'drafts-trash',
+    summary:
+      'Deleted transactions move to Trash instead of erasing audit history. They stop counting in balances and reports until you restore them.',
+  },
+  chartOfAccounts: {
+    title: 'Chart of accounts',
+    guideId: 'accounts-categories',
+    summary:
+      'Your complete list of Asset, Liability, Equity, Income, and Expense ledgers grouped by category.',
+    tip: 'Deleting or renaming a category never deletes historical transactions.',
+  },
+  notifications: {
+    title: 'Notifications & alerts',
+    guideId: 'notifications',
+    summary:
+      'Stay on top of upcoming recurring bills, budget warnings, shared split updates, and AI drafts.',
+  },
+  automations: {
+    title: 'Automations & scripts',
+    guideId: 'automations',
+    summary:
+      'Schedule rules or finScript automations that react to dates, webhooks, or matching transactions on your server.',
+    tip: 'Rehearse a script before activating it to see what it would post without changing your books.',
+  },
+  automationParser: {
+    title: 'Share-to & alert drafting',
+    guideId: 'mobile',
+    summary:
+      'Capture bank/UPI payment alerts or share payment screenshots straight to fynd.money so AI can draft entries for you automatically.',
+    bullets: [
+      'Safety keywords (like OTP and password) are ignored automatically before anything is parsed.',
+      'Drafted entries land in Drafts for review unless you turn on automatic posting.',
+    ],
+  },
+  aiAssistant: {
+    title: 'fynd.money AI assistant',
+    guideId: 'ai-assistant',
+    summary:
+      'Chat naturally or upload a receipt screenshot to record expenses, check safe-to-spend, and inspect your accounts.',
+    tip: 'Keep Draft mode enabled while trying a new model so you can review entries before they post.',
+  },
+  widgets: {
+    title: 'Home screen widgets',
+    guideId: 'mobile',
+    summary:
+      'Pin balance, safe-to-spend, or quick-add shortcuts right onto your Android home screen for faster logging.',
+  },
+  splits: {
+    title: 'Shared groups & splits',
+    guideId: 'splits',
+    summary:
+      'Split expenses, shared assets, loan payments, or income with friends, attach receipts, and settle balances directly from the ledger.',
+  },
+  appearance: {
+    title: 'Appearance & themes',
+    guideId: 'shortcuts-privacy',
+    summary:
+      'Customize surface theme, accent color, font family, density, text size, and privacy mask across the app.',
+  },
+  backup: {
+    title: 'Backups & export',
+    guideId: 'backup',
+    summary:
+      'Export your data or manage local vault backups so you always keep a copy of your books.',
+  },
+  security: {
+    title: 'Security & sessions',
+    guideId: 'security',
+    summary:
+      'Manage signed-in devices, app lock, and sensitive account actions verified with your Password or Email OTP.',
+  },
+  storage: {
+    title: 'Receipt storage',
+    guideId: 'receipts',
+    summary:
+      'Choose where receipt images and PDFs are stored: built-in storage, your own Google Drive, or a private Telegram bot.',
   },
 } as const satisfies Record<string, FeatureHelpItem>;
 

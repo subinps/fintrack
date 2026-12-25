@@ -271,6 +271,7 @@ function PnlPanel({ from, to, compare, setCompare, onExport }: { from: string; t
                 <InfoButton
                   label="Profit and loss statement"
                   summary="Sums posted Income vs Expense account splits over the chosen date window. Toggle Compare to see changes against the immediately preceding period."
+                  guideHref="/guide#reports"
                 />
               </div>
               <h2 className="mt-1 flex flex-wrap items-baseline gap-x-2 font-mono text-base font-semibold tabular-nums text-foreground">

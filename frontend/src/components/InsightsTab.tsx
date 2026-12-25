@@ -67,7 +67,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
             icon: <Compass className="h-4 w-4" />,
             tone: digest && Number(digest.net) < 0 ? 'expense' : 'income',
             badge: digest ? monthName(digest.month) : undefined,
-            info: <InfoButton label={FIELD_HELP.insightsRunway.label} summary={FIELD_HELP.insightsRunway.summary} example={FIELD_HELP.insightsRunway.example} align="end" />,
+            info: <InfoButton label={FIELD_HELP.insightsRunway.label} summary={FIELD_HELP.insightsRunway.summary} example={FIELD_HELP.insightsRunway.example} guideHref={FIELD_HELP.insightsRunway.guideHref} align="end" />,
           },
         ]}
       />
@@ -153,7 +153,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
             <div>
               <div className="flex items-center gap-2">
                 <CardTitle className="text-base">Monthly digest</CardTitle>
-                <InfoButton label={FIELD_HELP.monthlyDigest.label} summary={FIELD_HELP.monthlyDigest.summary} />
+                <InfoButton label={FIELD_HELP.monthlyDigest.label} summary={FIELD_HELP.monthlyDigest.summary} guideHref={FIELD_HELP.monthlyDigest.guideHref} />
               </div>
               <CardDescription>{digest ? monthName(digest.month) : 'This month'} in five lines.</CardDescription>
             </div>
@@ -183,6 +183,7 @@ export function InsightsTab({ onNavigate }: { onNavigate?: (tab: string) => void
                   <InfoButton
                     label="Top categories"
                     summary="Largest expense categories posted this calendar month, scaled against your highest spending category."
+                    guideHref="/guide#insights-search"
                   />
                 </div>
                 {digest.topCategories.length === 0 ? (

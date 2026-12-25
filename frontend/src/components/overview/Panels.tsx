@@ -114,6 +114,7 @@ export function SignalsCard({
               summary="Each signal is a rule over this month's ledger. Nothing is inferred beyond posted transactions, budgets and recurring rules."
               steps={['Rent, bills and SIPs due soon come from recurring rules.', 'Overspending compares this month with the median of the last three.', 'A due item clears when a matching payment is linked to it.']}
               shortcut="?"
+              guideHref="/guide#insights-search"
             />
           </div>
         }

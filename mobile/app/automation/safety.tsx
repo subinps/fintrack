@@ -47,6 +47,7 @@ export default function AiSafetySettingsScreen() {
       title="Safety & Approval"
       eyebrow="Writing rules"
       subtitle="Control confirmation prompts and where entries land"
+      info="aiSafetyRules"
     >
       <View style={{ gap: space.sm }}>
         <SectionHeader

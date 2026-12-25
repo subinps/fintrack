@@ -103,6 +103,7 @@ export default function ChartOfAccountsScreen() {
     <ScreenList
       title={LABELS[type]}
       eyebrow="Chart of accounts"
+      info="chartOfAccounts"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       headerExtra={

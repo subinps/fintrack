@@ -110,6 +110,7 @@ export default function AutomationSettingsHubScreen() {
     <Screen
       title="AI & Alerts"
       eyebrow="Assistant & capture"
+      info="automationParser"
       refreshing={refreshing}
       onRefresh={() => void onRefresh()}
       right={

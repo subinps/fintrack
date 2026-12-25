@@ -120,7 +120,7 @@ export function TaxTab() {
           <CardHeader className="pb-2">
             <div className="flex items-center gap-2">
               <CardTitle className="text-base">Advance tax schedule</CardTitle>
-              <InfoButton label={FIELD_HELP.taxRegime.label} summary={FIELD_HELP.taxRegime.summary} />
+              <InfoButton label={FIELD_HELP.taxRegime.label} summary={FIELD_HELP.taxRegime.summary} guideHref={FIELD_HELP.taxRegime.guideHref} />
             </div>
             <CardDescription>Set this much aside by each date so the year never surprises you.</CardDescription>
           </CardHeader>
@@ -283,7 +283,7 @@ function CapitalGainsCard({ gains, summaryNote }: { gains?: CapitalGainsStatemen
       <div className="rounded-control border border-border bg-surface p-3 text-[11px] text-muted-foreground">
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium text-foreground">Capital gains - FIFO lot-wise from investment sales</p>
-          <InfoButton label={FIELD_HELP.capitalGains.label} summary={FIELD_HELP.capitalGains.summary} align="end" />
+          <InfoButton label={FIELD_HELP.capitalGains.label} summary={FIELD_HELP.capitalGains.summary} guideHref={FIELD_HELP.capitalGains.guideHref} align="end" />
         </div>
         <p className="mt-0.5">
           Proceeds {money(gains.totals.proceeds)} − cost {money(gains.totals.cost)} = {money(gains.totals.gain)} · STCG{' '}

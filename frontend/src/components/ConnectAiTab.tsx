@@ -609,6 +609,7 @@ export function ConnectAiTab() {
         <InfoButton
           label={FIELD_HELP.mcpAuth.label}
           summary={FIELD_HELP.mcpAuth.summary}
+          guideHref={FIELD_HELP.mcpAuth.guideHref}
         />
       </div>
 

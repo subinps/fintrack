@@ -61,6 +61,7 @@ export default function TrashScreen() {
     <ScreenList
       title="Trash"
       eyebrow={rows.length === 0 ? 'Empty' : `${rows.length} voided`}
+      info="trash"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={

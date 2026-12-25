@@ -103,6 +103,7 @@ export default function PushChannelsSettingsScreen() {
       title="Push Channels"
       eyebrow="Notifications"
       subtitle="Choose which financial alerts trigger notifications"
+      info="notifications"
       refreshing={pushRefreshing}
       onRefresh={() => {
         if (!isLocalMode) void refetchPushStatus();

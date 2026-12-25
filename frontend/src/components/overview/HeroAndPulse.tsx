@@ -38,6 +38,7 @@ export function PageHeader({
             steps={PAGE_HELP.overview.steps}
             tip={PAGE_HELP.overview.tip}
             shortcut="?"
+            guideHref={PAGE_HELP.overview.guideHref}
           />
         </div>
         <h1 className="mt-3 text-headline text-balance text-foreground">
@@ -116,6 +117,7 @@ export function NetWorthHero({
             <InfoButton
               label={FIELD_HELP.netWorthCalc.label}
               summary={FIELD_HELP.netWorthCalc.summary}
+              guideHref={FIELD_HELP.netWorthCalc.guideHref}
             />
           </div>
           <DatePicker
@@ -224,7 +226,7 @@ export function HealthCompass({
         eyebrow="Compass"
         title="Financial health"
         description="A weighted read on savings, debt and cash buffer."
-        action={<InfoButton id="compass" label="Financial health" summary="Score = 40% savings rate + 30% debt-to-asset + 30% months of cash, on a 0–100 band. It moves with your ledger, not a credit bureau." steps={['Savings rate: (income − spend) ÷ income over the last six months.', 'Debt load: liabilities ÷ (assets + liabilities), lower is better.', 'Cash buffer: months of spending covered by liquid accounts.']} shortcut="?" />}
+        action={<InfoButton id="compass" label="Financial health" summary="Score = 40% savings rate + 30% debt-to-asset + 30% months of cash, on a 0–100 band. It moves with your ledger, not a credit bureau." steps={['Savings rate: (income − spend) ÷ income over the last six months.', 'Debt load: liabilities ÷ (assets + liabilities), lower is better.', 'Cash buffer: months of spending covered by liquid accounts.']} shortcut="?" guideHref="/guide#insights-search" />}
       />
       <div className="mt-2 flex flex-1 flex-col items-center justify-center gap-4 py-2 sm:flex-row lg:flex-col">
         <CompassGauge score={health.score} band={health.band} />

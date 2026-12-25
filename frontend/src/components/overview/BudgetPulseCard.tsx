@@ -42,6 +42,7 @@ export function BudgetPulseCard({ onOpen }: { onOpen: () => void }) {
               <InfoButton
                 label={FIELD_HELP.budgetPlansVsEnvelopes.label}
                 summary={FIELD_HELP.budgetPlansVsEnvelopes.summary}
+                guideHref={FIELD_HELP.budgetPlansVsEnvelopes.guideHref}
               />
             </div>
             <p className="mt-0.5 text-[13px] font-semibold text-foreground">No plan running this month</p>
@@ -80,6 +81,7 @@ export function BudgetPulseCard({ onOpen }: { onOpen: () => void }) {
             <InfoButton
               label={FIELD_HELP.budgetPlansVsEnvelopes.label}
               summary={FIELD_HELP.budgetPlansVsEnvelopes.summary}
+              guideHref={FIELD_HELP.budgetPlansVsEnvelopes.guideHref}
             />
           </div>
           <p className="mono mt-1.5 text-[22px] font-medium tabular-nums tracking-[-0.02em] text-foreground">

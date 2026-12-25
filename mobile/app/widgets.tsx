@@ -89,6 +89,7 @@ export default function HomeWidgetsScreen() {
     <Screen
       title="Home widgets"
       eyebrow="Home screen"
+      info="widgets"
       right={
         <Button
           label="Sync"

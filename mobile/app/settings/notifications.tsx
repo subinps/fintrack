@@ -235,6 +235,7 @@ export default function NotificationsSettingsScreen() {
     <Screen
       title="Alerts & Lock"
       subtitle="Biometric lock, daily nudges & push alerts"
+      info="notifications"
       refreshing={false}
       onRefresh={() => {
         void checkNotificationStatus();

@@ -38,6 +38,7 @@ import {
 import { useAlert } from '../../src/context/AlertContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { selectionHaptic } from '../../src/lib/haptics';
+import { openDocsGuide } from '../../src/lib/docsUrl';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import { HUB_GROUP_META, HUB_SCREENS } from '../../src/lib/navigationLayout';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
@@ -764,6 +765,17 @@ function SettingsScreenContent() {
               fynd.money {formatOtaStatusLabel(otaDiag)} · {isLocalMode ? 'Encrypted SQLCipher vault' : 'Cloud synced'}
             </Text>
             <View style={styles.footerLinks}>
+              <Pressable
+                hitSlop={8}
+                onPress={() => void openDocsGuide()}
+              >
+                <Text variant="caption" tone="primary">
+                  User guide
+                </Text>
+              </Pressable>
+              <Text variant="caption" tone="muted">
+                ·
+              </Text>
               <Pressable
                 hitSlop={8}
                 onPress={() => void Linking.openURL('https://fynd.money/privacy')}

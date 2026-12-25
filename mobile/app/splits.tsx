@@ -80,14 +80,12 @@ export default function SplitsScreen() {
     if (quickAdd !== '1' || handledQuickAddRef.current || groups.isLoading) return;
     handledQuickAddRef.current = true;
     const list = groups.data ?? [];
-    if (list.length === 1) {
-      router.replace(`/splits/${list[0].id}?add=1`);
-    } else if (list.length > 1) {
+    if (list.length >= 1) {
       setQuickPickSheet(true);
     } else {
       setSheet(true);
     }
-  }, [quickAdd, groups.isLoading, groups.data, router]);
+  }, [quickAdd, groups.isLoading, groups.data]);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -165,6 +163,7 @@ export default function SplitsScreen() {
     <Screen
       title="Splits"
       eyebrow="Shared money, settled"
+      info="splits"
       right={<IconButton icon="add" label="New split group" variant="solid" onPress={() => setSheet(true)} />}
       refreshing={groups.isRefetching || (!isLocalMode && invites.isRefetching)}
       onRefresh={() => {
@@ -523,7 +522,19 @@ export default function SplitsScreen() {
         visible={quickPickSheet}
         onClose={() => setQuickPickSheet(false)}
         title="Add shared expense"
-        description="Choose which group this expense belongs to."
+        description="Choose which group this expense belongs to, or start a new one."
+        footer={
+          <Button
+            label="Create new group"
+            variant="outline"
+            icon="people-outline"
+            fullWidth
+            onPress={() => {
+              setQuickPickSheet(false);
+              setSheet(true);
+            }}
+          />
+        }
       >
         <Card padding={0}>
           {(groups.data ?? []).map((group, idx) => (

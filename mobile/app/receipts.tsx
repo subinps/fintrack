@@ -182,6 +182,7 @@ export default function ReceiptsVaultScreen() {
     <Screen
       title="Receipts & documents"
       eyebrow="RECEIPT VAULT"
+      info="receipts"
       refreshing={listRefetching}
       onRefresh={() => {
         void (filter === 'unlinked' ? unlinkedQuery.refetch() : allQuery.refetch());

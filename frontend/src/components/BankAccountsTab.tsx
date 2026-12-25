@@ -296,6 +296,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                 <InfoButton
                   label="Liquid balance"
                   summary="Total cash and bank balances across all savings, current, and wallet asset accounts."
+                  guideHref="/guide#accounts-categories"
                 />
               </div>
               <div className="mono mt-2 text-2xl font-bold tabular-nums text-foreground">
@@ -318,6 +319,7 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                 <InfoButton
                   label="Owed on cards"
                   summary="Total outstanding credit card liability. Net liquid subtracts card debt from your liquid cash."
+                  guideHref="/guide#debts"
                 />
               </div>
               <div className={cn('mono mt-2 text-2xl font-bold tabular-nums', cardOwed > 0 ? 'text-expense' : 'text-foreground')}>

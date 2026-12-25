@@ -374,7 +374,7 @@ export function TransactionsTab({
           </button>
         </div>
         <span className="hidden sm:inline-flex">
-          <InfoButton label={FIELD_HELP.journalFilters.label} summary={FIELD_HELP.journalFilters.summary} />
+          <InfoButton label={FIELD_HELP.journalFilters.label} summary={FIELD_HELP.journalFilters.summary} guideHref={FIELD_HELP.journalFilters.guideHref} />
         </span>
       </div>
 

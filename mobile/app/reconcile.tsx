@@ -93,6 +93,7 @@ export default function ReconcileScreen() {
     <Screen
       title={account ? account.name : 'Reconcile'}
       eyebrow="Against the statement"
+      info="reconcile"
       refreshing={accountsRefetching || lines.isRefetching}
       onRefresh={() => {
         void refetchAccounts();

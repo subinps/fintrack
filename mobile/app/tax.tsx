@@ -38,6 +38,7 @@ export default function TaxScreen() {
     <Screen
       title="Tax"
       eyebrow={data ? data.fiscalYear.label : 'Fiscal year'}
+      info="tax"
       refreshing={tax.isRefetching || gains.isRefetching}
       onRefresh={() => {
         void tax.refetch();

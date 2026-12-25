@@ -1585,6 +1585,7 @@ export function ProfileTab({
                     <InfoButton
                       label={FIELD_HELP.accountDeletion.label}
                       summary={FIELD_HELP.accountDeletion.summary}
+                      guideHref={FIELD_HELP.accountDeletion.guideHref}
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">

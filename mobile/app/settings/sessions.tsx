@@ -148,7 +148,7 @@ export default function ActiveSessionsScreen() {
   );
 
   return (
-    <Screen title="Sessions" eyebrow="Security">
+    <Screen title="Sessions" eyebrow="Security" info="security">
       {isLocalMode ? (
         <InlineBanner
           tone="info"

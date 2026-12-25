@@ -74,7 +74,7 @@ export default function PreferencesSettingsScreen() {
   }));
 
   return (
-    <Screen title="Preferences" subtitle="Currency, formatting & touch">
+    <Screen title="Preferences" subtitle="Currency, formatting & touch" info="appearance">
       <Animated.View entering={entering(0)} style={styles.groupBlock}>
         <GroupLabel title="Region & launch" />
         <Card padding={space.lg} style={{ gap: space.lg }}>

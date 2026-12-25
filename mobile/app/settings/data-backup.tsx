@@ -314,7 +314,7 @@ export default function DataBackupSettingsScreen() {
   };
 
   return (
-    <Screen title="Backups & Reset" eyebrow="Data control" subtitle="Export, restore or erase ledger records">
+    <Screen title="Backups & Reset" eyebrow="Data control" subtitle="Export, restore or erase ledger records" info="backup">
       <View style={{ gap: space.sm }}>
         <SectionHeader
           title="JSON backups"

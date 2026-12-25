@@ -825,6 +825,7 @@ function GroupExpenseDialog({
                 label={FIELD_HELP.splitEntryTypes.label}
                 summary={FIELD_HELP.splitEntryTypes.summary}
                 steps={FIELD_HELP.splitEntryTypes.steps}
+                guideHref={FIELD_HELP.splitEntryTypes.guideHref}
               />
             </div>
             <div className="grid grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4" role="group" aria-label="Shared entry type">
@@ -3116,6 +3117,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                     label={FIELD_HELP.postingMode.label}
                     summary={FIELD_HELP.postingMode.summary}
                     steps={FIELD_HELP.postingMode.steps}
+                    guideHref={FIELD_HELP.postingMode.guideHref}
                   />
                 </div>
                 <Select
@@ -3154,6 +3156,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                         label={FIELD_HELP.crossNet.label}
                         summary={FIELD_HELP.crossNet.summary}
                         example={FIELD_HELP.crossNet.example}
+                        guideHref={FIELD_HELP.crossNet.guideHref}
                       />
                     </span>
                     <span className="block text-[11px] text-muted-foreground">
@@ -3173,6 +3176,7 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                   label={FIELD_HELP.myPostingAccount.label}
                   summary={FIELD_HELP.myPostingAccount.summary}
                   example={FIELD_HELP.myPostingAccount.example}
+                  guideHref={FIELD_HELP.myPostingAccount.guideHref}
                 />
               </div>
               {accounts && accounts.length > 0 ? (
