@@ -1472,7 +1472,7 @@ function AutomationEditor({
         <div className="border-b border-border bg-primary/[0.03] px-4 py-3 sm:px-5">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[12px] font-medium text-foreground">Load a template</p>
-            <button type="button" onClick={() => setShowTemplates(false)} className="text-[11px] text-muted-foreground hover:text-foreground">
+            <button type="button" onClick={() => setShowTemplates(false)} className="inline-flex min-h-9 items-center px-1 text-[11px] text-muted-foreground hover:text-foreground">
               Close
             </button>
           </div>

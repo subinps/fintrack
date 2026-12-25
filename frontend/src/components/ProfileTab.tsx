@@ -645,7 +645,7 @@ export function ProfileTab({
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:text-primary"
+                      className="h-9 gap-1.5 rounded-full px-3 text-xs text-muted-foreground hover:text-primary"
                       onClick={() => setEditName(user.name || '')}
                       aria-label="Edit display name"
                     >
@@ -696,7 +696,7 @@ export function ProfileTab({
                 <button
                   type="button"
                   onClick={() => setActiveTab('workspace')}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border bg-surface px-3 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 >
                   <LayoutGrid className="h-3 w-3 text-primary" />
                   {countEnabledWebModules(workspacePrefs)}/{WEB_MODULES_META.length} modules
@@ -704,7 +704,7 @@ export function ProfileTab({
                 <button
                   type="button"
                   onClick={() => togglePrivacy(!privacyMode)}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 py-0.5 text-xs font-medium transition-colors ${
                     privacyMode
                       ? 'border-primary/40 bg-primary-soft text-primary-strong'
                       : 'border-border bg-surface text-muted-foreground hover:text-foreground'
@@ -757,7 +757,7 @@ export function ProfileTab({
               <button
                 type="button"
                 onClick={() => setActiveTab('account')}
-                className="text-xs text-muted-foreground transition-colors hover:text-primary"
+                className="inline-flex min-h-9 items-center text-xs text-muted-foreground transition-colors hover:text-primary"
               >
                 {sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}
               </button>
