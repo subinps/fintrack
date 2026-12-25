@@ -47,7 +47,7 @@ export default function EditAccountScreen() {
   const snackbar = useSnackbar();
 
   const editAccount = useEditAccount();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
   const { data: accounts, isLoading } = useGetAccounts();
   const { data: dynamicCategories } = useGetCategories();
 
@@ -153,7 +153,7 @@ export default function EditAccountScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Type" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           {TYPES.map((entry) => (
             <Chip
               key={entry}
@@ -166,7 +166,7 @@ export default function EditAccountScreen() {
               }}
             />
           ))}
-        </ScrollView>
+        </View>
       </View>
 
       <View style={{ gap: space.sm }}>

@@ -83,6 +83,9 @@ export function VerifyEmailPage() {
                             <Input
                                 id="resend-email"
                                 type="email"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                                 placeholder="you@example.com"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}

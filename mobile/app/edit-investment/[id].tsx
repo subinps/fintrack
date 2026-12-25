@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Button,
@@ -34,7 +34,7 @@ export default function EditInvestmentScreen() {
 
   const { colors, currency } = useTheme();
   const editInvestment = useEditInvestment();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
   const lookupSymbol = useLookupSymbol();
   const { data: investments, isLoading } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
@@ -255,11 +255,11 @@ export default function EditInvestmentScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Asset class" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           {TYPES.map((entry) => (
             <Chip key={entry} label={label(entry)} selected={entry === subType} onPress={() => setSubType(entry)} />
           ))}
-        </ScrollView>
+        </View>
       </View>
 
       <Button

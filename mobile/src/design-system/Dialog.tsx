@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -76,6 +76,10 @@ export function Dialog({
         style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.58)' }]}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss" />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.keyboardWrap}
+        >
         <Animated.View
           style={[
             styles.card,
@@ -93,7 +97,12 @@ export function Dialog({
               <Ionicons name={icon} size={22} color={iconColor ?? colors.primary} />
             </View>
           ) : null}
-          <View style={{ gap: space.sm }}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={{ gap: space.sm }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <Text variant="h3">{title}</Text>
             {message ? (
               <Text variant="body" tone="muted">
@@ -101,7 +110,7 @@ export function Dialog({
               </Text>
             ) : null}
             {children}
-          </View>
+          </ScrollView>
           <View style={styles.actions}>
             {actions.map((action) => (
               <Button
@@ -120,6 +129,7 @@ export function Dialog({
             ))}
           </View>
         </Animated.View>
+        </KeyboardAvoidingView>
       </Animated.View>
     </Modal>
   );
@@ -127,6 +137,8 @@ export function Dialog({
 
 const styles = StyleSheet.create({
   scrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  keyboardWrap: { width: '100%', alignItems: 'center', justifyContent: 'center' },
+  bodyScroll: { maxHeight: 420, flexGrow: 0 },
   card: {
     width: '100%',
     maxWidth: 420,

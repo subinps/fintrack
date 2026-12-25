@@ -109,7 +109,7 @@ export function DocShell({
 
       <div className="ed-shell">
         <div className="grid gap-10 py-10 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-14 lg:py-14">
-          <aside aria-label="Sections" className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-10">
+          <aside aria-label="Sections" className="ed-scroll hidden lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pr-4 lg:pb-10">
             <label className="relative block">
               <span className="sr-only">Filter sections</span>
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

@@ -135,7 +135,7 @@ export function NotificationBell() {
           variant="ghost"
           size="icon-sm"
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-          className="relative h-9 w-9 rounded-full border border-border/80 bg-surface/90 text-muted-foreground hover:border-border-strong hover:text-foreground"
+          className="relative h-10 w-10 rounded-full border border-border/80 bg-surface/90 text-muted-foreground hover:border-border-strong hover:text-foreground"
         >
           <Bell className="h-4 w-4" />
           {unread > 0 && (

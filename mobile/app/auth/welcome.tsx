@@ -313,7 +313,7 @@ export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { colors, dark, wide, reduceMotion, setMode } = useTheme();
+  const { colors, dark, wide, reduceMotion, setMode, textScale } = useTheme();
   const { signIn } = useAuth();
   const snackbar = useSnackbar();
 
@@ -512,12 +512,13 @@ export default function WelcomeScreen() {
                     {slide.eyebrow}
                   </Text>
                 </View>
-                <Text variant={compactHeight ? 'h2' : 'h1'} style={{ letterSpacing: -0.8 }}>
+                <Text variant={compactHeight || textScale >= 1.3 ? 'h2' : 'h1'} style={{ letterSpacing: -0.8 }}>
                   {slide.title}
                 </Text>
-                <Text variant="body" tone="muted" numberOfLines={compactHeight ? 3 : 4}>
+                <Text variant="body" tone="muted">
                   {slide.subtitle}
                 </Text>
+                {textScale < 1.5 ? (
                 <View style={styles.highlightRow}>
                   {slide.highlights.map((item) => (
                     <View
@@ -534,6 +535,7 @@ export default function WelcomeScreen() {
                     </View>
                   ))}
                 </View>
+                ) : null}
               </View>
             </View>
           </View>
@@ -675,17 +677,17 @@ const styles = StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   mark: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   iconPill: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   skipBtn: {
     paddingHorizontal: space.md,
-    height: 36,
-    borderRadius: 18,
+    height: 44,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

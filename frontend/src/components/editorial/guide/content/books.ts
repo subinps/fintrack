@@ -7,7 +7,7 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     group: 'Wealth and debt',
     eyebrow: 'Shares, mutual funds and more',
     intro: [
-      'An investment account tracks what you own — stocks, mutual funds, ETFs, gold, fixed deposits — separate from the bank account that pays for them. Each time you buy or sell, Fynd.Money records the trade, the quantity and the price, and keeps the right cost and current value.',
+      'An investment account tracks what you own, stocks, mutual funds, ETFs, gold, fixed deposits, separate from the bank account that pays for them. Each time you buy or sell, Fynd.Money records the trade, the quantity and the price, and keeps the right cost and current value.',
       'Prices are refreshed in the background for symbols it can look up, and you can enter or update a price yourself for anything it cannot. The portfolio view brings together value, what you paid and the gain or loss, by holding and overall.',
       'Because investments are assets in the same books as everything else, net worth and your balance sheet include them automatically. Selling at a gain or loss also feeds the capital-gains view used by the tax helper.',
     ],
@@ -28,29 +28,29 @@ export const BOOKS_FEATURES: GuideFeature[] = [
         available: true,
         steps: [
           {
-            title: 'Step 1 — Add the investment account (ledger)',
-            detail: 'Open Accounts and choose Add account. Pick type Investment and the category that fits — Stock, Mutual Fund, ETF, Bond, Gold, Crypto or Other Investment — name it after your broker (“Zerodha”, “Groww MF”) and enter the current value as the opening balance (or ₹0 if you will record the buys next).',
+            title: 'Step 1, Add the investment account (ledger)',
+            detail: 'Open Accounts and choose Add account. Pick type Investment and the category that fits, Stock, Mutual Fund, ETF, Bond, Gold, Crypto or Other Investment, name it after your broker (“Zerodha”, “Groww MF”) and enter the current value as the opening balance (or ₹0 if you will record the buys next).',
             links: [{ label: 'Ledgers and categories explained', id: 'accounts-categories' }],
           },
           {
-            title: 'Step 2 — Record a buy',
+            title: 'Step 2, Record a buy',
             detail: 'Open Investments, choose the account and choose Buy. Enter the symbol or fund name (for example a ticker, or the fund’s name if prices are entered by hand), quantity, price per unit, date and any charges. If you want the cash side recorded, pick the bank ledger it was paid from.',
             see: 'The holding appears with its quantity and cost (quantity × price + charges). The bank ledger balance drops by the amount paid; the investment ledger rises by the same value.',
           },
           {
-            title: 'Step 3 — Check prices and value',
+            title: 'Step 3, Check prices and value',
             detail: 'The daily price job fills prices for symbols it recognises. For anything it cannot find, open the holding and type the current price by hand from your broker or fund page. The holding value, invested amount and unrealised gain refresh immediately.',
           },
           {
-            title: 'Step 4 — Record a sell',
+            title: 'Step 4, Record a sell',
             detail: 'Choose Sell on the holding, enter quantity, price and date, and choose the ledger that receives the money. Fynd.Money reduces the quantity, computes the realised gain or loss against your cost, and leaves the remaining units in place.',
           },
           {
-            title: 'Step 5 — Record bonus or split events',
+            title: 'Step 5, Record bonus or split events',
             detail: 'Use the other movement types to adjust quantity without cash (for example a bonus issue or unit split) so the average cost and quantity stay right.',
           },
           {
-            title: 'Step 6 — Review the portfolio',
+            title: 'Step 6, Review the portfolio',
             detail: 'The portfolio view shows total value, total invested, unrealised and realised gains, and the split by asset type. Check that each holding’s value looks like your broker app before relying on the numbers.',
           },
         ],
@@ -74,11 +74,11 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     troubleshooting: [
       { problem: 'The price is not updating automatically', fix: 'Check the symbol format. If the provider does not cover it, enter the price manually from your broker or fund page.' },
       { problem: 'My gain looks wrong after a partial sale', fix: 'Check the sell trade’s price and date. Capital gains use the recorded cost lots, so a missing buy trade changes the average.' },
-      { problem: 'My net worth dropped after buying shares', fix: 'The bank ledger went down, but the investment ledger should have gone up by the same amount — check the buy linked a cash ledger and that its value is recorded. If the buy was entered with no cost, edit it.' },
+      { problem: 'My net worth dropped after buying shares', fix: 'The bank ledger went down, but the investment ledger should have gone up by the same amount, check the buy linked a cash ledger and that its value is recorded. If the buy was entered with no cost, edit it.' },
     ],
     faq: [
       { question: 'Do I have to record the bank side of each trade?', answer: 'It is best, so your bank balance matches reality. You can also record the buy without a cash ledger and enter the ledger movement separately.' },
-      { question: 'What symbol should I type?', answer: 'Use the exact symbol your broker or the quote source uses. For Indian shares that usually includes the exchange suffix such as .NS or .BO. If unsure, add it with a manual price — it always works.' },
+      { question: 'What symbol should I type?', answer: 'Use the exact symbol your broker or the quote source uses. For Indian shares that usually includes the exchange suffix such as .NS or .BO. If unsure, add it with a manual price, it always works.' },
     ],
     related: [
       { label: 'Net worth', id: 'networth' },
@@ -98,7 +98,7 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     eyebrow: 'Know what you owe and when it is due',
     intro: [
       'Loans and credit cards are accounts where you owe money. Fynd.Money tracks the outstanding amount, the interest rate and the due dates, and can show a repayment schedule so you can see how much goes to interest and when the loan ends.',
-      'For a car loan or home loan, add the loan account and record each EMI as a payment from your bank to the loan. Fynd.Money splits it the way the lender does: part reduces the principal and part is interest expense. Credit cards work similarly — spending adds to what you owe, and paying the bill reduces it.',
+      'For a car loan or home loan, add the loan account and record each EMI as a payment from your bank to the loan. Fynd.Money splits it the way the lender does: part reduces the principal and part is interest expense. Credit cards work similarly, spending adds to what you owe, and paying the bill reduces it.',
       'A debt overview shows every money you owe in one place, with upcoming due dates and total interest still to pay.',
     ],
     example:
@@ -117,31 +117,31 @@ export const BOOKS_FEATURES: GuideFeature[] = [
         available: true,
         steps: [
           {
-            title: 'Step 1 — Add the debt account',
+            title: 'Step 1, Add the debt account',
             detail: 'Open Debts (or Accounts) and choose Add loan or Add credit card. For a loan pick Loan or Mortgage; for a card pick Credit Card.',
           },
           {
-            title: 'Step 2 — Enter the terms',
+            title: 'Step 2, Enter the terms',
             detail: 'For a loan: original amount, interest rate, start date, tenure in months or the EMI amount, and the due day of the month. For a credit card: credit limit, statement day, due day and the current outstanding balance.',
             see: 'The loan shows its outstanding amount, the next due date and the monthly EMI. The card shows what you owe and how much limit is free.',
           },
           {
-            title: 'Step 3 — Record an EMI payment',
+            title: 'Step 3, Record an EMI payment',
             detail: 'Choose Pay on the debt (or add a transaction of the right type). Pick the bank ledger the EMI leaves from. Fynd.Money splits the payment into interest (an expense category such as Interest) and principal (reduces what you owe).',
             links: [{ label: 'Why both sides are recorded', id: 'what-is-fynd-money' }],
           },
           {
-            title: 'Step 4 — Make it automatic',
+            title: 'Step 4, Make it automatic',
             detail: 'Turn on recurring for the EMI on its due day so each month is recorded without retyping; or add a draft-confirm rule if the amount varies.',
             links: [{ label: 'Recurring rules', id: 'recurring' }],
           },
           {
-            title: 'Step 5 — Pay extra (prepayment)',
-            detail: 'Choose Prepay (or add an extra payment) and enter the amount. The schedule updates to show an earlier payoff; some lenders reduce the EMI instead — the panel tells you which assumption it uses.',
+            title: 'Step 5, Pay extra (prepayment)',
+            detail: 'Choose Prepay (or add an extra payment) and enter the amount. The schedule updates to show an earlier payoff; some lenders reduce the EMI instead, the panel tells you which assumption it uses.',
           },
           {
-            title: 'Step 6 — Spend and pay with a credit card',
-            detail: 'Record card purchases as ordinary expenses from the card ledger to the category. When the bill arrives, pay from your bank ledger to the card ledger — that payment is a transfer that clears debt, not a second expense.',
+            title: 'Step 6, Spend and pay with a credit card',
+            detail: 'Record card purchases as ordinary expenses from the card ledger to the category. When the bill arrives, pay from your bank ledger to the card ledger, that payment is a transfer that clears debt, not a second expense.',
           },
         ],
         after:
@@ -158,13 +158,13 @@ export const BOOKS_FEATURES: GuideFeature[] = [
       },
     },
     troubleshooting: [
-      { problem: 'My credit card spending shows up as debt and expense — is that double counting?', fix: 'No. The expense is the purchase, and the card balance is what you owe. Paying the card moves money from your bank to clear the debt and is not a second expense.' },
+      { problem: 'My credit card spending shows up as debt and expense, is that double counting?', fix: 'No. The expense is the purchase, and the card balance is what you owe. Paying the card moves money from your bank to clear the debt and is not a second expense.' },
       { problem: 'The loan balance does not match the bank app', fix: 'Check the interest rate and start date. Adjust the opening balance or record a small adjustment for the difference.' },
       { problem: 'My EMI is showing entirely as interest (or principal)', fix: 'Check the payment was recorded with the Pay action on the debt so the split is calculated; a plain transfer from the bank to the loan account reduces only the balance.' },
     ],
     faq: [
-      { question: 'What is principal vs interest?', answer: 'Principal is the money you borrowed; interest is the lender’s charge. Each EMI contains some of each — early EMIs are mostly interest, later ones mostly principal.' },
-      { question: 'Can I track a friend’s loan I lent out?', answer: 'A loan you gave to someone is money owed to you — record it under the Receivable category, or as a split with that person.' },
+      { question: 'What is principal vs interest?', answer: 'Principal is the money you borrowed; interest is the lender’s charge. Each EMI contains some of each, early EMIs are mostly interest, later ones mostly principal.' },
+      { question: 'Can I track a friend’s loan I lent out?', answer: 'A loan you gave to someone is money owed to you, record it under the Receivable category, or as a split with that person.' },
     ],
     related: [
       { label: 'Net worth', id: 'networth' },
@@ -260,16 +260,16 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     ],
     example:
       'Riya downloads her October savings-account statement as CSV. She uploads it, maps Date, Narration and Withdrawal/Deposit to the matching columns, sets "Salary" as Income and "UPI/Swiggy" to Food via a quick rule, reviews the preview and imports 64 rows. Her expense report for October is instantly complete.',
-    requirement: 'A statement file — CSV, XLSX (Excel), or OFX. Legacy .xls must first be saved as .xlsx or CSV. Each row needs a date and an amount.',
+    requirement: 'A statement file, CSV, XLSX (Excel), or OFX. Legacy .xls must first be saved as .xlsx or CSV. Each row needs a date and an amount.',
     examples: [
       {
         label: 'A simple CSV with debit and credit columns (save as october.csv)',
         code: `date,description,debit,credit,balance
-2026-10-01,Opening Balance,,,48200.00
-2026-10-01,UPI/SWIGGY,320.00,,47880.00
-2026-10-02,NEFT/SALARY,,85000.00,132880.00
-2026-10-03,ATM WITHDRAWAL,2000.00,,130880.00
-2026-10-05,RENT PAYMENT,18000.00,,112880.00`,
+2026-10-01,Opening Balance,,48200.00
+2026-10-01,UPI/SWIGGY,320.00,47880.00
+2026-10-02,NEFT/SALARY,85000.00,132880.00
+2026-10-03,ATM WITHDRAWAL,2000.00,130880.00
+2026-10-05,RENT PAYMENT,18000.00,112880.00`,
       },
       {
         label: 'The same rows on the phone (on-device account CSV format)',
@@ -283,7 +283,7 @@ Pocket Cash,Cash,Asset,1200`,
       { label: 'Formats', value: 'CSV, XLSX and OFX are read. The app also offers a template spreadsheet.' },
       { label: 'Column mapping', value: 'Match your bank’s column names to date, description, amount or separate debit/credit columns.' },
       { label: 'Duplicate protection', value: 'Rows that match an existing transaction, or repeat in the same file, are flagged and skipped by default.' },
-      { label: 'Ignored rows', value: 'Mark rows to skip — for example opening-balance lines or reversed entries.' },
+      { label: 'Ignored rows', value: 'Mark rows to skip, for example opening-balance lines or reversed entries.' },
       { label: 'Rules', value: 'Save rules that categorise and tag rows by matching the description, then reuse them on the next statement.' },
       { label: 'Large files', value: 'A row limit applies per statement for safety; split very large files or import month by month.' },
       { label: 'Reconciliation built in', value: 'The same preview can match statement rows to transactions you already recorded instead of creating duplicates.' },
@@ -303,29 +303,29 @@ Pocket Cash,Cash,Asset,1200`,
         available: true,
         steps: [
           {
-            title: 'Step 1 — Download the statement from your bank',
+            title: 'Step 1, Download the statement from your bank',
             detail: 'In your bank or card app or net-banking site, open the account statement and choose Download as CSV, Excel or OFX for the period you want (for example one month). Save it on the computer.',
             see: 'The file usually has columns such as Date, Narration/Description, Withdrawal (debit), Deposit (credit) and Balance.',
           },
           {
-            title: 'Step 2 — Open Import and pick the account',
+            title: 'Step 2, Open Import and pick the account',
             detail: 'In the transactions area choose Import. Upload the file and choose the ledger (for example “HDFC Salary”) the statement belongs to.',
           },
           {
-            title: 'Step 3 — Map the columns',
+            title: 'Step 3, Map the columns',
             detail: 'For each required field, choose the column from your file: date, description and either a single amount or separate debit and credit columns. If the dates are ambiguous (for example 03/04/2026), pick the day/month order so March 4 is read correctly. Save the mapping for this bank if you will import again.',
             see: 'The preview table shows the first rows as they will be imported. Amounts in the debit column should become money out and credit money in.',
           },
           {
-            title: 'Step 4 — Add rules to categorise in bulk',
+            title: 'Step 4, Add rules to categorise in bulk',
             detail: 'Create rules such as: description contains “SWIGGY” → category Food, ledger Zomato, tag Food-delivery; description contains “SALARY” → income category Salary. Rules apply to matching rows in the preview and are remembered for the next statement.',
           },
           {
-            title: 'Step 5 — Review the preview',
-            detail: 'Check categories, unmark any row you want skipped (for example Opening Balance or a reversed entry), and confirm that duplicates are excluded — the screen shows how many matched existing transactions or repeat inside the file.',
+            title: 'Step 5, Review the preview',
+            detail: 'Check categories, unmark any row you want skipped (for example Opening Balance or a reversed entry), and confirm that duplicates are excluded, the screen shows how many matched existing transactions or repeat inside the file.',
           },
           {
-            title: 'Step 6 — Confirm',
+            title: 'Step 6, Confirm',
             detail: 'Choose Confirm import. The summary reports how many transactions were created, matched and skipped. Open the account to check the closing balance matches the statement.',
             links: [
               { label: 'Reconciliation next steps', id: 'reconciliation' },
@@ -372,12 +372,12 @@ Pocket Cash,Cash,Asset,1200`,
     group: 'Books and tax',
     eyebrow: 'Catch what is missing',
     intro: [
-      'Reconciliation is a simple check: compare Fynd.Money’s balance for an account with the balance your bank shows. If they match, you are done. If not, the gap is usually a missing transaction — a cash withdrawal you forgot, a bank fee, or a payment you typed twice.',
+      'Reconciliation is a simple check: compare Fynd.Money’s balance for an account with the balance your bank shows. If they match, you are done. If not, the gap is usually a missing transaction, a cash withdrawal you forgot, a bank fee, or a payment you typed twice.',
       'Open Reconciliation, choose the account and enter the bank’s balance and date. Fynd.Money shows your balance, the difference, and the uncleared or unmatched items since the last check. Match bank-statement lines to your entries, add what is missing, and finish when the difference reaches zero.',
       'You can import the statement in the same flow or before it; reconciliation then helps you match those statement rows against what you already recorded.',
     ],
     example:
-      'At month-end Ravi’s bank shows ₹61,240 but Fynd.Money shows ₹61,490 — a difference of ₹250. He opens Reconciliation and sees ₹250 was a late pizza order he never entered. He adds the expense, the difference becomes zero, and he ticks off and saves the reconciliation.',
+      'At month-end Ravi’s bank shows ₹61,240 but Fynd.Money shows ₹61,490, a difference of ₹250. He opens Reconciliation and sees ₹250 was a late pizza order he never entered. He adds the expense, the difference becomes zero, and he ticks off and saves the reconciliation.',
     requirement: 'An account with a recent statement or app balance to compare against. Do this monthly, ideally when the statement arrives.',
     facts: [
       { label: 'Difference meter', value: 'Shows your ledger balance minus the bank balance, and updates as you match or add items.' },
@@ -392,24 +392,24 @@ Pocket Cash,Cash,Asset,1200`,
         available: true,
         steps: [
           {
-            title: 'Step 1 — Open Reconcile',
+            title: 'Step 1, Open Reconcile',
             detail: 'Open Reconciliation and choose the bank, cash or card ledger you want to check, and the statement date (for example the last day of the month).',
           },
           {
-            title: 'Step 2 — Enter the bank balance',
+            title: 'Step 2, Enter the bank balance',
             detail: 'Open your bank app or statement and copy the balance on that date into “Bank balance”. Fynd.Money shows its own balance and the difference immediately.',
             see: 'Example: books show ₹61,490 and the bank says ₹61,240, so the difference reads −₹250.',
           },
           {
-            title: 'Step 3 — Match statement rows to your entries',
+            title: 'Step 3, Match statement rows to your entries',
             detail: 'If you imported or have the statement lines, tick the ones that match your existing transactions. Matched entries are marked as cleared and drop out of the difference.',
           },
           {
-            title: 'Step 4 — Add what is missing',
+            title: 'Step 4, Add what is missing',
             detail: 'For each unexplained gap, use Add on the reconcile screen to record the missing expense, income, fee or adjustment straight into the right category. In the example Ravi adds the ₹250 pizza expense and the difference becomes ₹0.',
           },
           {
-            title: 'Step 5 — Finish at zero',
+            title: 'Step 5, Finish at zero',
             detail: 'When the difference is zero, save the reconciliation. It is recorded with today’s date and the matched balance so future statements start from here.',
           },
         ],
@@ -425,7 +425,7 @@ Pocket Cash,Cash,Asset,1200`,
     },
     troubleshooting: [
       { problem: 'A small difference remains', fix: 'Look for bank charges (SMS fee, GST on charges) that you did not record, or a rounding or duplicate entry.' },
-      { problem: 'I cannot find the matching bank line', fix: 'Check the date range and that the account is the same one — a transfer between two of your accounts posts on both sides.' },
+      { problem: 'I cannot find the matching bank line', fix: 'Check the date range and that the account is the same one, a transfer between two of your accounts posts on both sides.' },
       { problem: 'My balance changed after I added one missing item', fix: 'Adding a missing transaction always moves the difference by its amount; continue until the meter reaches zero.' },
     ],
     faq: [
@@ -450,14 +450,14 @@ Pocket Cash,Cash,Asset,1200`,
     eyebrow: 'Answers to “where did it go?” and “how am I doing?”',
     intro: [
       'Reports turn your transactions into answers. You pick a date range (this month, quarter, year or custom) and optionally compare it with the previous period. Every report can be downloaded as CSV or an Excel workbook so you can share it or keep it for your records.',
-      'Because the books are double-entry, Fynd.Money can show real financial statements — profit and loss, balance sheet, cash flow and trial balance — not just pie charts. If the trial balance balances, the books are sound.',
+      'Because the books are double-entry, Fynd.Money can show real financial statements, profit and loss, balance sheet, cash flow and trial balance, not just pie charts. If the trial balance balances, the books are sound.',
     ],
     example:
       'For April to December, the profit-and-loss report shows salary income of ₹7,92,000, rent and living expenses of ₹5,12,860, and a net surplus of ₹2,79,140 (35% margin). Compared with the previous year, eating out rose by 22%, which prompts a look at the Food category.',
     facts: [
       { label: 'Profit and loss', value: 'Income minus expenses for the range, by category group, compared with the prior period if chosen.' },
       { label: 'Balance sheet', value: 'Assets, liabilities and equity on a chosen date; assets always equal liabilities plus equity.' },
-      { label: 'Cash flow', value: 'Money in and out by month with a net line — helpful for irregular income.' },
+      { label: 'Cash flow', value: 'Money in and out by month with a net line, helpful for irregular income.' },
       { label: 'Trial balance', value: 'Debit and credit totals for every account; equal totals prove the book is balanced.' },
       { label: 'Income vs expense', value: 'A monthly bar view and breakdown by category.' },
       { label: 'Exports', value: 'Download CSV or XLSX for any statement; print-friendly views are available too.' },
@@ -467,19 +467,19 @@ Pocket Cash,Cash,Asset,1200`,
         available: true,
         steps: [
           {
-            title: 'Step 1 — Open Reports and choose a range',
+            title: 'Step 1, Open Reports and choose a range',
             detail: 'Open Reports and pick the date range or a shortcut such as This month or This year. Every report below uses the same range.',
           },
           {
-            title: 'Step 2 — Read each statement',
+            title: 'Step 2, Read each statement',
             detail: 'Use the tabs: Profit and loss shows income minus expenses and your surplus; Balance sheet shows assets, liabilities and equity on the end date; Cash flow shows money in and out by month; Trial balance shows debit and credit totals for every ledger.',
           },
           {
-            title: 'Step 3 — Turn on comparison',
+            title: 'Step 3, Turn on comparison',
             detail: 'Tick Compare with previous period to see what rose or fell, in rupees and percent. Use it to spot a category that grew.',
           },
           {
-            title: 'Step 4 — Export',
+            title: 'Step 4, Export',
             detail: 'Choose CSV for spreadsheets or XLSX for an Excel workbook. The file downloads, and the print view gives a clean page for a folder or an accountant.',
           },
         ],
@@ -493,7 +493,7 @@ Pocket Cash,Cash,Asset,1200`,
     },
     troubleshooting: [
       { problem: 'A category is missing from the P&L', fix: 'It may have no postings in the range, or it is an asset/liability category which belongs on the balance sheet.' },
-      { problem: 'The trial balance shows unbalanced totals', fix: 'Very rare — it indicates a failed write. Check the Trash or recent failed imports and report it with the range and dates.' },
+      { problem: 'The trial balance shows unbalanced totals', fix: 'Very rare, it indicates a failed write. Check the Trash or recent failed imports and report it with the range and dates.' },
       { problem: 'My export opens with amounts shown as text', fix: 'Use the XLSX option for Excel; in CSV, amounts are plain numbers and may need the column set to number format.' },
     ],
     faq: [
@@ -520,7 +520,7 @@ Pocket Cash,Cash,Asset,1200`,
     intro: [
       'The Insights tab looks across your history for helpful patterns: category trends month over month, where spending grew, your largest merchants, and what your average month looks like. It also shows net worth history and a breakdown by category.',
       'Search is the quick way to find one entry. Type part of a note, a category, a tag or an amount and filter by date, account or type. Results open the transaction directly so you can edit it.',
-      'If you have configured an AI provider, the assistant can also summarise insights in plain sentences — that is covered in the AI assistant section.',
+      'If you have configured an AI provider, the assistant can also summarise insights in plain sentences, that is covered in the AI assistant section.',
     ],
     example:
       'Before renewing a subscription, Divya searches for "Netflix" and sees it charged ₹649 on the 5th of every month for 14 months. One search turns into a decision to switch to a cheaper plan.',
@@ -536,15 +536,15 @@ Pocket Cash,Cash,Asset,1200`,
         available: true,
         steps: [
           {
-            title: 'Step 1 — Open Insights',
+            title: 'Step 1, Open Insights',
             detail: 'Open Insights, pick a period (this month, last 6 months, this year) and optionally a category to see the trend, top merchants and average month.',
           },
           {
-            title: 'Step 2 — Search for one thing',
+            title: 'Step 2, Search for one thing',
             detail: 'Open Search or press Ctrl + K (⌘ + K on Mac) and type a word from the note, a merchant, a tag or an amount. Add filters for date range, account, type or category to narrow down.',
           },
           {
-            title: 'Step 3 — Act on a result',
+            title: 'Step 3, Act on a result',
             detail: 'Click a result to open the transaction, edit it or see its history. Use the tag shown to search for the same group again.',
           },
         ],
@@ -557,7 +557,7 @@ Pocket Cash,Cash,Asset,1200`,
       },
     },
     troubleshooting: [
-      { problem: 'Search finds nothing for a merchant name', fix: 'Search looks at notes, categories and tags. If you did not type the shop’s name on the transaction, the import description may hold it — try a shorter part of the word.' },
+      { problem: 'Search finds nothing for a merchant name', fix: 'Search looks at notes, categories and tags. If you did not type the shop’s name on the transaction, the import description may hold it, try a shorter part of the word.' },
       { problem: 'Top merchants look noisy', fix: 'Merchants come from transaction notes. Keep notes short and consistent (“Swiggy lunch”, “BigBasket”) to get cleaner totals.' },
     ],
     faq: [
@@ -570,7 +570,7 @@ Pocket Cash,Cash,Asset,1200`,
     ],
     developer: {
       endpoints: ['GET /api/search', 'GET /api/insights', 'GET /api/insights/digest', 'GET /api/analytics/overview'],
-      files: ['backend/src/routes/insights.ts', 'backend/src/routes/analytics.ts', 'frontend/src/components/InsightsTab.tsx', 'frontend/src/pages/SearchPage.tsx'],
+      files: ['backend/src/routes/insights.ts', 'backend/src/routes/analytics.ts', 'frontend/src/components/InsightsTab.tsx', 'frontend/src/components/editorial/guide/GuideShell.tsx'],
     },
     keywords: ['insights', 'analytics', 'trend', 'merchants', 'search', 'find'],
   },
@@ -600,26 +600,26 @@ Pocket Cash,Cash,Asset,1200`,
         available: true,
         steps: [
           {
-            title: 'Step 1 — Record income for the year',
+            title: 'Step 1, Record income for the year',
             detail: 'Make sure salary, freelance or business income is recorded as Income transactions into your bank ledger using income categories (Salary, Freelance, Business, Interest, Dividend and so on). The Tax view reads those postings for April to March.',
             links: [{ label: 'Income transactions', id: 'transactions' }],
           },
           {
-            title: 'Step 2 — Open Tax and choose the financial year',
+            title: 'Step 2, Open Tax and choose the financial year',
             detail: 'Open Tax and pick the financial year (for example 2026–27, which runs 1 April 2026 to 31 March 2027).',
           },
           {
-            title: 'Step 3 — Fill your tax profile',
-            detail: 'Enter the deduction amounts you have proof for — 80C investments, health insurance premium (80D), home-loan interest (24), education loan, NPS, donations — and save. Choose a regime to see it highlighted.',
+            title: 'Step 3, Fill your tax profile',
+            detail: 'Enter the deduction amounts you have proof for, 80C investments, health insurance premium (80D), home-loan interest (24), education loan, NPS, donations, and save. Choose a regime to see it highlighted.',
           },
           {
-            title: 'Step 4 — Read the comparison',
+            title: 'Step 4, Read the comparison',
             detail: 'The page shows taxable income and estimated tax under both the old and the new regime side by side, with the difference, plus your realised capital gains from investment sales for the year.',
             links: [{ label: 'Recording sells and cost', id: 'investments' }],
           },
           {
-            title: 'Step 5 — Plan, do not file',
-            detail: 'Use the estimate to decide how much to set aside each month. When filing, give your accountant your exported reports and the official documents — the page does not file and nothing is sent to any tax authority.',
+            title: 'Step 5, Plan, do not file',
+            detail: 'Use the estimate to decide how much to set aside each month. When filing, give your accountant your exported reports and the official documents, the page does not file and nothing is sent to any tax authority.',
           },
         ],
       },

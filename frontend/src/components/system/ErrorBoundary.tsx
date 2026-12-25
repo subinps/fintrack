@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, State> {
                     </h2>
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                         {chunkError
-                            ? 'This screen could not load because fynd.money was updated while this tab was open. Reload to get the latest version — your data is safe.'
+                            ? 'This screen could not load because fynd.money was updated while this tab was open. Reload to get the latest version. Your data is safe.'
                             : 'Your data is safe. Reload to try this window again - if it keeps happening, tell us what you were doing.'}
                     </p>
                     <button

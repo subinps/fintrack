@@ -130,7 +130,7 @@ function AppearanceSync() {
 
 export default function App() {
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <AppearanceSync />
       <BrowserRouter>
         <AuthProvider>

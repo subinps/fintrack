@@ -56,6 +56,9 @@ function GoogleMark() {
 }
 
 export function LoginPage() {
+    useEffect(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }, []);
     const [isLogin, setIsLogin] = useState(() => {
         if (typeof window === 'undefined') return true;
         const params = new URLSearchParams(window.location.search);
@@ -461,6 +464,9 @@ export function LoginPage() {
                                             id="email"
                                             name="email"
                                             type="email"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
                                             autoComplete="email"
                                             inputMode="email"
                                             placeholder="you@example.com"
@@ -668,7 +674,7 @@ export function LoginPage() {
                                     type="button"
                                     disabled={waveActive}
                                     onClick={() => switchAuthMode(!isLogin)}
-                                    className="rounded-full px-2 py-1 font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                                    className="inline-flex min-h-10 items-center rounded-full px-3 py-1 font-medium transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                                 >
                                     {isLogin ? "Don't have an account? " : 'Already have an account? '}
                                     <span className="font-semibold text-primary">{isLogin ? 'Create one' : 'Sign in'}</span>
@@ -682,10 +688,13 @@ export function LoginPage() {
                                 <Link to="/privacy" className="underline decoration-border underline-offset-2 transition-colors hover:text-foreground">privacy policy</Link>.
                             </p>
 
-                            <p className="mt-3 text-center text-[12px]">
-                                <Link to="/welcome" className="text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
+                            <p className="mt-2 flex flex-wrap items-center justify-center gap-x-4 text-center text-[12px]">
+                                <Link to="/welcome" className="inline-flex min-h-10 items-center px-1 text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
                                     What fynd.money does
                                 </Link>
+                                <a href="mailto:admin@fynd.money" className="inline-flex min-h-10 items-center px-1 text-muted-foreground underline decoration-border underline-offset-2 transition-colors hover:text-foreground">
+                                    Contact support
+                                </a>
                             </p>
                         </motion.div>
                     </section>

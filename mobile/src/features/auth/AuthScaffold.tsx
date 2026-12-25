@@ -62,7 +62,9 @@ export function AuthScaffold({
               hero ? styles.heroScroll : styles.scroll,
               {
                 paddingTop: hero ? 0 : Math.max(insets.top, space.lg) + space.md,
-                paddingBottom: Math.max(insets.bottom, space.md) + space.xxl + extraPaddingBottom,
+                paddingBottom: footer
+                  ? space.lg + extraPaddingBottom
+                  : Math.max(insets.bottom, space.md) + space.xxl + extraPaddingBottom,
               },
             ]}
             keyboardShouldPersistTaps="handled"
@@ -128,9 +130,22 @@ export function AuthScaffold({
               >
                 {children}
               </Animated.View>
-              {footer ? <View style={styles.footer}>{footer}</View> : null}
             </View>
           </ScrollView>
+          {footer ? (
+            <View
+              style={[
+                styles.footer,
+                {
+                  paddingBottom: Math.max(insets.bottom, space.md),
+                  borderTopColor: colors.border,
+                  backgroundColor: colors.background,
+                },
+              ]}
+            >
+              <View style={styles.footerInner}>{footer}</View>
+            </View>
+          ) : null}
         </KeyboardScrollProvider>
         {overlay ?? null}
       </View>
@@ -177,5 +192,10 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   form: { gap: space.lg },
-  footer: { gap: space.md },
+  footer: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.md,
+    paddingHorizontal: space.xl,
+  },
+  footerInner: { width: '100%', maxWidth: 440, alignSelf: 'center', gap: space.md },
 });

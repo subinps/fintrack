@@ -1176,7 +1176,11 @@ function WarningBanner({ plan }: { plan: PlanStatus }) {
   const open = plan.warnings.filter((warning) => !warning.acknowledgedAt);
   if (open.length === 0) return null;
   const dismiss = async (warning: PlanWarning) => {
-    await acknowledge.mutateAsync(warning.id);
+    try {
+      await acknowledge.mutateAsync(warning.id);
+    } catch (error) {
+      toast.error(extractServerError(error, 'Could not dismiss the warning').message);
+    }
   };
   return (
     <div className="space-y-2" role="status">
@@ -1358,13 +1362,18 @@ export function BudgetsTab() {
               </Button>
               <Button
                 variant="destructive"
+                disabled={deletePlan.isPending}
                 onClick={async () => {
-                  await deletePlan.mutateAsync(deletingPlan.id);
-                  toast.success('Plan deleted');
-                  setDeletingPlan(null);
+                  try {
+                    await deletePlan.mutateAsync(deletingPlan.id);
+                    toast.success('Plan deleted');
+                    setDeletingPlan(null);
+                  } catch (error) {
+                    toast.error(extractServerError(error, 'Could not delete the plan').message);
+                  }
                 }}
               >
-                Delete
+                {deletePlan.isPending ? 'Deleting…' : 'Delete'}
               </Button>
             </DialogFooter>
           </DialogContent>

@@ -88,7 +88,7 @@ export function EditorialShell({
                   {active ? (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-3 -bottom-[9px] h-[2px] rounded-full bg-[hsl(var(--ed-accent))]"
+                      className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[hsl(var(--ed-accent))]"
                     />
                   ) : null}
                 </Link>
@@ -154,6 +154,12 @@ export function EditorialShell({
                 className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground md:rounded-[8px] md:px-3 md:py-2 md:text-[13.5px] md:transition-colors md:hover:bg-foreground/[0.04] md:hover:text-foreground"
               >
                 GitHub <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+              <a
+                href="mailto:admin@fynd.money"
+                className="flex items-center gap-1 py-3.5 text-[15px] text-muted-foreground md:rounded-[8px] md:px-3 md:py-2 md:text-[13.5px] md:transition-colors md:hover:bg-foreground/[0.04] md:hover:text-foreground"
+              >
+                Contact support
               </a>
               {!pwaInstall.standalone ? (
                 <button
@@ -233,10 +239,18 @@ export function EditorialShell({
                 ))}
                 <li>
                   <a
+                    href="mailto:admin@fynd.money"
+                    className="inline-flex min-h-6 items-center text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Contact support
+                  </a>
+                </li>
+                <li>
+                  <a
                     href={REPO}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex min-h-6 items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
                   >
                     Source <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                   </a>

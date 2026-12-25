@@ -472,6 +472,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
             error={errors.email}
             autoCapitalize="none"
             autoCorrect={false}
+            spellCheck={false}
             autoComplete="email"
             keyboardType="email-address"
             textContentType="emailAddress"
@@ -504,9 +505,18 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-                hitSlop={10}
+                hitSlop={8}
                 onPress={() => setShowPassword((value) => !value)}
-                style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+                style={({ pressed }) => [
+                  {
+                    width: 44,
+                    height: 44,
+                    marginRight: -space.sm,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.6 : 1,
+                  },
+                ]}
                 android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
               >
                 <Ionicons

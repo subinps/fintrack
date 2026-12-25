@@ -56,8 +56,9 @@ export const ListItem = React.memo(function ListItem({
   metaNumberOfLines = 2,
   footer,
 }: ListItemProps) {
-  const { colors, screenWidth, density, wide } = useTheme();
+  const { colors, screenWidth, density, wide, textScale } = useTheme();
   const compact = screenWidth < 360 || density === 'compact';
+  const stackTrailing = textScale >= 1.3 && Boolean(trailing);
   const iconBoxSize = compact ? 36 : wide ? 44 : 40;
   const iconGlyphSize = compact ? 17 : wide ? 20 : 18;
 
@@ -74,7 +75,13 @@ export const ListItem = React.memo(function ListItem({
         style,
       ]}
     >
-      <View style={[styles.row, { gap: compact ? space.sm + 2 : space.md }]}>
+      <View
+        style={[
+          styles.row,
+          { gap: compact ? space.sm + 2 : space.md },
+          stackTrailing ? styles.rowStacked : null,
+        ]}
+      >
         {leading ??
           (icon ? (
             <View
@@ -131,7 +138,23 @@ export const ListItem = React.memo(function ListItem({
             </Text>
           ) : null}
         </View>
-        {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
+        {trailing ? (
+          <View
+            style={[
+              styles.trailing,
+              stackTrailing
+                ? {
+                    alignSelf: 'stretch',
+                    alignItems: 'flex-start',
+                    maxWidth: '100%',
+                    paddingLeft: leading || icon ? (compact ? 46 : 54) : 0,
+                  }
+                : null,
+            ]}
+          >
+            {trailing}
+          </View>
+        ) : null}
         {chevron ? <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} /> : null}
       </View>
       {footer ? <View style={[styles.footer, { paddingLeft: leading || icon ? (compact ? 46 : 54) : 0 }]}>{footer}</View> : null}
@@ -191,6 +214,7 @@ const styles = StyleSheet.create({
   middle: { flex: 1, minWidth: 0, gap: 3 },
   titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs + 2 },
   title: { flexShrink: 1, minWidth: 0 },
-  trailing: { alignItems: 'flex-end', flexShrink: 0 },
+  trailing: { alignItems: 'flex-end', flexShrink: 1, maxWidth: '52%', minWidth: 0 },
+  rowStacked: { flexWrap: 'wrap' },
   badge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill },
 });

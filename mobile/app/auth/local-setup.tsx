@@ -55,7 +55,7 @@ export default function LocalSetup() {
         <Ionicons name="information-circle-outline" size={18} color={colors.warning} />
         <Text variant="caption" tone="muted" style={{ flex: 1 }}>
           This ledger lives only on this phone and does not sync anywhere. If you sign into a server account later,
-          we'll offer to import it — and you can export a backup any time from Settings → Backups.
+          we'll offer to import it, and you can export a backup any time from Settings → Backups.
         </Text>
       </View>
 
@@ -85,12 +85,18 @@ export default function LocalSetup() {
         </View>
       ) : null}
 
+      {!name.trim() && !nameError ? (
+        <Text variant="caption" tone="muted" accessibilityLiveRegion="polite">
+          Enter your name to continue.
+        </Text>
+      ) : null}
+
       <Button
         label={loading ? 'Setting up…' : 'Start with this device'}
         size="lg"
         fullWidth
         loading={loading}
-        disabled={loading}
+        disabled={loading || !name.trim()}
         onPress={() => void handleContinue()}
       />
       <Button

@@ -24,6 +24,7 @@ export function toLocalIsoDate(date: Date): string {
 }
 
 export function parseLocalIsoDate(iso: string): Date {
+  if (typeof iso !== 'string') return new Date();
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (!match) return new Date();
   const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
@@ -210,8 +211,7 @@ export function CalendarSheet({
                     >
                       <Text
                         variant="body"
-                        tabular={!isSelected && !isToday}
-                        weight={isSelected || isToday ? '600' : undefined}
+                        tabular
                         color={isSelected ? colors.onPrimary : isToday ? colors.primaryStrong : colors.foreground}
                       >
                         {cell.day}

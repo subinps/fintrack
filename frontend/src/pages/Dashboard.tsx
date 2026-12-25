@@ -1010,7 +1010,7 @@ export function Dashboard() {
           </header>
 
           <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
-            <div className="mx-auto w-full max-w-[1260px] px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-8 lg:px-8 lg:py-7">
+            <div className="mx-auto w-full max-w-[1260px] px-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 md:pb-8 lg:px-8 lg:py-7">
               <div className="lg:hidden">
                 <InstallAppBanner />
               </div>
@@ -1061,7 +1061,7 @@ export function Dashboard() {
             </div>
           </main>
 
-          <footer className="border-t border-border px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
+          <footer className="border-t border-border px-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 md:pb-4 lg:px-8">
             <div className="mx-auto flex max-w-[1200px] flex-col flex-wrap items-center justify-between gap-2.5 text-center sm:flex-row sm:gap-2 sm:text-left">
               <span className="font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
                 fynd.money · Private personal finance
@@ -1075,6 +1075,12 @@ export function Dashboard() {
                   Keyboard shortcuts
                   <kbd className="rounded-sm border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none">?</kbd>
                 </button>
+                <a
+                  href="mailto:admin@fynd.money"
+                  className="inline-flex min-h-10 items-center rounded-sm font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Contact support
+                </a>
                 <span className="whitespace-nowrap font-mono text-[10px] uppercase leading-5 tracking-[0.14em] text-muted-foreground">
                   No ads · Private
                 </span>

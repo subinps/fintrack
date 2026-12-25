@@ -443,25 +443,25 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
     <article
       id={feature.id}
       data-guide-section={feature.id}
-      className="scroll-mt-36 border-t border-[hsl(var(--ed-rule))] py-10 first:border-t-0 first:pt-2 md:py-12 lg:scroll-mt-28"
+      className="scroll-mt-36 border-t border-[hsl(var(--ed-rule))] py-10 first:border-t-0 first:pt-0 md:py-12 lg:scroll-mt-24"
     >
-      <header className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1">
           {feature.eyebrow ? <p className="ed-eyebrow">{feature.eyebrow}</p> : null}
           <h2 className="ed-h2 mt-2">{feature.title}</h2>
         </div>
         <button
           type="button"
           onClick={() => void copyLink()}
-          className="mt-1 inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-3 text-[12px] text-muted-foreground transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
+          className="inline-flex min-h-[38px] shrink-0 self-start items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] px-3 text-[12px] text-muted-foreground transition-colors hover:border-[hsl(var(--ed-accent))] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] sm:mt-1"
           aria-label={`Copy link to ${feature.title}`}
         >
           {copied ? <Check className="h-3.5 w-3.5 text-[hsl(var(--ed-accent))]" aria-hidden="true" /> : <Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
-          <span className="hidden sm:inline">{copied ? 'Link copied' : 'Copy link'}</span>
+          <span>{copied ? 'Link copied' : 'Copy link'}</span>
         </button>
       </header>
 
-      <div className="ed-prose mt-4">
+      <div className="ed-prose mt-5 max-w-none">
         {feature.intro.map((paragraph) => (
           <p key={paragraph}>
             <GuideText text={paragraph} />

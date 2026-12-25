@@ -8,7 +8,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
     eyebrow: 'Who can see your money',
     intro: [
       'Your ledger is private. On the hosted site and your own server it belongs to your login, protected by a hashed [hidden: stored credential], short-lived access tokens and stored refresh sessions that you can review and sign out from any device.',
-      'Sensitive actions — creating an API key for AI tools, switching it to direct writes, deleting your account or resetting data — ask for a confirmation code sent to your email. That extra step is called step-up verification.',
+      'Sensitive actions, creating an API key for AI tools, switching it to direct writes, deleting your account or resetting data, ask for a confirmation code sent to your email. That extra step is called step-up verification.',
       'Passwords are hashed with bcrypt, AI provider keys and stored service credentials are encrypted with the server’s ENCRYPTION_KEY, and sign-in attempts are rate-limited. On the phone, you can add fingerprint or face lock.',
       'A few things are worth understanding as a user: what each connection can reach (a signed-in session, an MCP access key, an AI provider key), and how to switch them off. This page is the short answer to both.',
     ],
@@ -23,7 +23,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
       { label: 'Export and delete', value: 'You can download a full JSON export any time, or delete your account after confirming with an email code.' },
       { label: 'Who can reach your data', value: 'Your login and sessions, any MCP access key you create, and the AI provider you configure (which sees only what you send in a chat). Nobody else, unless you share an export.' },
       { label: 'Phone app lock', value: 'Fingerprint or face lock asks before the app opens; the fallback is your [hidden: stored credential].' },
-      { label: 'Privacy mask', value: 'Hides amounts on screen only — not a lock. See Search, shortcuts and privacy mask.' },
+      { label: 'Privacy mask', value: 'Hides amounts on screen only, not a lock. See Search, shortcuts and privacy mask.' },
       { label: 'Server ownership', value: 'If you self-host, you are the only operator. Nobody else has a copy of your data unless you send an export.' },
     ],
     risks: [
@@ -37,11 +37,11 @@ export const TRUST_FEATURES: GuideFeature[] = [
       web: {
         available: true,
         steps: [
-          { title: 'Step 1 — Review active sessions', detail: 'Open Profile and look at the list of active sessions with their device and last used time. Sign out any device you do not recognise, or sign out all others at once.' },
-          { title: 'Step 2 — Change your [hidden: stored credential]', detail: 'Use Change [hidden: stored credential]. Other sessions are ended so a stolen login stops working.' },
-          { title: 'Step 3 — Manage MCP keys and AI provider keys', detail: 'Open Settings › Connect AI for MCP keys (last used, scopes, revoke) and AI Agent › Configure for provider keys (replace or remove). Revoking a key stops the next call that uses it.' },
-          { title: 'Step 4 — Understand step-up codes', detail: 'When you create an MCP key, switch it to Direct, widen its accounts or reset data, Fynd.Money emails a 6-digit code. Only someone with your email can complete the action.' },
-          { title: 'Step 5 — Export or delete', detail: 'Download a full JSON export from Settings any time. To delete the account, confirm with the email code; deletion removes your ledger from the server.' },
+          { title: 'Step 1, Review active sessions', detail: 'Open Profile and look at the list of active sessions with their device and last used time. Sign out any device you do not recognise, or sign out all others at once.' },
+          { title: 'Step 2, Change your [hidden: stored credential]', detail: 'Use Change [hidden: stored credential]. Other sessions are ended so a stolen login stops working.' },
+          { title: 'Step 3, Manage MCP keys and AI provider keys', detail: 'Open Settings › Connect AI for MCP keys (last used, scopes, revoke) and AI Agent › Configure for provider keys (replace or remove). Revoking a key stops the next call that uses it.' },
+          { title: 'Step 4, Understand step-up codes', detail: 'When you create an MCP key, switch it to Direct, widen its accounts or reset data, Fynd.Money emails a 6-digit code. Only someone with your email can complete the action.' },
+          { title: 'Step 5, Export or delete', detail: 'Download a full JSON export from Settings any time. To delete the account, confirm with the email code; deletion removes your ledger from the server.' },
         ],
       },
       mobile: {
@@ -65,7 +65,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
       { question: 'What does the AI assistant see?', answer: 'Only your own book, only what a question needs, and (when configured) whatever you paste or upload in chat. Chat goes to the AI provider you chose. See The built-in AI assistant for the write policy.' },
     ],
     related: [
-      { label: 'Connect AI tools with MCP — security risks', id: 'mcp' },
+      { label: 'Connect AI tools with MCP, security risks', id: 'mcp' },
       { label: 'Backups, export and restore', id: 'backup' },
       { label: 'Search, shortcuts and privacy mask', id: 'shortcuts-privacy' },
       { label: 'Run Fynd.Money yourself', id: 'self-hosting' },
@@ -95,7 +95,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
       { label: 'Import', value: 'Restores into the signed-in account; existing data with the same ids is replaced or skipped safely. Large files are checked before writing.' },
       { label: 'Spreadsheet exports', value: 'CSV and XLSX from reports for sharing or archiving.' },
       { label: 'Automatic retention', value: 'On the server, old trash, run history, notifications and snapshots are cleaned up after configurable RETENTION_* periods.' },
-      { label: 'On-device phone ledger', value: 'Not on the server — export or move it into an account before uninstalling the app.' },
+      { label: 'On-device phone ledger', value: 'Not on the server, export or move it into an account before uninstalling the app.' },
       { label: 'Before migrating', value: 'Export, keep ENCRYPTION_KEY, and take a database dump (pg_dump) if you run the server yourself.' },
       { label: 'What is not in the JSON', value: 'Uploaded receipt files on local storage and OAuth connections (Google Drive, Telegram) are not inside the JSON. Keep the uploads folder and reconnect storage.' },
     ],
@@ -103,11 +103,11 @@ export const TRUST_FEATURES: GuideFeature[] = [
       web: {
         available: true,
         steps: [
-          { title: 'Step 1 — Export a JSON backup', detail: 'Open Settings and choose Download backup (JSON). The browser downloads a single file — name it with today’s date and keep it somewhere safe.' },
-          { title: 'Step 2 — Export reports for an accountant', detail: 'Open Reports, pick the period and use Export CSV or XLSX for the statement you need. These files are for reading, not for restoring.' },
-          { title: 'Step 3 — Restore or move', detail: 'On the target account open Settings, choose Import backup and pick the JSON file. Review the summary (counts by section) before confirming; the app validates before writing and stops on malformed data.' },
-          { title: 'Step 4 — Check after restoring', detail: 'Open a report from the same period and compare totals with the old account, and check accounts and budgets lists. Re-enter AI keys or reconnect storage if the ENCRYPTION_KEY changed.' },
-          { title: 'Step 5 — Server backup (self-hosted)', detail: 'Schedule pg_dump against your database and copy the file off the server, plus the uploads folder if receipts are on disk. Keep ENCRYPTION_KEY and JWT_SECRET somewhere equally safe.' },
+          { title: 'Step 1, Export a JSON backup', detail: 'Open Settings and choose Download backup (JSON). The browser downloads a single file, name it with today’s date and keep it somewhere safe.' },
+          { title: 'Step 2, Export reports for an accountant', detail: 'Open Reports, pick the period and use Export CSV or XLSX for the statement you need. These files are for reading, not for restoring.' },
+          { title: 'Step 3, Restore or move', detail: 'On the target account open Settings, choose Import backup and pick the JSON file. Review the summary (counts by section) before confirming; the app validates before writing and stops on malformed data.' },
+          { title: 'Step 4, Check after restoring', detail: 'Open a report from the same period and compare totals with the old account, and check accounts and budgets lists. Re-enter AI keys or reconnect storage if the ENCRYPTION_KEY changed.' },
+          { title: 'Step 5, Server backup (self-hosted)', detail: 'Schedule pg_dump against your database and copy the file off the server, plus the uploads folder if receipts are on disk. Keep ENCRYPTION_KEY and JWT_SECRET somewhere equally safe.' },
         ],
       },
       mobile: {
@@ -135,7 +135,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
     ],
     developer: {
       endpoints: ['GET /api/user/export', 'POST /api/user/import'],
-      files: ['backend/src/routes/user_data.ts', 'backend/src/lib/retention.ts'],
+      files: ['backend/src/routes/user_data.ts', 'backend/src/services/retention.ts'],
     },
     keywords: ['backup', 'export', 'import', 'restore', 'json', 'csv', 'xlsx', 'move server'],
   },
@@ -146,7 +146,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
     eyebrow: 'For the terminally curious',
     intro: [
       'You can run the whole of Fynd.Money on your own computer or a small server: a PostgreSQL database, the API and background jobs, and the website. On a laptop it is a few copy-paste commands; on a server you add HTTPS through a reverse proxy.',
-      'You do not need to do this to use Fynd.Money — the hosted website and phone app work without it. This section is here in case you want full control of your data.',
+      'You do not need to do this to use Fynd.Money, the hosted website and phone app work without it. This section is here in case you want full control of your data.',
       'Below, lines starting with $ are commands to type in a terminal (the window where you type text commands). Copy one line at a time and press Enter.',
     ],
     example:
@@ -189,7 +189,7 @@ npm run dev
 # Open http://localhost:5173`,
       },
       {
-        label: '5. Optional demo data (deletes existing rows first — disposable database only)',
+        label: '5. Optional demo data (deletes existing rows first, disposable database only)',
         code: `cd backend
 node prisma/seed-demo.mjs`,
       },
@@ -215,7 +215,7 @@ TRUST_PROXY=1  when running behind Caddy, Nginx, Cloudflare or CapRover`,
       },
       {
         label: '8. HTTPS with Caddy (simplest reverse proxy)',
-        code: `# /etc/caddy/Caddyfile — replace money.example.com with your domain
+        code: `# /etc/caddy/Caddyfile, replace money.example.com with your domain
 money.example.com {
   reverse_proxy 127.0.0.1:3000
 }
@@ -245,14 +245,14 @@ money.example.com {
         available: true,
         headline: 'Step by step: host it yourself',
         steps: [
-          { title: 'Step 1 — Prepare the machine', detail: 'On a laptop or small server install Node.js 20 or newer and PostgreSQL 15 (or Docker). For internet use you also need a domain name pointing at the server and ports 80 and 443 open.' },
-          { title: 'Step 2 — Get the code', detail: 'Download the project folder (git clone the repository or unpack the download) and open a terminal in it. Lines prefixed with $ are commands to type.' },
-          { title: 'Step 3 — Create the database', detail: 'Run createdb fynd_money, or start the Postgres container from example 1. Copy its address into DATABASE_URL in backend/.env.' },
-          { title: 'Step 4 — Configure backend/.env', detail: 'Copy backend/.env.example to backend/.env, then generate two different secrets with openssl rand -hex 32 for JWT_SECRET and ENCRYPTION_KEY. Fill DATABASE_URL, and for a production server also NODE_ENV=production and the SMTP settings. Example 7 explains each field.' },
-          { title: 'Step 5 — Install and start the backend', detail: 'Run npm install, npx prisma generate, npx prisma db push, then npm run dev. Check curl http://localhost:3005/api/health returns an OK status.' },
-          { title: 'Step 6 — Start the website', detail: 'In a second terminal run npm install and npm run dev in frontend, then open http://localhost:5173. The first sign-up becomes the owner when ALLOW_SIGNUP is set to first-user-only.' },
-          { title: 'Step 7 — Put it behind HTTPS', detail: 'On a server use the Docker image (example 6) or npm run build and node dist/index.js, then a reverse proxy such as Caddy (example 8). Set PUBLIC_URL, APP_URL, FRONTEND_URL and TRUST_PROXY=1 so sign-in, MCP and Google callbacks use the right address.' },
-          { title: 'Step 8 — Make it an app and add backups', detail: 'Open the site in Chrome and choose Install, or Add to Home Screen on iPhone. Schedule the pg_dump cron job from example 9 and copy the backups somewhere off the server.' },
+          { title: 'Step 1, Prepare the machine', detail: 'On a laptop or small server install Node.js 20 or newer and PostgreSQL 15 (or Docker). For internet use you also need a domain name pointing at the server and ports 80 and 443 open.' },
+          { title: 'Step 2, Get the code', detail: 'Download the project folder (git clone the repository or unpack the download) and open a terminal in it. Lines prefixed with $ are commands to type.' },
+          { title: 'Step 3, Create the database', detail: 'Run createdb fynd_money, or start the Postgres container from example 1. Copy its address into DATABASE_URL in backend/.env.' },
+          { title: 'Step 4, Configure backend/.env', detail: 'Copy backend/.env.example to backend/.env, then generate two different secrets with openssl rand -hex 32 for JWT_SECRET and ENCRYPTION_KEY. Fill DATABASE_URL, and for a production server also NODE_ENV=production and the SMTP settings. Example 7 explains each field.' },
+          { title: 'Step 5, Install and start the backend', detail: 'Run npm install, npx prisma generate, npx prisma db push, then npm run dev. Check curl http://localhost:3005/api/health returns an OK status.' },
+          { title: 'Step 6, Start the website', detail: 'In a second terminal run npm install and npm run dev in frontend, then open http://localhost:5173. The first sign-up becomes the owner when ALLOW_SIGNUP is set to first-user-only.' },
+          { title: 'Step 7, Put it behind HTTPS', detail: 'On a server use the Docker image (example 6) or npm run build and node dist/index.js, then a reverse proxy such as Caddy (example 8). Set PUBLIC_URL, APP_URL, FRONTEND_URL and TRUST_PROXY=1 so sign-in, MCP and Google callbacks use the right address.' },
+          { title: 'Step 8, Make it an app and add backups', detail: 'Open the site in Chrome and choose Install, or Add to Home Screen on iPhone. Schedule the pg_dump cron job from example 9 and copy the backups somewhere off the server.' },
         ],
       },
       mobile: {
@@ -324,18 +324,18 @@ money.example.com {
     facts: [
       { label: 'Paise', value: 'One hundredth of a rupee. Fynd.Money stores every amount as whole paise so nothing is lost to rounding.' },
       { label: 'Ledger', value: 'The complete record of all transactions, like a notebook of every movement of money.' },
-      { label: 'Ledger account', value: 'An account in the ledger that money is posted to. In Fynd.Money every account you add — each bank account, cash wallet, card, loan or investment — is its own ledger account with its own balance, and so is each expense ledger such as Swiggy or Zomato. A transaction writes to two of them so the books balance.' },
+      { label: 'Ledger account', value: 'An account in the ledger that money is posted to. In Fynd.Money every account you add, each bank account, cash wallet, card, loan or investment, is its own ledger account with its own balance, and so is each expense ledger such as Swiggy or Zomato. A transaction writes to two of them so the books balance.' },
       { label: 'Category', value: 'A group of ledger accounts with the same purpose. Several bank ledgers can sit under Savings; a Swiggy ledger and a Zomato ledger can both sit under Food. Fynd.Money provides predefined categories (each with a purpose, some locked because a feature reads them) and you can create your own.' },
       { label: 'Opening balance', value: 'The balance a ledger already had on the day you started using Fynd.Money. It is balanced against an equity ledger called Opening Balance so the books start balanced.' },
       { label: 'Chart of accounts', value: 'The full list of all your ledger accounts and the categories that group them, under Accounts / Chart of accounts.' },
       { label: 'Double-entry', value: 'The rule that every transaction has two sides: where money came from and where it went. It keeps balances and reports correct.' },
       { label: 'Debit and credit', value: 'Two sides of a ledger line. For an expense category, the debit is the spending; for your bank account, the credit is money leaving.' },
-      { label: 'Journal entry', value: 'The two-sided record behind every transaction — the part Fynd.Money writes for you when you fill the simple form.' },
+      { label: 'Journal entry', value: 'The two-sided record behind every transaction, the part Fynd.Money writes for you when you fill the simple form.' },
       { label: 'Transfer', value: 'Moving money between two of your own ledgers. It changes both balances but is not income or an expense.' },
       { label: 'Asset and liability', value: 'An asset is something you own (bank balance, investment); a liability is something you owe (loan, credit card balance).' },
       { label: 'Net worth', value: 'Everything you own minus everything you owe.' },
       { label: 'Budget', value: 'A spending limit for a category over a period, such as ₹12,000 for Food this month.' },
-      { label: 'Budget plan', value: 'A plan that divides income across categories before the month starts — fixed, percentage of income, zero-based or envelope.' },
+      { label: 'Budget plan', value: 'A plan that divides income across categories before the month starts, fixed, percentage of income, zero-based or envelope.' },
       { label: 'Envelope', value: 'A budgeting style where each category gets a fixed pot of money, and unspent money can carry to next month.' },
       { label: 'Goal', value: 'A savings target with an amount and optional date; contributions show progress towards it.' },
       { label: 'Recurring', value: 'A bill, salary or transfer that repeats on a schedule and is recorded automatically.' },
@@ -347,8 +347,8 @@ money.example.com {
       { label: 'FinScript', value: 'Fynd.Money’s small automation language for scheduled or event-driven scripts.' },
       { label: 'Cron', value: 'A short five-part code for a schedule, read as minute, hour, day of month, month, day of week. For example 0 9 * * 1 means 09:00 on Mondays.' },
       { label: 'Webhook', value: 'A web address that another program can call to start something, such as running an automation.' },
-      { label: 'MCP', value: 'Model Context Protocol — a standard that lets AI apps use tools such as Fynd.Money’s accounts and transactions.' },
-      { label: 'MCP client', value: 'The AI app that connects to Fynd.Money’s MCP server — for example Claude Desktop, Claude Code, Cursor, ChatGPT connectors or Muse.' },
+      { label: 'MCP', value: 'Model Context Protocol, a standard that lets AI apps use tools such as Fynd.Money’s accounts and transactions.' },
+      { label: 'MCP client', value: 'The AI app that connects to Fynd.Money’s MCP server, for example Claude Desktop, Claude Code, Cursor, ChatGPT connectors or Muse.' },
       { label: 'Access key (MCP token)', value: 'A secret string you create in Settings › Connect AI that lets one AI client use Fynd.Money. It has scopes, a write mode, limited accounts and an expiry.' },
       { label: 'Tool pack', value: 'A group of related MCP tools (budgets, reports…) that you can allow or block for a key.' },
       { label: 'AI provider key', value: 'The API key from Gemini, OpenRouter, OpenAI, Anthropic and similar that lets the built-in AI assistant use that provider. Stored encrypted on your server.' },
@@ -356,7 +356,7 @@ money.example.com {
       { label: 'API', value: 'Application Programming Interface: the set of addresses a program can call to read or write data.' },
       { label: 'Token / API key', value: 'A secret [hidden: stored credential] for a program instead of a person. Treat it like your [hidden: stored credential].' },
       { label: 'Tax regime', value: 'One of the two Indian income-tax rule sets (old and new). The Tax page compares them.' },
-      { label: 'TDS', value: 'Tax deducted at source — tax already taken out by a payer (for example an employer) before money reaches you.' },
+      { label: 'TDS', value: 'Tax deducted at source, tax already taken out by a payer (for example an employer) before money reaches you.' },
       { label: 'Capital gains', value: 'The profit from selling an investment for more than it cost. Shown in the Tax page from your sell trades.' },
       { label: 'Self-hosting', value: 'Running an app on a computer or server you control instead of someone else’s.' },
       { label: 'Docker', value: 'A way to package and run software with everything it needs in one box.' },
@@ -387,7 +387,7 @@ money.example.com {
       { problem: 'A number or balance looks wrong', fix: 'Open Reports › Trial balance for the period. If it balances, a transaction or opening balance is probably mis-typed; check the account’s recent entries and its opening balance.' },
       { problem: 'My budget bar is not moving', fix: 'Budgets only count posted transactions in that category for the chosen month. Check the period selector, the category and whether the entry is still a draft.' },
       { problem: 'Two bank accounts show as one balance', fix: 'Each bank account must be its own ledger under the Savings category. See Ledgers, accounts and categories explained.' },
-      { problem: 'A transfer increased my spending', fix: 'It was probably saved as an Expense. Delete it and record it again with type Transfer — neither income nor expense is created.' },
+      { problem: 'A transfer increased my spending', fix: 'It was probably saved as an Expense. Delete it and record it again with type Transfer, neither income nor expense is created.' },
       { problem: 'My investment gain or net worth looks wrong', fix: 'Check the buy/sell trades and the current price of each holding. A buy should move money from a bank ledger to the investment ledger with the same value.' },
       { problem: 'Phone and website show different data', fix: 'Both must be signed in to the same account and pointed at the same server. On-device mode does not sync; pull to refresh on the phone.' },
       { problem: 'An AI tool connected by MCP gets an error', fix: 'Check the key is not expired or revoked, the header says Authorization: Bearer, and the URL ends in /mcp. Read-only keys cannot write; drafts need posting in Fynd.Money.' },
@@ -396,12 +396,12 @@ money.example.com {
       { problem: 'An imported statement looks short', fix: 'Rows that duplicate existing transactions or repeat in the file are skipped, and you can ignore rows. Check the skipped count in the preview.' },
       { problem: 'A recurring bill or automation did not run', fix: 'Check the rule is active and its next date. Look at the automation run history for the error; jobs do not run while the self-hosted server is switched off, and catch up when it starts.' },
       { problem: 'A receipt upload fails', fix: 'On Fynd.Money storage the platform limit is 50 MB per file. Switch to Google Drive or Telegram for larger files.' },
-      { problem: 'I deleted something permanently by mistake', fix: 'If it was still in Trash it can be restored. Once Trash is emptied it cannot be undone — restore your latest JSON backup into a fresh account to recover older entries.' },
+      { problem: 'I deleted something permanently by mistake', fix: 'If it was still in Trash it can be restored. Once Trash is emptied it cannot be undone, restore your latest JSON backup into a fresh account to recover older entries.' },
       { problem: 'The page shows an old version after an update', fix: 'Reload with a hard refresh (Ctrl/Cmd + Shift + R) or close and reopen the installed app.' },
       { problem: 'I need to move to another server', fix: 'Download a JSON backup, keep ENCRYPTION_KEY with it, install on the new server and import. Reconnect storage and AI keys after the move.' },
     ],
     faq: [
-      { question: 'I still have a problem — what should I include?', answer: 'The page where it happened, the exact message text, the time (with time zone), whether it happens on web and phone, and — if you self-host — the relevant backend log lines without any secrets.' },
+      { question: 'I still have a problem, what should I include?', answer: 'The page where it happened, the exact message text, the time (with time zone), whether it happens on web and phone, and, if you self-host, the relevant backend log lines without any secrets.' },
     ],
     related: [
       { label: 'Backups, export and restore', id: 'backup' },

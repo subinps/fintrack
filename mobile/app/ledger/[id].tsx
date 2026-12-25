@@ -39,8 +39,10 @@ export default function LedgerScreen() {
   const { colors, locale } = useTheme();
   const accountId = Number(id);
 
-  const { data: accounts } = useGetAccounts();
+  const { data: accounts, isLoading: accountsLoading } = useGetAccounts();
   const account = accounts?.find((entry) => entry.id === accountId);
+  // Deleted or archived elsewhere: do not strand the user on an empty ledger.
+  const accountMissing = !accountsLoading && accounts !== undefined && !account;
   const { data: ledger, isLoading, error, isRefetching, refetch } = useGetLedger(accountId);
 
   const isCreditNormal = account?.type === 'LIABILITY' || account?.type === 'INCOME';
@@ -104,7 +106,15 @@ export default function LedgerScreen() {
         ) : null
       }
       empty={
-        error ? (
+        accountMissing ? (
+          <EmptyState
+            icon="wallet-outline"
+            title="This account no longer exists"
+            body="It may have been deleted or archived. Your other accounts are unchanged."
+            actionLabel="Back to accounts"
+            onAction={() => router.replace('/(tabs)/accounts')}
+          />
+        ) : error ? (
           <ErrorState message="Could not load ledger entries." onRetry={() => void refetch()} />
         ) : isLoading ? (
           <SkeletonList rows={6} />

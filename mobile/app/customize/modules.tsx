@@ -85,6 +85,7 @@ export default function CustomizeModulesScreen() {
               }}
               trailing={
                 <Switch
+                  accessibilityLabel={`${mod.title} module`}
                   value={on}
                   onValueChange={(next) => {
                     void selectionHaptic();

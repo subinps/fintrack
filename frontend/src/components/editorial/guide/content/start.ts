@@ -8,7 +8,7 @@ export const START_FEATURES: GuideFeature[] = [
     eyebrow: 'Five small steps, then you are running',
     intro: [
       'Fynd.Money is a personal book-keeping app: you tell it what you earned, what you spent and what you saved, and it keeps the records, totals and reports so you do not have to. You open it in a web browser or as an app on your phone; both show the same data for your login.',
-      'This page walks you through the very first session in order. Each step tells you what to click, what to type and what you should see afterwards. If a word is unfamiliar — ledger, category, opening balance — follow the inline link to the section that explains it.',
+      'This page walks you through the very first session in order. Each step tells you what to click, what to type and what you should see afterwards. If a word is unfamiliar, ledger, category, opening balance, follow the inline link to the section that explains it.',
       'You do not need any setup to finish this page. Everything below works on a free account in a browser; the phone app works the same way once you install it and sign in.',
     ],
     requirement:
@@ -27,7 +27,7 @@ export const START_FEATURES: GuideFeature[] = [
           {
             title: 'Create your account',
             detail:
-              'Open the website and choose Sign up. Enter your name, email and a password you do not use anywhere else, then submit. If Continue with Google is shown, you can use it instead — you still get your own private ledger.',
+              'Open the website and choose Sign up. Enter your name, email and a password you do not use anywhere else, then submit. If Continue with Google is shown, you can use it instead, you still get your own private ledger.',
             see: 'Fynd.Money asks for a 6-digit code sent to your email. Type it to confirm the address.',
           },
           {
@@ -40,7 +40,7 @@ export const START_FEATURES: GuideFeature[] = [
           {
             title: 'Add your first ledger (a bank account or a cash wallet)',
             detail:
-              'Open Accounts and choose Add account. Pick the type — for example Savings for a bank account or Cash for the cash in your pocket — give it a name like “HDFC Salary” or “Pocket cash”, and enter today’s balance in Opening balance. The opening balance is the amount already in that account today; you are not recording history, just the starting point.',
+              'Open Accounts and choose Add account. Pick the type, for example Savings for a bank account or Cash for the cash in your pocket, give it a name like “HDFC Salary” or “Pocket cash”, and enter today’s balance in Opening balance. The opening balance is the amount already in that account today; you are not recording history, just the starting point.',
             see: 'Accounts now lists your ledger with its balance, and it is grouped under the category you picked (for example Savings).',
             links: [
               { label: 'What is a ledger, and how categories group them', id: 'accounts-categories' },
@@ -76,7 +76,7 @@ export const START_FEATURES: GuideFeature[] = [
           },
         ],
         after:
-          'That is the whole loop: a ledger to hold money, a transaction to move it, a budget to limit a category and a goal to save towards. Everything else — recurring bills, statement import, reports, tax, automations — builds on these four habits. If you want to try the AI assistant or connect an AI tool by MCP, do that later in the “Automate and AI” group; it is optional.',
+          'That is the whole loop: a ledger to hold money, a transaction to move it, a budget to limit a category and a goal to save towards. Everything else, recurring bills, statement import, reports, tax, automations, builds on these four habits. If you want to try the AI assistant or connect an AI tool by MCP, do that later in the “Automate and AI” group; it is optional.',
       },
       mobile: {
         available: true,
@@ -114,7 +114,7 @@ export const START_FEATURES: GuideFeature[] = [
           },
         ],
         after:
-          'The phone app records to the same ledger as the website, so anything you type on one shows on the other. If you are using the private on-device ledger instead of an account, the data stays on that phone — read the mobile section before switching.',
+          'The phone app records to the same ledger as the website, so anything you type on one shows on the other. If you are using the private on-device ledger instead of an account, the data stays on that phone, read the mobile section before switching.',
       },
     },
     troubleshooting: [
@@ -160,23 +160,23 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'Double-entry, in plain words',
     intro: [
-      'Most expense apps keep one list of spends. Fynd.Money keeps proper books: every transaction is recorded twice — once where the money came from and once where it went — so the totals always add up. This is called double-entry book-keeping, and it is the same idea a shop or an accountant uses.',
+      'Most expense apps keep one list of spends. Fynd.Money keeps proper books: every transaction is recorded twice, once where the money came from and once where it went, so the totals always add up. This is called double-entry book-keeping, and it is the same idea a shop or an accountant uses.',
       'In plain words: when you pay ₹200 for lunch from your bank account, the bank account goes down by ₹200 and “Food” goes up by ₹200. Nothing appears from nowhere and nothing disappears. That is why a report can tell you both how much is left in the bank and how much you spent on food, from the same entry.',
-      'You never have to type two lines yourself. You fill in the normal form (amount, from which ledger, which category) and Fynd.Money writes both sides — called a journal entry — behind the scenes.',
+      'You never have to type two lines yourself. You fill in the normal form (amount, from which ledger, which category) and Fynd.Money writes both sides, called a journal entry, behind the scenes.',
     ],
     example:
-      'Dev pays ₹1,200 rent from his HDFC Salary bank ledger. Fynd.Money records: HDFC Salary −₹1,200 (an asset goes down) and Rent +₹1,200 (an expense goes up). The next day he moves ₹5,000 from HDFC Salary to his SBI Savings ledger. That is a transfer: HDFC Salary −₹5,000, SBI Savings +₹5,000. No expense is created, because nothing left his pocket — it only moved between two of his own ledgers.',
+      'Dev pays ₹1,200 rent from his HDFC Salary bank ledger. Fynd.Money records: HDFC Salary −₹1,200 (an asset goes down) and Rent +₹1,200 (an expense goes up). The next day he moves ₹5,000 from HDFC Salary to his SBI Savings ledger. That is a transfer: HDFC Salary −₹5,000, SBI Savings +₹5,000. No expense is created, because nothing left his pocket, it only moved between two of his own ledgers.',
     facts: [
       { label: 'Account = ledger', value: 'Every place money sits or is spent is a ledger: a bank account, a cash wallet, a credit card, a loan or an expense bucket like Rent.' },
       { label: 'Category = a group of ledgers', value: 'Ledgers are grouped into categories for reporting. “Food” groups ledgers such as Zomato and Swiggy; “Savings” groups your bank ledgers. See Ledgers, accounts and categories explained.' },
       { label: 'Five types', value: 'Every category and ledger belongs to one of five types: Asset (what you own), Liability (what you owe), Income, Expense and Equity (your opening balances and capital).' },
       { label: 'Balanced by design', value: 'Every entry debits one ledger and credits another for the same amount, so the trial balance always has equal totals.' },
-      { label: 'Reports for free', value: 'Because the books are double-entry, Fynd.Money can build a real profit-and-loss statement, balance sheet and cash flow — not just a pie chart.' },
+      { label: 'Reports for free', value: 'Because the books are double-entry, Fynd.Money can build a real profit-and-loss statement, balance sheet and cash flow, not just a pie chart.' },
       { label: 'You can still just add a spend', value: 'The simple form hides the second line. You only meet the full journal entries if you open a transaction’s details.' },
     ],
     diagram: {
       title: 'One ₹1,200 rent payment, written twice',
-      caption: 'The form writes both sides for you. The expense side is a ledger too — grouped under the Rent category.',
+      caption: 'The form writes both sides for you. The expense side is a ledger too, grouped under the Rent category.',
       nodes: [
         { label: 'You fill the form', detail: '₹1,200 · from HDFC Salary · category Rent' },
         { label: 'Asset side', detail: 'HDFC Salary (Asset › Savings) −₹1,200' },
@@ -190,7 +190,7 @@ export const START_FEATURES: GuideFeature[] = [
         steps: [
           {
             title: 'See it for yourself',
-            detail: 'Record any expense, then open the transaction and look for the entry lines or the details view. You will see the two sides — the ledger that went down and the category/ledger that went up.',
+            detail: 'Record any expense, then open the transaction and look for the entry lines or the details view. You will see the two sides, the ledger that went down and the category/ledger that went up.',
           },
           {
             title: 'Check the books are sound',
@@ -216,7 +216,7 @@ export const START_FEATURES: GuideFeature[] = [
       },
       {
         question: 'Why is my ₹5,000 transfer not counted as an expense?',
-        answer: 'Because your money only moved between two of your own ledgers. Spending is counted when money goes to an expense category — see the transfer example above.',
+        answer: 'Because your money only moved between two of your own ledgers. Spending is counted when money goes to an expense category, see the transfer example above.',
       },
       {
         question: 'What is equity / opening balance?',
@@ -237,15 +237,15 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'Accounts are ledgers; categories group them',
     intro: [
-      'In Fynd.Money, “account” and “ledger” mean the same thing: one real place where money sits or is spent, with its own name and balance. Every bank account you own is its own ledger, every cash wallet is its own ledger, and every expense bucket you want to track separately — Zomato, Swiggy, petrol — can be its own ledger too.',
+      'In Fynd.Money, “account” and “ledger” mean the same thing: one real place where money sits or is spent, with its own name and balance. Every bank account you own is its own ledger, every cash wallet is its own ledger, and every expense bucket you want to track separately, Zomato, Swiggy, petrol, can be its own ledger too.',
       'A category is a group of ledgers. You might have two bank ledgers, “HDFC Salary” and “SBI Joint”, and you group both of them under the Savings category. You might have two expense ledgers, “Zomato” and “Swiggy”, and group both under the Food category. The category is what budgets and reports talk about; the ledger is where the money actually is.',
       'So the shape is always: type → category → ledger. For example: Asset → Savings → HDFC Salary; or Expense → Food → Zomato. You create the ledgers, and Fynd.Money groups them into categories so totals make sense.',
       'Fynd.Money comes with a set of predefined categories and ledgers so you can start immediately. Some of the predefined categories are special: features such as investments, loans, credit cards and split groups look for them by name, so they cannot be renamed or deleted (you can still add more ledgers under them). The rest are ordinary and you can rename, delete or add your own.',
     ],
     example:
-      'Meera has two bank accounts and a cash box. She creates three ledgers: “HDFC Salary” (under the predefined Savings category), “SBI Joint” (also under Savings) and “Home cash” (under Cash). When she orders food, she records the expense from “HDFC Salary” and picks the Food category. Later she adds two ledgers of her own under Food — “Zomato” and “Swiggy” — so she can see separately how much each app costs her each month, while the Food budget still shows their combined total.',
+      'Meera has two bank accounts and a cash box. She creates three ledgers: “HDFC Salary” (under the predefined Savings category), “SBI Joint” (also under Savings) and “Home cash” (under Cash). When she orders food, she records the expense from “HDFC Salary” and picks the Food category. Later she adds two ledgers of her own under Food, “Zomato” and “Swiggy”, so she can see separately how much each app costs her each month, while the Food budget still shows their combined total.',
     requirement:
-      'Nothing to create categories first — the predefined set is already there. You only need the name of a real bank account, wallet or expense you want to track separately.',
+      'Nothing to create categories first, the predefined set is already there. You only need the name of a real bank account, wallet or expense you want to track separately.',
     facts: [
       { label: 'Account = ledger', value: 'One real place money sits or is spent. Two bank accounts are two ledgers; two food apps can be two expense ledgers.' },
       { label: 'Category = group of ledgers', value: 'The heading that reports and budgets total by. “Savings” groups bank ledgers; “Food” groups Zomato, Swiggy and any other food ledger you add.' },
@@ -254,16 +254,16 @@ export const START_FEATURES: GuideFeature[] = [
       { label: 'Custom categories', value: 'You can add a category of your own at any time under any type, then put ledgers under it.' },
       { label: 'Opening balance', value: 'The amount already in a ledger on the day you start. Enter today’s real balance and Fynd.Money balances it against Opening Balance (equity) automatically.' },
       { label: 'Archiving vs deleting', value: 'A ledger that is no longer used should be archived rather than deleted, so old transactions still show a name.' },
-      { label: 'Mobile', value: 'The phone uses the same ledgers and categories as the website — they are stored on the server, not per device.' },
+      { label: 'Mobile', value: 'The phone uses the same ledgers and categories as the website, they are stored on the server, not per device.' },
     ],
     diagram: {
       title: 'Type → category → ledger',
       caption: 'Categories are headings; ledgers are the things with a balance. Two bank accounts sit under Savings, and Zomato and Swiggy sit under Food.',
       nodes: [
         { label: 'Type: Asset', detail: 'Things you own: bank, cash, investments' },
-        { label: 'Category: Savings', detail: 'The group — Fynd.Money’s predefined liquid-cash category' },
+        { label: 'Category: Savings', detail: 'The group, Fynd.Money’s predefined liquid-cash category' },
         { label: 'Ledgers: HDFC Salary · SBI Joint', detail: 'Each has its own balance and appears separately' },
-        { label: 'Type: Expense → Food', detail: 'Its ledgers: Zomato · Swiggy — the Food budget adds both' },
+        { label: 'Type: Expense → Food', detail: 'Its ledgers: Zomato · Swiggy, the Food budget adds both' },
       ],
     },
     setupHeading: 'Step by step: add ledgers and custom categories',
@@ -273,38 +273,38 @@ export const START_FEATURES: GuideFeature[] = [
         headline: 'In the browser',
         steps: [
           {
-            title: 'Step 1 — Add your first ledger',
+            title: 'Step 1, Add your first ledger',
             detail:
               'Open Accounts and choose Add account. Pick the type: Savings or Current for bank accounts, Cash for money in hand, Wallet for UPI wallets. Type the name (for example “HDFC Salary”). Enter today’s balance in Opening balance and, if you want, the date you are starting from. Save.',
             see: 'The ledger appears in Accounts under its category, with a balance equal to the opening balance.',
             links: [{ label: 'Why opening balance exists', id: 'what-is-fynd-money' }],
           },
           {
-            title: 'Step 2 — Add your second bank account under the same category',
+            title: 'Step 2, Add your second bank account under the same category',
             detail:
-              'Choose Add account again, keep the type Savings, name it “SBI Joint”, enter its own opening balance and save. Both ledgers now sit under the same Savings category — they are separate ledgers, not one combined number.',
+              'Choose Add account again, keep the type Savings, name it “SBI Joint”, enter its own opening balance and save. Both ledgers now sit under the same Savings category, they are separate ledgers, not one combined number.',
             see: 'Accounts lists both bank ledgers; the Savings category total is the sum of the two.',
           },
           {
-            title: 'Step 3 — Add a cash wallet',
+            title: 'Step 3, Add a cash wallet',
             detail:
               'Choose Add account, type Cash, name it “Pocket cash” and enter the cash you have with you. Cash spending from this ledger will not disturb your bank ledger.',
             see: 'A separate cash ledger with its own balance. Transfers from the bank to cash are recorded with type Transfer, not as expenses.',
           },
           {
-            title: 'Step 4 — Create a custom category (optional)',
+            title: 'Step 4, Create a custom category (optional)',
             detail:
-              'Open Accounts or Categories (under the ledger tools) and choose Add category. Pick the type — Expense for spending, Income for earnings, Asset or Liability for balance-sheet groups — type the name (for example “Eating out”), and save. If you want to replace a predefined category, you can rename a normal (unlocked) one instead.',
+              'Open Accounts or Categories (under the ledger tools) and choose Add category. Pick the type, Expense for spending, Income for earnings, Asset or Liability for balance-sheet groups, type the name (for example “Eating out”), and save. If you want to replace a predefined category, you can rename a normal (unlocked) one instead.',
             see: 'The new category appears in the list and is offered whenever you record a transaction or budget.',
           },
           {
-            title: 'Step 5 — Put ledgers under your custom category',
+            title: 'Step 5, Put ledgers under your custom category',
             detail:
-              'Edit the category and add ledgers to it — or create a transaction from the new category. For meals, two ledgers work well: create “Zomato” and “Swiggy” as expense ledgers under Food or under your custom “Eating out” category.',
+              'Edit the category and add ledgers to it, or create a transaction from the new category. For meals, two ledgers work well: create “Zomato” and “Swiggy” as expense ledgers under Food or under your custom “Eating out” category.',
             see: 'When you record an expense and pick Zomato, the Food (or Eating out) total in reports and budgets includes it.',
           },
           {
-            title: 'Step 6 — Check the grouping in reports',
+            title: 'Step 6, Check the grouping in reports',
             detail:
               'Open Reports › Profit and loss for this month. Income and expense categories show the totals of every ledger inside them. Open the category to see the ledgers underneath.',
             see: 'You can tell from the report which category is expensive and, inside it, which ledger (Zomato vs Swiggy) causes it.',
@@ -344,7 +344,7 @@ export const START_FEATURES: GuideFeature[] = [
       },
       {
         problem: 'A transfer from the bank to cash shows as spending',
-        fix: 'It was saved as an Expense. Delete it and record it again with type Transfer — from the bank ledger to the cash ledger.',
+        fix: 'It was saved as an Expense. Delete it and record it again with type Transfer, from the bank ledger to the cash ledger.',
       },
       {
         problem: 'My custom category is missing from budgets',
@@ -354,7 +354,7 @@ export const START_FEATURES: GuideFeature[] = [
     faq: [
       {
         question: 'What is the difference between an account and a category again?',
-        answer: 'An account (ledger) is one real place money is or was spent — “HDFC Salary” or “Zomato”. A category is a heading that groups ledgers — “Savings” or “Food”. Budgets and reports total by category; balances live on ledgers.',
+        answer: 'An account (ledger) is one real place money is or was spent, “HDFC Salary” or “Zomato”. A category is a heading that groups ledgers, “Savings” or “Food”. Budgets and reports total by category; balances live on ledgers.',
       },
       {
         question: 'Can I have several ledgers in the same category?',
@@ -384,7 +384,7 @@ export const START_FEATURES: GuideFeature[] = [
       summary:
         'The predefined catalog lives in backend/src/lib/categories.ts; entries with a `feature` field are locked. Ledgers are Account rows whose subType is the canonical category key.',
       endpoints: ['GET /api/accounts', 'POST /api/accounts', 'GET /api/categories', 'POST /api/categories', 'PATCH /api/categories/:id'],
-      files: ['backend/src/lib/categories.ts', 'backend/src/lib/default-categories.ts', 'frontend/src/components/AccountsTab.tsx', 'frontend/src/components/CategoriesDialog.tsx'],
+      files: ['backend/src/lib/categories.ts', 'backend/src/lib/default-categories.ts', 'frontend/src/components/BankAccountsTab.tsx', 'frontend/src/components/ChartOfAccountsTab.tsx'],
     },
     keywords: ['ledger', 'account', 'category', 'categories', 'chart of accounts', 'opening balance', 'group', 'sub category', 'predefined', 'custom category', 'savings', 'food', 'zomato', 'swiggy'],
   },
@@ -394,12 +394,12 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'The one habit that runs everything',
     intro: [
-      'A transaction is one money event: you paid someone, someone paid you, or you moved money between two of your own ledgers. Recording it takes a few seconds, and it is the habit everything else in Fynd.Money builds on — budgets, reports, net worth and tax simply read what you record.',
-      'Every expense needs two things: the ledger the money left from, and the expense category (or ledger) it was spent on. The ledger answers “where did the money leave from?” and the category answers “what was it spent on?”. Income needs the ledger that received the money and an income category. A transfer needs two ledgers — the one it left and the one it arrived in — and no category, because nothing was earned or spent.',
-      'If you are not sure a word here — ledger, category, draft — means what you think, follow the links; the first-time walkthrough shows the same steps with a real example.',
+      'A transaction is one money event: you paid someone, someone paid you, or you moved money between two of your own ledgers. Recording it takes a few seconds, and it is the habit everything else in Fynd.Money builds on, budgets, reports, net worth and tax simply read what you record.',
+      'Every expense needs two things: the ledger the money left from, and the expense category (or ledger) it was spent on. The ledger answers “where did the money leave from?” and the category answers “what was it spent on?”. Income needs the ledger that received the money and an income category. A transfer needs two ledgers, the one it left and the one it arrived in, and no category, because nothing was earned or spent.',
+      'If you are not sure a word here, ledger, category, draft, means what you think, follow the links; the first-time walkthrough shows the same steps with a real example.',
     ],
     example:
-      'Ravi buys groceries for ₹1,840 on his HDFC Salary debit card. He opens Transactions, taps +, keeps Expense, types 1840, chooses “HDFC Salary” as the ledger, “Groceries” as the category, adds the note “BigBasket weekly” and saves. Later his friend repays ₹500 for a shared dinner: he records an Income of ₹500 to HDFC Salary under Refund. On the 1st he moves ₹10,000 to SBI Joint as a Transfer — his bank balance goes down, SBI goes up, and his spending total does not change.',
+      'Ravi buys groceries for ₹1,840 on his HDFC Salary debit card. He opens Transactions, taps +, keeps Expense, types 1840, chooses “HDFC Salary” as the ledger, “Groceries” as the category, adds the note “BigBasket weekly” and saves. Later his friend repays ₹500 for a shared dinner: he records an Income of ₹500 to HDFC Salary under Refund. On the 1st he moves ₹10,000 to SBI Joint as a Transfer, his bank balance goes down, SBI goes up, and his spending total does not change.',
     requirement:
       'At least one ledger (bank, cash or wallet). If you only have the predefined ones, add your real account first in Accounts.',
     facts: [
@@ -410,7 +410,7 @@ export const START_FEATURES: GuideFeature[] = [
       { label: 'Ledger (account)', value: 'Where the money came from or went. On a transfer, both the “from” and “to” ledgers are required and must be different.' },
       { label: 'Category', value: 'What the money was for. Pick a predefined category or one you created; you can also pick a specific ledger (such as Zomato) inside it.' },
       { label: 'Note and tags', value: 'A short description and optional tags you can search. Search finds text in notes, categories and tags.' },
-      { label: 'Split lines', value: 'Within one transaction, divide the amount across more than one category — for example ₹1,000 of a store bill split into Groceries ₹700 and Home ₹300.' },
+      { label: 'Split lines', value: 'Within one transaction, divide the amount across more than one category, for example ₹1,000 of a store bill split into Groceries ₹700 and Home ₹300.' },
       { label: 'Receipt', value: 'Attach a photo or file to the transaction. With an AI provider, the receipt can be read into a draft you check.' },
       { label: 'Edit, delete, duplicate', value: 'Edit fixes any field; delete moves it to Trash (restorable); duplicate copies the fields for a similar entry.' },
     ],
@@ -420,48 +420,48 @@ export const START_FEATURES: GuideFeature[] = [
         headline: 'In the browser',
         steps: [
           {
-            title: 'Step 1 — Open the form',
+            title: 'Step 1, Open the form',
             detail: 'Open Transactions and choose Add transaction, or press Ctrl + K (⌘ + K on Mac) and type “add expense”. The Expense tab is selected by default and the date is today.',
             see: 'A small form opens with Amount at the top.',
           },
           {
-            title: 'Step 2 — Pick the type',
+            title: 'Step 2, Pick the type',
             detail: 'Choose Expense for a payment, Income for money received, or Transfer to move between two of your own ledgers.',
             links: [{ label: 'Expense vs income vs transfer', id: 'what-is-fynd-money' }],
           },
           {
-            title: 'Step 3 — Enter amount and date',
+            title: 'Step 3, Enter amount and date',
             detail: 'Type the amount with paise if needed (for example 1840 or 1840.50). Leave the date as today or pick the day the payment actually happened.',
           },
           {
-            title: 'Step 4 — Choose the ledger (where the money moved)',
+            title: 'Step 4, Choose the ledger (where the money moved)',
             detail: 'Pick the ledger (bank account, cash or wallet) the money left from for an expense or income, or both the from and to ledgers for a transfer. On a transfer the two ledgers must be different.',
             see: 'For a transfer, the form hides the category because a transfer is not spending.',
           },
           {
-            title: 'Step 5 — Choose the category (what it was for)',
-            detail: 'For an expense or income, pick the category — for example Food, Groceries, Rent or Salary. Inside a category you can also pick a more specific ledger (for example Zomato under Food) if you created one.',
+            title: 'Step 5, Choose the category (what it was for)',
+            detail: 'For an expense or income, pick the category, for example Food, Groceries, Rent or Salary. Inside a category you can also pick a more specific ledger (for example Zomato under Food) if you created one.',
             links: [{ label: 'Predefined categories and what they do', id: 'accounts-categories' }],
           },
           {
-            title: 'Step 6 — Add a note, tags and receipt (optional)',
+            title: 'Step 6, Add a note, tags and receipt (optional)',
             detail: 'Type a short note (the payee or what it was), add tags if you use them, and attach a receipt photo or PDF. On the web you can drop the file onto the receipt box.',
             links: [{ label: 'Receipts and attachments', id: 'receipts' }],
           },
           {
-            title: 'Step 7 — Save, or save as draft',
-            detail: 'Choose Save to post it immediately. If you are unsure of a detail, choose Save as draft — a draft does not change any balance until you post it later.',
+            title: 'Step 7, Save, or save as draft',
+            detail: 'Choose Save to post it immediately. If you are unsure of a detail, choose Save as draft, a draft does not change any balance until you post it later.',
             see: 'The transaction appears at the top of the list, your ledger balance changes, and the category total in budgets/reports updates.',
             links: [{ label: 'Drafts, Trash and undo', id: 'drafts-trash' }],
           },
           {
-            title: 'Step 8 — Split a bill across categories (optional)',
-            detail: 'In the form choose Split lines (or Add line) and divide the amount. Example: a ₹1,200 supermarket bill as Groceries ₹900, Home ₹200 and Personal Care ₹100 — the lines must add up to the total.',
+            title: 'Step 8, Split a bill across categories (optional)',
+            detail: 'In the form choose Split lines (or Add line) and divide the amount. Example: a ₹1,200 supermarket bill as Groceries ₹900, Home ₹200 and Personal Care ₹100, the lines must add up to the total.',
             see: 'Reports count each line under its own category.',
           },
         ],
         after:
-          'Made a mistake? Open the transaction and edit it, or delete it — it goes to Trash and can be restored. The form remembers your last choices, so the next entry is faster.',
+          'Made a mistake? Open the transaction and edit it, or delete it, it goes to Trash and can be restored. The form remembers your last choices, so the next entry is faster.',
       },
       mobile: {
         available: true,
@@ -491,7 +491,7 @@ export const START_FEATURES: GuideFeature[] = [
     },
     troubleshooting: [
       {
-        problem: 'I cannot save — the ledger field is empty',
+        problem: 'I cannot save, the ledger field is empty',
         fix: 'An expense needs a ledger to leave from. Add one in Accounts first, or pick the predefined Cash ledger.',
       },
       {
@@ -538,7 +538,7 @@ export const START_FEATURES: GuideFeature[] = [
     ],
     developer: {
       endpoints: ['GET /api/transactions', 'POST /api/transactions', 'PUT /api/transactions/:id', 'DELETE /api/transactions/:id', 'GET /api/transactions/:id/history'],
-      files: ['backend/src/routes/transactions.ts', 'frontend/src/components/TransactionsTab.tsx', 'mobile/app/transactions.tsx'],
+      files: ['backend/src/routes/transactions.ts', 'frontend/src/components/TransactionsTab.tsx', 'mobile/app/(tabs)/transactions.tsx'],
     },
     keywords: ['transaction', 'expense', 'income', 'transfer', 'add', 'record', 'split lines', 'entry', 'payment'],
   },
@@ -548,9 +548,9 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'Safe to make mistakes',
     intro: [
-      'Nothing is lost by accident. A draft is an unfinished transaction that does not affect anything yet — no balance moves, no budget is used. Trash holds deleted transactions and other removed items so you can put them back. The ledger also keeps a history, so you can see what changed.',
+      'Nothing is lost by accident. A draft is an unfinished transaction that does not affect anything yet, no balance moves, no budget is used. Trash holds deleted transactions and other removed items so you can put them back. The ledger also keeps a history, so you can see what changed.',
       'Drafts are useful when you have half the information: a blurred receipt, a payment you will confirm tomorrow, or an entry the AI assistant filled in that you still want to check. Review the draft, fix anything missing, then post it.',
-      'AI and MCP connections can also propose drafts. Those arrive as drafts for you to review and post — never as posted entries — unless the connection holder deliberately chose Direct mode.',
+      'AI and MCP connections can also propose drafts. Those arrive as drafts for you to review and post, never as posted entries, unless the connection holder deliberately chose Direct mode.',
     ],
     example:
       'Priya attaches a blurry receipt, lets the AI assistant read it, and saves the filled-in expense as a draft until she finds the missing category. Two days later she finishes it. Meanwhile, an expense she deleted by mistake is restored from Trash in one click.',
@@ -572,7 +572,7 @@ export const START_FEATURES: GuideFeature[] = [
           },
           {
             title: 'Finish or post a draft',
-            detail: 'Open the draft from the list, fill in anything missing (often the ledger, category or date) and choose Post — or press Save as draft again to keep it for later.',
+            detail: 'Open the draft from the list, fill in anything missing (often the ledger, category or date) and choose Post, or press Save as draft again to keep it for later.',
             see: 'Once posted, the Draft badge disappears and the amount is included in balances, budgets and reports.',
           },
           {
@@ -611,11 +611,11 @@ export const START_FEATURES: GuideFeature[] = [
       },
       {
         problem: 'I emptied Trash by mistake',
-        fix: 'Permanent deletion cannot be undone in the app. Restore from your latest JSON backup if you have one — see Backups, export and restore.',
+        fix: 'Permanent deletion cannot be undone in the app. Restore from your latest JSON backup if you have one, see Backups, export and restore.',
       },
       {
         problem: 'An AI tool created a transaction I did not ask for',
-        fix: 'It should have arrived as a draft. Review it in Drafts and delete it if unwanted. Check the key’s write mode in the MCP section — Draft mode never posts.',
+        fix: 'It should have arrived as a draft. Review it in Drafts and delete it if unwanted. Check the key’s write mode in the MCP section, Draft mode never posts.',
       },
     ],
     faq: [
@@ -646,7 +646,7 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'Keep the proof with the entry',
     intro: [
-      'Attach a photo or file — a bill, an invoice, a warranty card — to any transaction. Later, when you wonder what a ₹4,500 payment on 14 March was for, the receipt is one tap away.',
+      'Attach a photo or file, a bill, an invoice, a warranty card, to any transaction. Later, when you wonder what a ₹4,500 payment on 14 March was for, the receipt is one tap away.',
       'On the phone you can use the camera; on the web you can upload or drag a file. Receipts can also be kept before they are linked to a transaction and attached later.',
       'Where files are stored is your choice: on Fynd.Money’s own storage up to the 50 MB platform limit, in your own Google Drive, or in a Telegram chat you control.',
     ],
@@ -657,7 +657,7 @@ export const START_FEATURES: GuideFeature[] = [
       { label: 'One or many', value: 'A transaction can have more than one attachment.' },
       { label: 'AI reading', value: 'With an AI provider configured, a receipt photo can be read and turned into a draft transaction for you to check.' },
       { label: 'Storage choices', value: 'Fynd.Money storage (50 MB platform limit), Google Drive connected to your account, or Telegram. Choose in Storage settings on the web.' },
-      { label: 'Unlinked receipts', value: 'Upload receipts first and link them to a transaction later — handy for a shoebox of bills.' },
+      { label: 'Unlinked receipts', value: 'Upload receipts first and link them to a transaction later, handy for a shoebox of bills.' },
       { label: 'Access control', value: 'A file can only be downloaded by its owner.' },
     ],
     platforms: {
@@ -666,16 +666,16 @@ export const START_FEATURES: GuideFeature[] = [
         headline: 'On the web',
         steps: [
           {
-            title: 'Step 1 — Attach to a transaction',
+            title: 'Step 1, Attach to a transaction',
             detail: 'Open the transaction (or start a new one) and find the Receipts section. Choose Upload, or drag the photo or PDF onto the box. Give it a label such as “March electricity bill”.',
             see: 'A small thumbnail appears on the transaction; click it to open the file full size.',
           },
           {
-            title: 'Step 2 — Or upload receipts first',
+            title: 'Step 2, Or upload receipts first',
             detail: 'Open the Receipts area, upload one or more files, and later open a transaction and link the matching receipt to it.',
           },
           {
-            title: 'Step 3 — Let the AI read a receipt photo',
+            title: 'Step 3, Let the AI read a receipt photo',
             detail: 'With an AI provider configured, choose Read receipt (or ask the assistant) on an uploaded photo. It fills an amount, date and possible category as a draft. Check every field before posting.',
             links: [
               { label: 'Set up an AI provider', id: 'ai-assistant' },
@@ -683,16 +683,16 @@ export const START_FEATURES: GuideFeature[] = [
             ],
           },
           {
-            title: 'Step 4 — Choose where receipts live (Fynd.Money storage)',
+            title: 'Step 4, Choose where receipts live (Fynd.Money storage)',
             detail: 'Open Storage settings and keep the default Fynd.Money option. Files up to 50 MB are accepted. This needs no extra account.',
           },
           {
-            title: 'Step 5 — Choose Google Drive',
+            title: 'Step 5, Choose Google Drive',
             detail: 'Open Storage settings, pick Google Drive and click Connect. A Google sign-in window opens: choose the Google account that should hold your receipts and approve the permission. Fynd.Money then saves new receipt files into your own Drive.',
             see: 'Google Drive shows as connected, and you can disconnect it there at any time. Files remain in your Drive even after disconnecting.',
           },
           {
-            title: 'Step 6 — Choose Telegram',
+            title: 'Step 6, Choose Telegram',
             detail: 'Open Storage settings, pick Telegram and follow the on-screen steps: create a bot with BotFather in Telegram (or use the bot token and chat id shown in the form), paste the bot token and your chat id, then save. New receipts are sent to that private chat.',
             see: 'A small test message is sent to your Telegram chat. Only your Telegram account can read it.',
           },
@@ -710,7 +710,7 @@ export const START_FEATURES: GuideFeature[] = [
           },
           {
             title: 'Take a clear photo',
-            detail: 'Lay the bill flat, fill the frame, avoid shadows and make sure the total and date are readable — especially if you want the AI to read it.',
+            detail: 'Lay the bill flat, fill the frame, avoid shadows and make sure the total and date are readable, especially if you want the AI to read it.',
           },
           {
             title: 'Save',
@@ -721,7 +721,7 @@ export const START_FEATURES: GuideFeature[] = [
     },
     troubleshooting: [
       { problem: 'Upload fails', fix: 'Check the file size and type. On Fynd.Money storage the platform limit is 50 MB per file; switch to Google Drive or Telegram for larger scans.' },
-      { problem: 'The receipt photo is unreadable to the AI', fix: 'Retake it flat and in good light, or type the details yourself — a draft is never auto-posted.' },
+      { problem: 'The receipt photo is unreadable to the AI', fix: 'Retake it flat and in good light, or type the details yourself, a draft is never auto-posted.' },
       { problem: 'Google Drive says the connection expired', fix: 'Open Storage settings and click Reconnect next to Google Drive, then approve the Google sign-in again.' },
       { problem: 'Telegram did not receive the test message', fix: 'Check the bot token and chat id, and send your bot a message from Telegram first so it is allowed to write to you.' },
     ],
@@ -806,7 +806,7 @@ export const START_FEATURES: GuideFeature[] = [
       },
     ],
     faq: [
-      { question: 'Does the privacy mask protect my data?', answer: 'No — it only hides amounts visually. Anyone who signs in or has your MCP key can still see them. Use app lock, sign out on shared computers, and short-lived sessions.' },
+      { question: 'Does the privacy mask protect my data?', answer: 'No, it only hides amounts visually. Anyone who signs in or has your MCP key can still see them. Use app lock, sign out on shared computers, and short-lived sessions.' },
       { question: 'Keyboard shortcuts on the phone with a keyboard?', answer: 'The phone app uses touch first; with an external keyboard the same shortcuts work where the screen supports them.' },
     ],
     related: [
@@ -815,7 +815,7 @@ export const START_FEATURES: GuideFeature[] = [
       { label: 'Notifications and reminders', id: 'notifications' },
     ],
     developer: {
-      files: ['frontend/src/components/CommandPalette.tsx', 'frontend/src/components/ThemeToggle.tsx', 'frontend/src/pages/SearchPage.tsx'],
+      files: ['frontend/src/components/CommandPalette.tsx', 'frontend/src/components/ThemeToggle.tsx', 'frontend/src/components/editorial/guide/GuideShell.tsx'],
     },
     keywords: ['shortcut', 'command palette', 'search', 'privacy', 'mask', 'theme', 'dark mode'],
   },

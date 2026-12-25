@@ -462,7 +462,10 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-2xl font-bold capitalize">{selectedType.replace('-', ' ')}</h2>
                 <span className="text-muted-foreground bg-secondary/50 px-3 py-1 rounded-full text-sm">
-                  {accounts.filter((acc: Account) => (acc.subType || 'other') === selectedType).length} Accounts
+                  {(() => {
+                    const count = accounts.filter((acc: Account) => (acc.subType || 'other') === selectedType).length;
+                    return `${count} ${count === 1 ? 'Account' : 'Accounts'}`;
+                  })()}
                 </span>
               </div>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

@@ -137,6 +137,7 @@ import {
   subscribeActiveChat,
   subscribeActiveChatSettled,
 } from '../src/services/activeAiChat';
+import { aiSetupNoticeForSend } from '../src/services/aiSetupNotice';
 import {
   executeMobilePendingAction,
   type MobileExecutedTool,
@@ -937,6 +938,7 @@ export default function AiAgentScreen() {
   );
 
   const [engineInfo, setEngineInfo] = useState<ActiveAiParserInfo | null>(null);
+  const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const [engineConfig, setEngineConfig] = useState<AiEngineConfig | null>(null);
   const [memories, setMemories] = useState<string[]>([]);
 
@@ -1036,6 +1038,10 @@ export default function AiAgentScreen() {
   useEffect(() => {
     sendingRef.current = sending;
   }, [sending]);
+
+  useEffect(() => {
+    if (engineInfo?.ready) setSetupNotice(null);
+  }, [engineInfo?.ready]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -1844,6 +1850,15 @@ export default function AiAgentScreen() {
     const imagesToSend = overrideText ? [] : pendingImages;
     const rawPrompt = (overrideText ?? draft).trim();
     if ((!rawPrompt && imagesToSend.length === 0) || sending) return;
+
+    // No provider connected: explain inline at send time and keep the draft,
+    // instead of clearing the composer and producing no answer.
+    const notice = aiSetupNoticeForSend(engineInfo?.ready);
+    if (notice) {
+      setSetupNotice(notice);
+      return;
+    }
+    setSetupNotice(null);
 
     const prompt =
       rawPrompt ||
@@ -2918,6 +2933,45 @@ export default function AiAgentScreen() {
             </View>
           ) : null}
 
+          {setupNotice ? (
+            <View
+              accessibilityRole="alert"
+              style={[
+                styles.setupNotice,
+                {
+                  backgroundColor: alpha(colors.warning, 0.12),
+                  borderColor: alpha(colors.warning, 0.45),
+                },
+              ]}
+            >
+              <Ionicons name="key-outline" size={16} color={colors.warning} />
+              <Text variant="caption" style={{ flex: 1 }}>
+                {setupNotice}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open AI setup"
+                onPress={() => router.push('/automation/engine-cloud')}
+                style={({ pressed }) => [
+                  styles.setupNoticeAction,
+                  { backgroundColor: colors.primarySolid, opacity: pressed ? 0.8 : 1 },
+                ]}
+              >
+                <Text variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
+                  Open AI setup
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss AI setup notice"
+                hitSlop={8}
+                onPress={() => setSetupNotice(null)}
+              >
+                <Ionicons name="close" size={16} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
+          ) : null}
+
           <View style={styles.composerDockRow}>
             <Pressable
               accessibilityRole="button"
@@ -3550,6 +3604,21 @@ const styles = StyleSheet.create({
   },
   setupBannerText: {
     gap: 2,
+  },
+  setupNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    marginBottom: space.sm,
+  },
+  setupNoticeAction: {
+    borderRadius: radius.pill,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
   },
   suggestionList: {
     width: '100%',
