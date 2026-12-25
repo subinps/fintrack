@@ -431,7 +431,7 @@ export default function DataBackupSettingsScreen() {
         visible={showDeleteSheet}
         onClose={() => setShowDeleteSheet(false)}
         title="Delete account permanently"
-        description={`Verify with ${hasPassword ? 'your password or an email OTP' : `an email OTP sent to ${user?.email ?? 'your email'}`}. Every record and session will be permanently erased.`}
+        description={`Permanently deletes your login, sessions, accounts, and every transaction. This cannot be undone. Export a backup first if you want to keep a copy. Verify with ${hasPassword ? 'your password or an email OTP' : `an email OTP sent to ${user?.email ?? 'your email'}`}.`}
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
           <SensitiveActionAuthFields

@@ -36,6 +36,7 @@ import {
   parseLocalIsoDate,
   toLocalIsoDate,
   useKeyboardScrollHost,
+  useSnackbar,
   useTheme,
 } from '../../design-system';
 import { alpha, radius, space } from '../../design-system/tokens';
@@ -49,6 +50,7 @@ import {
   useGetAccounts,
   useGetTransaction,
   useGetTransactionHistory,
+  useRestoreTransaction,
   useTransactionTags,
   useUpdateAttachment,
   useUploadAttachment,
@@ -182,6 +184,7 @@ export function EntryScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, currency, locale, reduceMotion } = useTheme();
+  const snackbar = useSnackbar();
   const symbol = currencySymbol(currency, locale);
 
   const accountsQuery = useGetAccounts();
@@ -191,6 +194,7 @@ export function EntryScreen({
   const editTransaction = useEditTransaction();
   const approveTransaction = useApproveTransaction();
   const deleteTransaction = useDeleteTransaction();
+  const restoreTransaction = useRestoreTransaction();
   const uploadAttachment = useUploadAttachment();
   const updateAttachment = useUpdateAttachment();
 
@@ -233,6 +237,7 @@ export function EntryScreen({
   const [picker, setPicker] = useState<null | { target: 'from' | 'to' | string }>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [seeded, setSeeded] = useState(mode === 'create' && !duplicateId);
@@ -920,16 +925,16 @@ export function EntryScreen({
           | { queued?: boolean }
           | undefined;
         if (edited?.queued) {
-          notifySuccess('Saved on this phone — it will send when you are back online');
+          snackbar.show({ message: 'Saved on this phone. It will send when you are back online.', tone: 'income' });
           router.back();
           return;
         }
         if (approveAfterSave) {
           setSaveStatus('Posting…');
           await approveTransaction.mutateAsync(transactionId);
-          notifySuccess('Saved and posted to ledger');
+          snackbar.show({ message: 'Saved and posted', tone: 'income', icon: 'checkmark-circle-outline' });
         } else {
-          notifySuccess('Transaction updated');
+          snackbar.show({ message: 'Changes saved', tone: 'income', icon: 'checkmark-circle-outline' });
         }
         router.back();
         return;
@@ -998,7 +1003,7 @@ export function EntryScreen({
       }
 
       clearEntryDraft();
-      notifySuccess('Transaction recorded');
+      snackbar.show({ message: 'Entry saved', tone: 'income', icon: 'checkmark-circle-outline' });
       if (repeat) {
         setAttempted(false);
         commitAmountNow('');
@@ -1057,10 +1062,21 @@ export function EntryScreen({
 
   const remove = async () => {
     if (!transactionId) return;
+    const deletedId = transactionId;
     try {
-      await deleteTransaction.mutateAsync(transactionId);
+      await deleteTransaction.mutateAsync(deletedId);
       setDeleteOpen(false);
-      notifySuccess('Transaction moved to trash');
+      snackbar.show({
+        message: 'Moved to trash',
+        tone: 'expense',
+        icon: 'trash-outline',
+        actionLabel: 'Undo',
+        onAction: () => {
+          void restoreTransaction.mutateAsync(deletedId).then(() => {
+            snackbar.show({ message: 'Entry restored', tone: 'income' });
+          });
+        },
+      });
       router.back();
     } catch (error) {
       notifyError(errorMessage(error, 'Could not delete that transaction'));
@@ -1200,27 +1216,12 @@ export function EntryScreen({
         border
         actions={
           mode === 'edit' && transactionId ? (
-            <>
-              <AppBarAction
-                icon="copy-outline"
-                label="Duplicate transaction"
-                disabled={editBlocked}
-                onPress={() => router.replace(`/add-transaction?duplicateId=${transactionId}`)}
-              />
-              <AppBarAction
-                icon="time-outline"
-                label="Edit history"
-                disabled={editBlocked}
-                onPress={() => setHistoryOpen(true)}
-              />
-              <AppBarAction
-                icon="trash-outline"
-                label="Delete transaction"
-                color={colors.expense}
-                disabled={editBlocked}
-                onPress={() => setDeleteOpen(true)}
-              />
-            </>
+            <AppBarAction
+              icon="ellipsis-vertical"
+              label="More actions"
+              disabled={editBlocked}
+              onPress={() => setMoreOpen(true)}
+            />
           ) : (
             <AppBarAction
               icon="sparkles-outline"
@@ -2217,6 +2218,58 @@ export function EntryScreen({
           },
         ]}
       />
+
+      <Sheet
+        visible={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        title="Entry actions"
+      >
+        <View style={{ gap: space.sm }}>
+          <Card padding={0}>
+            <ListItem
+              title="Duplicate entry"
+              subtitle="Start a new entry with these same details"
+              icon="copy-outline"
+              iconTone={colors.primary}
+              divider
+              onPress={() => {
+                setMoreOpen(false);
+                if (transactionId) router.replace(`/add-transaction?duplicateId=${transactionId}`);
+              }}
+            />
+            <ListItem
+              title="Edit history"
+              subtitle="See every change made to this entry"
+              icon="time-outline"
+              iconTone={colors.mutedForeground}
+              onPress={() => {
+                setMoreOpen(false);
+                setHistoryOpen(true);
+              }}
+            />
+          </Card>
+          <View
+            style={{
+              height: StyleSheet.hairlineWidth,
+              backgroundColor: colors.border,
+              marginVertical: space.xs,
+            }}
+          />
+          <Card padding={0}>
+            <ListItem
+              title="Delete entry"
+              subtitle="Moves to Trash so you can undo later"
+              icon="trash-outline"
+              iconTone={colors.expense}
+              titleStyle={{ color: colors.expense }}
+              onPress={() => {
+                setMoreOpen(false);
+                setDeleteOpen(true);
+              }}
+            />
+          </Card>
+        </View>
+      </Sheet>
 
       <Dialog
         visible={overdraftWarning !== null}

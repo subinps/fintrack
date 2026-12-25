@@ -202,13 +202,18 @@ export default function EditAccountScreen() {
         loading={editAccount.isPending}
         onPress={() => void save()}
       />
-      <Button
-        label="Delete account"
-        variant="ghost"
-        icon="trash-outline"
-        accent={colors.expense}
-        onPress={confirmDelete}
-      />
+
+      <View style={{ marginTop: space.lg, paddingTop: space.lg, borderTopWidth: 1, borderTopColor: colors.border, gap: space.sm }}>
+        <SectionHeader title="Danger zone" />
+        <Button
+          label="Delete account"
+          variant="outline"
+          icon="trash-outline"
+          accent={colors.expense}
+          fullWidth
+          onPress={confirmDelete}
+        />
+      </View>
       <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
         The balance above is the posted balance from the ledger, not an editable field for history.
       </Text>
