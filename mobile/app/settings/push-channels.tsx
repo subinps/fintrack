@@ -119,6 +119,7 @@ export default function PushChannelsSettingsScreen() {
             iconTone={colors.primary}
             trailing={
               <Switch
+                accessibilityLabel="Enable push notifications"
                 value={pushPrefs.enabled}
                 onValueChange={(value) => void togglePushEnabled(value)}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -141,6 +142,7 @@ export default function PushChannelsSettingsScreen() {
                 iconTone={colors.investments}
                 trailing={
                   <Switch
+                    accessibilityLabel="Shared splits notifications"
                     value={pushPrefs.splits}
                     onValueChange={(value) => void togglePushCategory('splits', value)}
                     trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -157,6 +159,7 @@ export default function PushChannelsSettingsScreen() {
               iconTone={colors.info}
               trailing={
                 <Switch
+                  accessibilityLabel="Recurring payments notifications"
                   value={pushPrefs.recurring}
                   onValueChange={(value) => void togglePushCategory('recurring', value)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -172,6 +175,7 @@ export default function PushChannelsSettingsScreen() {
               iconTone={colors.warning}
               trailing={
                 <Switch
+                  accessibilityLabel="Bills due notifications"
                   value={pushPrefs.billsDue}
                   onValueChange={(value) => void togglePushCategory('billsDue', value)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -187,6 +191,7 @@ export default function PushChannelsSettingsScreen() {
               iconTone={colors.expense}
               trailing={
                 <Switch
+                  accessibilityLabel="Budget limits notifications"
                   value={pushPrefs.budgets}
                   onValueChange={(value) => void togglePushCategory('budgets', value)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -203,6 +208,7 @@ export default function PushChannelsSettingsScreen() {
                 iconTone={colors.income}
                 trailing={
                   <Switch
+                    accessibilityLabel="Automation notifications"
                     value={pushPrefs.automation}
                     onValueChange={(value) => void togglePushCategory('automation', value)}
                     trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

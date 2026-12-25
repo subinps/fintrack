@@ -144,6 +144,7 @@ export default function AutomationDetailScreen() {
                 </Text>
               </View>
               <Switch
+                accessibilityLabel={`Enable ${item.name} automation`}
                 value={item.isActive}
                 onValueChange={toggleActive}
                 disabled={updateAutomation.isPending}

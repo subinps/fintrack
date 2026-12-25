@@ -169,6 +169,7 @@ export default function AutomationsScreen() {
             </Text>
           </View>
           <Switch
+            accessibilityLabel="Enable automation engine"
             value={!paused}
             onValueChange={(enabled) => toggleKillSwitch(!enabled)}
             disabled={list.isLoading || killSwitch.isPending}

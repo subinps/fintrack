@@ -383,6 +383,8 @@ export function TransactionAttachmentsSection({
                     ]}
                   >
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview ${entry.file.name}`}
                       onPress={() => {
                         if (isImg) {
                           setPreviewImage({ uri: entry.file.uri, title: entry.file.name });

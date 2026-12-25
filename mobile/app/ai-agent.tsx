@@ -2085,6 +2085,7 @@ export default function AiAgentScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Go back"
+              hitSlop={4}
               onPress={handleGoBack}
               style={({ pressed }) => [
                 styles.headerCircleBtn,
@@ -2096,7 +2097,11 @@ export default function AiAgentScreen() {
                 },
               ]}
             >
-              <Ionicons name="arrow-back" size={19} color={colors.foreground} />
+              <Ionicons
+                name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+                size={Platform.OS === 'ios' ? 24 : 22}
+                color={colors.foreground}
+              />
             </Pressable>
             <View style={{ minWidth: 0, flexShrink: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -2123,6 +2128,7 @@ export default function AiAgentScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="New chat"
+                hitSlop={6}
                 onPress={handleResetChat}
                 style={({ pressed }) => [
                   styles.headerCircleBtn,
@@ -2139,6 +2145,7 @@ export default function AiAgentScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Chat & share history"
+              hitSlop={6}
               onPress={() => {
                 void getShareHistory().then(() => getChatThreads().then(setAllThreads));
                 setHistorySheetOpen(true);
@@ -2157,6 +2164,7 @@ export default function AiAgentScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Saved memories"
+              hitSlop={6}
               onPress={() => router.push('/automation/memories')}
               style={({ pressed }) => [
                 styles.headerCircleBtn,
@@ -2176,6 +2184,7 @@ export default function AiAgentScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Configure AI engine"
+              hitSlop={6}
               onPress={() => router.push('/automation/settings')}
               style={({ pressed }) => [
                 styles.headerCircleBtn,
@@ -3018,6 +3027,7 @@ export default function AiAgentScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Open AI setup"
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                 onPress={() => router.push('/automation/engine-cloud')}
                 style={({ pressed }) => [
                   styles.setupNoticeAction,
@@ -3031,7 +3041,7 @@ export default function AiAgentScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Dismiss AI setup notice"
-                hitSlop={8}
+                hitSlop={16}
                 onPress={() => setSetupNotice(null)}
               >
                 <Ionicons name="close" size={16} color={colors.mutedForeground} />
@@ -3419,9 +3429,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerBackBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
   },
   headerActions: {
     flexDirection: 'row',

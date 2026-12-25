@@ -85,14 +85,18 @@ export function AuthScaffold({
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Back"
-                        hitSlop={8}
+                        hitSlop={6}
                         onPress={onBack}
                         style={({ pressed }) => [
                           styles.back,
                           { backgroundColor: pressed ? colors.surfaceStrong : colors.card, borderColor: colors.border },
                         ]}
                       >
-                        <Ionicons name="arrow-back" size={20} color={colors.foreground} />
+                        <Ionicons
+                          name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+                          size={Platform.OS === 'ios' ? 24 : 22}
+                          color={colors.foreground}
+                        />
                       </Pressable>
                     ) : (
                       <View style={styles.brand}>
@@ -175,9 +179,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   back: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.sm,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',

@@ -1369,6 +1369,7 @@ function HomeScreenContent() {
                         onPress={() => setOverviewLayout((prev) => moveOverviewCard(prev, cardId, 1))}
                       />
                       <Switch
+                        accessibilityLabel={`Show ${OVERVIEW_CARD_META[cardId].title} card`}
                         value={visible}
                         onValueChange={() => setOverviewLayout((prev) => toggleOverviewCardVisibility(prev, cardId))}
                         trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

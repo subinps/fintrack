@@ -483,6 +483,7 @@ export function AutomationEditorSheet({
               </Text>
             </View>
             <Switch
+              accessibilityLabel="Switch automation live"
               value={isActive}
               onValueChange={setIsActive}
               trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

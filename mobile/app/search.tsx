@@ -188,6 +188,7 @@ export default function SearchScreen() {
             }}
             style={({ pressed }) => [styles.footer, { opacity: pressed ? 0.6 : 1 }]}
             accessibilityRole="button"
+            accessibilityLabel="Open Activity filters"
           >
             <Ionicons name="filter-outline" size={16} color={colors.mutedForeground} />
             <Text variant="caption" tone="muted">

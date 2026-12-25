@@ -219,6 +219,7 @@ export function NewPlanSheet({
             </Text>
           </View>
           <Switch
+            accessibilityLabel="Roll over unspent amounts by default"
             value={rolloverDefault}
             onValueChange={setRolloverDefault}
             trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -858,7 +859,8 @@ export function PlanLinesSheet({
                     accessibilityRole="button"
                     accessibilityLabel={`Remove line ${idx + 1}`}
                     onPress={removeDraft}
-                    hitSlop={8}
+                    hitSlop={14}
+                    style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
                   >
                     <Ionicons name="trash-outline" size={18} color={colors.expense} />
                   </Pressable>
@@ -1000,6 +1002,7 @@ export function PlanLinesSheet({
                     Roll over unspent
                   </Text>
                   <Switch
+                    accessibilityLabel={`Roll over unspent for line ${idx + 1}`}
                     value={draft.rollover}
                     onValueChange={(val) => updateDraft(draft.key, { rollover: val })}
                     trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -1621,6 +1624,7 @@ export function BudgetFormSheet({
                   </Text>
                 </View>
                 <Switch
+                  accessibilityLabel="Roll over unspent balance as envelope"
                   value={rollover}
                   onValueChange={(next) => {
                     setRollover(next);

@@ -1229,7 +1229,7 @@ export default function SplitGroupScreen() {
                           {isOwner && !isSelfMember ? (
                             <Pressable
                               onPress={() => openEditMember({ id: member.id, name: member.name, email: member.email })}
-                              hitSlop={8}
+                              hitSlop={14}
                               accessibilityRole="button"
                               accessibilityLabel={`Edit ${member.name}`}
                               style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
@@ -1240,11 +1240,11 @@ export default function SplitGroupScreen() {
                           {isOwner && !isSelfMember ? (
                             <Pressable
                               onPress={() => setToRemove({ id: member.id, name: member.name })}
-                              hitSlop={8}
+                              hitSlop={14}
                               accessibilityRole="button"
                               accessibilityLabel={`Remove ${member.name} from the group`}
                               style={({ pressed }) => [styles.remove, { opacity: pressed ? 0.6 : 1 }]}
-                              android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+                              android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
                             >
                               <Text variant="caption" tone="muted">
                                 ×
@@ -2402,10 +2402,22 @@ export default function SplitGroupScreen() {
                           {selectedShareExpenseIds.length} of {selectable.length} selected
                         </Text>
                         <View style={{ flexDirection: 'row', gap: space.sm }}>
-                          <Pressable onPress={() => setSelectedShareExpenseIds(selectable.map((e) => e.id))}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Select all shared expenses"
+                            hitSlop={14}
+                            onPress={() => setSelectedShareExpenseIds(selectable.map((e) => e.id))}
+                            style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: space.xs }}
+                          >
                             <Text variant="caption" color={colors.accent}>Select all</Text>
                           </Pressable>
-                          <Pressable onPress={() => setSelectedShareExpenseIds([])}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Clear selected shared expenses"
+                            hitSlop={14}
+                            onPress={() => setSelectedShareExpenseIds([])}
+                            style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: space.xs }}
+                          >
                             <Text variant="caption" tone="muted">Clear</Text>
                           </Pressable>
                         </View>

@@ -365,8 +365,9 @@ export function PlanLineAnalyticsSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${planLineTitle(child)}`}
-                      hitSlop={8}
+                      hitSlop={14}
                       onPress={() => onEditLine(child)}
+                      style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
                     >
                       <Ionicons name="create-outline" size={16} color={colors.mutedForeground} />
                     </Pressable>
@@ -1002,6 +1003,7 @@ export function EditPlanLineSheet({
                 </Text>
               </View>
               <Switch
+                accessibilityLabel="Roll over unspent balance"
                 value={rollover}
                 onValueChange={setRollover}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -1670,6 +1672,7 @@ export function UnbudgetedAccountsSheet({
               </Text>
             </View>
             <Switch
+              accessibilityLabel="Roll over unspent balance for new budget line"
               value={rollover}
               onValueChange={setRollover}
               trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
