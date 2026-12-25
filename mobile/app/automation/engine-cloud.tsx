@@ -27,6 +27,7 @@ import { alpha, radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 import {
   CLOUD_PROVIDER_PRESETS,
+  KEEP_KEY_SENTINEL,
   createCustomProviderId,
   deleteCustomProvider,
   getActiveAiEngine,
@@ -34,6 +35,7 @@ import {
   getCloudProviderPreset,
   getCustomProviders,
   getProviderCredentials,
+  getSyncedKeyMeta,
   listProviderModels,
   saveProviderCredentials,
   setActiveAiEngine,
@@ -43,6 +45,7 @@ import {
   type CloudProviderId,
   type CustomAiProvider,
   type ProviderModelInfo,
+  type SyncedKeyMeta,
 } from '../../src/services/aiProviders';
 
 const HOST_PRESETS = [
@@ -74,6 +77,7 @@ export default function CloudEngineSettingsScreen() {
   const [activeCustomId, setActiveCustomId] = useState<string | null>(null);
   const [customName, setCustomName] = useState('Custom API');
   const [apiKey, setApiKey] = useState('');
+  const [serverKeyMeta, setServerKeyMeta] = useState<SyncedKeyMeta>({ hasApiKey: false, maskedApiKey: '' });
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState('gemini-2.5-flash');
   const [visionModel, setVisionModel] = useState('gemini-2.5-flash');
@@ -97,8 +101,13 @@ export default function CloudEngineSettingsScreen() {
   const refreshConfiguredDots = useCallback(async () => {
     const entries = await Promise.all(
       CLOUD_PROVIDER_PRESETS.map(async (p) => {
-        const creds = await getProviderCredentials(p.id);
-        const ready = p.requiresApiKey ? Boolean(creds.apiKey.trim()) : Boolean(creds.baseUrl.trim());
+        const [creds, meta] = await Promise.all([
+          getProviderCredentials(p.id),
+          getSyncedKeyMeta(p.id),
+        ]);
+        const ready = p.requiresApiKey
+          ? Boolean(creds.apiKey.trim() || meta.hasApiKey)
+          : Boolean(creds.baseUrl.trim());
         return [p.id, ready] as const;
       }),
     );
@@ -181,9 +190,11 @@ export default function CloudEngineSettingsScreen() {
           list[0] ??
           null;
         if (chosen) {
+          const meta = await getSyncedKeyMeta(target, chosen.id);
           setActiveCustomId(chosen.id);
           setCustomName(chosen.name);
           setApiKey(chosen.apiKey);
+          setServerKeyMeta(meta);
           setModel(chosen.model);
           setVisionModel(chosen.visionModel);
           setBaseUrl(chosen.baseUrl);
@@ -196,6 +207,7 @@ export default function CloudEngineSettingsScreen() {
         setActiveCustomId(freshId);
         setCustomName('Custom API');
         setApiKey('');
+        setServerKeyMeta({ hasApiKey: false, maskedApiKey: '' });
         setModel(presetCustom.defaultModel);
         setVisionModel(presetCustom.defaultVisionModel);
         setBaseUrl(presetCustom.defaultBaseUrl ?? '');
@@ -203,8 +215,12 @@ export default function CloudEngineSettingsScreen() {
         void fetchModels(target, '', presetCustom.defaultBaseUrl ?? '');
         return;
       }
-      const creds = await getProviderCredentials(target);
+      const [creds, meta] = await Promise.all([
+        getProviderCredentials(target),
+        getSyncedKeyMeta(target),
+      ]);
       setApiKey(creds.apiKey);
+      setServerKeyMeta(meta);
       setModel(creds.model);
       setVisionModel(creds.visionModel);
       setBaseUrl(creds.baseUrl);
@@ -215,13 +231,14 @@ export default function CloudEngineSettingsScreen() {
   );
 
   const persistCurrentSlot = useCallback(async () => {
+    const resolvedKey = apiKey.trim() || (serverKeyMeta.hasApiKey ? KEEP_KEY_SENTINEL : '');
     if (provider === 'openai_compatible') {
       const id = activeCustomId || createCustomProviderId();
-      if (!baseUrl.trim() && !apiKey.trim()) return;
+      if (!baseUrl.trim() && !apiKey.trim() && !serverKeyMeta.hasApiKey) return;
       const item: CustomAiProvider = {
         id,
         name: customName.trim() || 'Custom API',
-        apiKey,
+        apiKey: resolvedKey,
         model,
         visionModel,
         baseUrl,
@@ -231,8 +248,8 @@ export default function CloudEngineSettingsScreen() {
       setActiveCustomId(id);
       return;
     }
-    await saveProviderCredentials(provider, { apiKey, model, visionModel, baseUrl });
-  }, [activeCustomId, apiKey, baseUrl, customName, model, provider, visionModel]);
+    await saveProviderCredentials(provider, { apiKey: resolvedKey, model, visionModel, baseUrl });
+  }, [activeCustomId, apiKey, baseUrl, customName, model, provider, serverKeyMeta.hasApiKey, visionModel]);
 
   useEffect(() => {
     void (async () => {
@@ -253,6 +270,7 @@ export default function CloudEngineSettingsScreen() {
       setActiveCustomId(freshId);
       setCustomName(`Custom API ${customProviders.length + 1}`);
       setApiKey('');
+      setServerKeyMeta({ hasApiKey: false, maskedApiKey: '' });
       setModel(presetCustom.defaultModel);
       setVisionModel(presetCustom.defaultVisionModel);
       setBaseUrl('https://api.groq.com/openai/v1');
@@ -287,6 +305,7 @@ export default function CloudEngineSettingsScreen() {
     setActiveCustomId(freshId);
     setCustomName(`Custom API ${customProviders.length + 1}`);
     setApiKey('');
+    setServerKeyMeta({ hasApiKey: false, maskedApiKey: '' });
     setModel(presetCustom.defaultModel);
     setVisionModel(presetCustom.defaultVisionModel);
     setBaseUrl('https://api.groq.com/openai/v1');
@@ -358,6 +377,18 @@ export default function CloudEngineSettingsScreen() {
     setTesting(true);
     setStatus(null);
     try {
+      if (!apiKey.trim() && serverKeyMeta.hasApiKey) {
+        await persistCurrentSlot();
+        await setActiveAiEngine(provider);
+        await refreshConfiguredDots();
+        const label = serverKeyMeta.maskedApiKey ? ` (${serverKeyMeta.maskedApiKey})` : '';
+        setStatus({
+          ok: true,
+          message: `Saved with your synced account key${label}. Paste a new key only if you want to replace it.`,
+        });
+        snackbar.show({ message: 'Saved with synced key', tone: 'income' });
+        return;
+      }
       const res = await testCloudProviderConnection({ provider, apiKey, model, baseUrl });
       await persistCurrentSlot();
       await setActiveAiEngine(provider);
@@ -418,7 +449,9 @@ export default function CloudEngineSettingsScreen() {
     [availableModels, visionModel],
   );
 
-  const keyReady = preset.requiresApiKey ? Boolean(apiKey.trim()) : Boolean(baseUrl.trim());
+  const keyReady = preset.requiresApiKey
+    ? Boolean(apiKey.trim() || serverKeyMeta.hasApiKey)
+    : Boolean(baseUrl.trim());
 
   const selectedDropdownValue =
     provider === 'openai_compatible' && activeCustomId && customProviders.some((c) => c.id === activeCustomId)
@@ -604,7 +637,11 @@ export default function CloudEngineSettingsScreen() {
               void fetchModels(provider, apiKey, baseUrl, false);
             }
           }}
-          placeholder="Paste key…"
+          placeholder={
+            serverKeyMeta.hasApiKey && !apiKey.trim()
+              ? `Synced (${serverKeyMeta.maskedApiKey || 'saved on account'}) — leave blank to keep`
+              : 'Paste key…'
+          }
           secureTextEntry={!showKey}
           autoCapitalize="none"
           autoCorrect={false}

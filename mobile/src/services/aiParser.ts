@@ -135,7 +135,7 @@ export async function getActiveAiParserInfo(): Promise<ActiveAiParserInfo> {
   const config = await getActiveAiConfig();
   const preset = getCloudProviderPreset(config.provider);
   const displayName = config.providerLabel?.trim() || preset.shortLabel;
-  const ready = preset.requiresApiKey ? Boolean(config.apiKey) : Boolean(config.baseUrl);
+  const ready = preset.requiresApiKey ? Boolean(config.apiKey.trim() || config.hasServerKey) : Boolean(config.baseUrl.trim());
   return ready
     ? {
         mode: config.provider,

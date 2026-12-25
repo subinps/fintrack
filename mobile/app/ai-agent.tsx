@@ -1461,7 +1461,7 @@ export default function AiAgentScreen() {
       const cfg = await getActiveAiConfig();
       const preset = getCloudProviderPreset(cfg.provider);
       const keyReady = preset.requiresApiKey
-        ? Boolean(cfg.apiKey.trim())
+        ? Boolean(cfg.apiKey.trim() || cfg.hasServerKey)
         : Boolean(cfg.baseUrl.trim());
 
       if (!keyReady) {

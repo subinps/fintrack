@@ -452,6 +452,62 @@ describe('Mobile AI agent & BYOK providers', () => {
     }
   });
 
+  it('tracks redacted server-synced keys via hasServerKey and sends __KEEP__ instead of wiping them', async () => {
+    mockStoreMap.set('accessToken', 'jwt-token-redacted');
+    mockStoreMap.delete('app_mode');
+    const getSpy = jest.spyOn(api, 'get').mockResolvedValueOnce({
+      data: {
+        data: {
+          provider: 'gemini',
+          writePolicy: 'AUTO',
+          writeMode: 'DRAFT',
+          memories: [],
+          entries: {
+            gemini: {
+              apiKey: '',
+              hasApiKey: true,
+              maskedApiKey: 'AIza••••9x2k',
+              model: 'gemini-3.8-flash',
+              baseUrl: '',
+            },
+          },
+          updatedAt: '2026-12-25T10:00:00.000Z',
+        },
+      },
+    } as never);
+    const putSpy = jest.spyOn(api, 'put').mockResolvedValue({ data: { data: {} } } as never);
+
+    try {
+      const pulled = await syncAiSettingsFromServer();
+      expect(pulled).toEqual({ synced: true });
+
+      const activeCfg = await getActiveAiConfig();
+      expect(activeCfg.provider).toBe('gemini');
+      expect(activeCfg.apiKey).toBe('');
+      expect(activeCfg.hasServerKey).toBe(true);
+      expect(activeCfg.maskedApiKey).toBe('AIza••••9x2k');
+
+      // Updating model or pushing settings must send __KEEP__ so the server key is preserved
+      await saveProviderCredentials('gemini', { model: 'gemini-flash-latest' }, { skipSync: true });
+      await pushAiSettingsToServer();
+      expect(putSpy).toHaveBeenCalledWith(
+        '/ai/settings',
+        expect.objectContaining({
+          provider: 'gemini',
+          entries: expect.objectContaining({
+            gemini: expect.objectContaining({
+              apiKey: '__KEEP__',
+              model: 'gemini-flash-latest',
+            }),
+          }),
+        }),
+      );
+    } finally {
+      getSpy.mockRestore();
+      putSpy.mockRestore();
+    }
+  });
+
   it('pushes existing local AI settings when server has none yet and skips sync in offline local ledger mode', async () => {
     mockStoreMap.set('accessToken', 'jwt-token-2');
     await saveProviderCredentials('gemini', { apiKey: 'gm-local-only', model: 'gemini-3.8-flash' }, { skipSync: true });

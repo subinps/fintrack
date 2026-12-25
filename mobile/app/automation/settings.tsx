@@ -73,7 +73,7 @@ export default function AutomationSettingsHubScreen() {
 
       const preset = getCloudProviderPreset(config.provider);
       setEngineReady(
-        preset.requiresApiKey ? Boolean(config.apiKey.trim()) : Boolean(config.baseUrl.trim()),
+        preset.requiresApiKey ? Boolean(config.apiKey.trim() || config.hasServerKey) : Boolean(config.baseUrl.trim()),
       );
     } catch {
       // Keep fallback summary state when local read fails

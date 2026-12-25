@@ -175,16 +175,40 @@ export interface CustomAiProvider {
   baseUrl: string;
 }
 
+export const KEEP_KEY_SENTINEL = '__KEEP__';
+
+export interface SyncedKeyMeta {
+  hasApiKey: boolean;
+  maskedApiKey: string;
+}
+
+interface StoredSyncedKeyMeta {
+  entries: Partial<Record<CloudProviderId, SyncedKeyMeta>>;
+  custom: Record<string, SyncedKeyMeta>;
+}
+
 export interface AiEngineConfig {
   provider: AiEngineId;
   providerLabel?: string;
   customProviderId?: string | null;
   apiKey: string;
+  /** True when the encrypted key is stored on the server (never returned in plaintext). */
+  hasServerKey?: boolean;
+  /** Redacted preview from the server, e.g. "AIza••••9x2k". */
+  maskedApiKey?: string;
   model: string;
   visionModel: string;
   baseUrl: string;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
+}
+
+export function isAiConfigReady(
+  config: Pick<AiEngineConfig, 'provider' | 'apiKey' | 'baseUrl' | 'hasServerKey'>,
+): boolean {
+  const preset = getCloudProviderPreset(config.provider);
+  if (!preset.requiresApiKey) return Boolean(config.baseUrl.trim());
+  return Boolean(config.apiKey.trim() || config.hasServerKey);
 }
 
 export interface ProviderModelInfo {
@@ -237,6 +261,7 @@ const MEMORIES_KEY = 'ai_memories';
 const LEGACY_GEMINI_KEY = 'gemini_api_key';
 const CUSTOM_PROVIDERS_KEY = 'ai_custom_providers';
 const ACTIVE_CUSTOM_PROVIDER_KEY = 'ai_active_custom_provider_id';
+const SYNCED_KEY_META_KEY = 'ai_synced_key_meta_v1';
 
 const keyForProvider = (provider: CloudProviderId) => `ai_key_${provider}`;
 const modelForProvider = (provider: CloudProviderId) => `ai_model_${provider}`;
@@ -252,6 +277,7 @@ export const ALL_AI_SECURE_KEYS = [
   LEGACY_GEMINI_KEY,
   CUSTOM_PROVIDERS_KEY,
   ACTIVE_CUSTOM_PROVIDER_KEY,
+  SYNCED_KEY_META_KEY,
   ...(['gemini', 'openrouter', 'nvidia', 'openai', 'anthropic', 'openai_compatible'] as CloudProviderId[]).flatMap((p) => [
     keyForProvider(p),
     modelForProvider(p),
@@ -350,12 +376,56 @@ async function saveCustomProvidersLocal(
   return { list: normalized, activeId: resolvedActive };
 }
 
+async function readSyncedKeyMeta(): Promise<StoredSyncedKeyMeta> {
+  try {
+    const raw = await SecureStore.getItemAsync(SYNCED_KEY_META_KEY);
+    if (!raw) return { entries: {}, custom: {} };
+    const parsed = JSON.parse(raw) as Partial<StoredSyncedKeyMeta>;
+    return {
+      entries: parsed?.entries && typeof parsed.entries === 'object' ? parsed.entries : {},
+      custom: parsed?.custom && typeof parsed.custom === 'object' ? parsed.custom : {},
+    };
+  } catch {
+    return { entries: {}, custom: {} };
+  }
+}
+
+async function writeSyncedKeyMeta(meta: StoredSyncedKeyMeta): Promise<void> {
+  await SecureStore.setItemAsync(SYNCED_KEY_META_KEY, JSON.stringify(meta));
+}
+
+export async function getSyncedKeyMeta(
+  provider: CloudProviderId,
+  customProviderId?: string | null,
+): Promise<SyncedKeyMeta> {
+  const meta = await readSyncedKeyMeta();
+  if (provider === 'openai_compatible' && customProviderId) {
+    return meta.custom[customProviderId] ?? { hasApiKey: false, maskedApiKey: '' };
+  }
+  return meta.entries[provider] ?? { hasApiKey: false, maskedApiKey: '' };
+}
+
 export async function upsertCustomProvider(
   item: CustomAiProvider,
   options?: { makeActive?: boolean; skipSync?: boolean },
 ): Promise<CustomAiProvider[]> {
   const current = await getCustomProviders();
-  const clean = normalizeCustomProvider(item);
+  const prevMatch = current.find((c) => c.id === item.id);
+  const rawKey = item.apiKey.trim();
+  const isKeep = rawKey === KEEP_KEY_SENTINEL;
+  const clean = normalizeCustomProvider({
+    ...item,
+    apiKey: isKeep ? (prevMatch?.apiKey ?? '') : rawKey,
+  });
+  if (!isKeep) {
+    const meta = await readSyncedKeyMeta();
+    if (clean.apiKey) {
+      meta.custom[clean.id] = { hasApiKey: true, maskedApiKey: meta.custom[clean.id]?.maskedApiKey ?? '' };
+    } else {
+      delete meta.custom[clean.id];
+    }
+    await writeSyncedKeyMeta(meta);
+  }
   const idx = current.findIndex((c) => c.id === clean.id);
   const next = idx >= 0 ? current.map((c, i) => (i === idx ? clean : c)) : [...current, clean];
   const prevActive = await getActiveCustomProviderId();
@@ -606,7 +676,21 @@ export async function saveProviderCredentials(
   values: { apiKey?: string; model?: string; visionModel?: string; baseUrl?: string },
   options?: { skipSync?: boolean },
 ): Promise<void> {
-  await writeProviderCredentialsLocal(provider, values);
+  const incomingKey = values.apiKey !== undefined ? values.apiKey.trim() : undefined;
+  const isKeep = incomingKey === KEEP_KEY_SENTINEL;
+  await writeProviderCredentialsLocal(provider, {
+    ...values,
+    apiKey: isKeep ? undefined : values.apiKey,
+  });
+  if (incomingKey !== undefined && !isKeep) {
+    const meta = await readSyncedKeyMeta();
+    if (incomingKey) {
+      meta.entries[provider] = { hasApiKey: true, maskedApiKey: meta.entries[provider]?.maskedApiKey ?? '' };
+    } else {
+      delete meta.entries[provider];
+    }
+    await writeSyncedKeyMeta(meta);
+  }
   if (!options?.skipSync) {
     void pushAiSettingsToServer();
   }
@@ -656,7 +740,17 @@ export interface SyncedAiSettingsPayload {
   activeCustomProviderId?: string | null;
   writePolicy: AiWritePolicy;
   writeMode: AiWriteMode;
-  entries: Record<CloudProviderId, { apiKey: string; model: string; visionModel?: string; baseUrl: string }>;
+  entries: Record<
+    CloudProviderId,
+    {
+      apiKey: string;
+      hasApiKey?: boolean;
+      maskedApiKey?: string;
+      model: string;
+      visionModel?: string;
+      baseUrl: string;
+    }
+  >;
   customProviders?: Array<{
     id: string;
     name: string;
@@ -694,6 +788,7 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     prefs,
     memories,
     customProviders,
+    meta,
     gemini,
     openrouter,
     nvidia,
@@ -706,6 +801,7 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     getAiAgentPreferences(),
     getAiMemories(),
     getCustomProviders(),
+    readSyncedKeyMeta(),
     getProviderCredentials('gemini'),
     getProviderCredentials('openrouter'),
     getProviderCredentials('nvidia'),
@@ -714,8 +810,29 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     getProviderCredentials('openai_compatible'),
   ]);
 
+  const packEntry = (
+    p: CloudProviderId,
+    entry: { apiKey: string; model: string; visionModel?: string; baseUrl: string },
+  ) => ({
+    ...entry,
+    apiKey: entry.apiKey.trim()
+      ? entry.apiKey.trim()
+      : meta.entries[p]?.hasApiKey
+        ? KEEP_KEY_SENTINEL
+        : '',
+  });
+
+  const packedCustom = customProviders.map((c) => ({
+    ...c,
+    apiKey: c.apiKey.trim()
+      ? c.apiKey.trim()
+      : meta.custom[c.id]?.hasApiKey
+        ? KEEP_KEY_SENTINEL
+        : '',
+  }));
+
   const activeCustom =
-    customProviders.find((c) => c.id === activeCustomProviderId) ?? customProviders[0] ?? null;
+    packedCustom.find((c) => c.id === activeCustomProviderId) ?? packedCustom[0] ?? null;
 
   return {
     provider,
@@ -723,11 +840,11 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
     writePolicy: prefs.writePolicy,
     writeMode: prefs.writeMode,
     entries: {
-      gemini,
-      openrouter,
-      nvidia,
-      openai,
-      anthropic,
+      gemini: packEntry('gemini', gemini),
+      openrouter: packEntry('openrouter', openrouter),
+      nvidia: packEntry('nvidia', nvidia),
+      openai: packEntry('openai', openai),
+      anthropic: packEntry('anthropic', anthropic),
       openai_compatible: activeCustom
         ? {
             apiKey: activeCustom.apiKey,
@@ -735,9 +852,9 @@ async function collectLocalCloudSettings(): Promise<SyncedAiSettingsPayload> {
             visionModel: activeCustom.visionModel,
             baseUrl: activeCustom.baseUrl,
           }
-        : openaiCompatible,
+        : packEntry('openai_compatible', openaiCompatible),
     },
-    customProviders,
+    customProviders: packedCustom,
     memories,
   };
 }
@@ -771,17 +888,24 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
       return { synced: false };
     }
 
+    const nextMeta = await readSyncedKeyMeta();
     for (const p of CLOUD_PROVIDERS) {
       const entry = remote.entries?.[p];
       if (entry) {
         const nextEntry = { ...entry };
-        if (!nextEntry.apiKey?.trim()) {
-          const existing = await getProviderCredentials(p);
-          if (existing.apiKey.trim()) {
-            nextEntry.apiKey = existing.apiKey;
-          }
+        const existing = await getProviderCredentials(p);
+        if (!nextEntry.apiKey?.trim() && existing.apiKey.trim()) {
+          nextEntry.apiKey = existing.apiKey;
         }
         await writeProviderCredentialsLocal(p, nextEntry);
+        if (entry.hasApiKey || Boolean(nextEntry.apiKey?.trim())) {
+          nextMeta.entries[p] = {
+            hasApiKey: true,
+            maskedApiKey: entry.maskedApiKey || nextMeta.entries[p]?.maskedApiKey || '',
+          };
+        } else if (entry.hasApiKey === false) {
+          delete nextMeta.entries[p];
+        }
       }
     }
     if (Array.isArray(remote.customProviders) && remote.customProviders.length > 0) {
@@ -789,10 +913,19 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
       const localById = new Map(localCustom.map((item) => [item.id, item]));
       const mergedCustom = remote.customProviders.map((entry) => {
         const localMatch = localById.get(entry.id);
+        const resolvedKey = entry.apiKey?.trim() ? entry.apiKey : (localMatch?.apiKey ?? '');
+        if (entry.hasApiKey || Boolean(resolvedKey.trim())) {
+          nextMeta.custom[entry.id] = {
+            hasApiKey: true,
+            maskedApiKey: entry.maskedApiKey || nextMeta.custom[entry.id]?.maskedApiKey || '',
+          };
+        } else if (entry.hasApiKey === false) {
+          delete nextMeta.custom[entry.id];
+        }
         return normalizeCustomProvider({
           id: entry.id,
           name: entry.name,
-          apiKey: entry.apiKey?.trim() ? entry.apiKey : (localMatch?.apiKey ?? ''),
+          apiKey: resolvedKey,
           model: entry.model,
           visionModel: entry.visionModel,
           baseUrl: entry.baseUrl,
@@ -800,6 +933,7 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
       });
       await saveCustomProvidersLocal(mergedCustom, remote.activeCustomProviderId ?? null);
     }
+    await writeSyncedKeyMeta(nextMeta);
     await SecureStore.setItemAsync(CLOUD_PROVIDER_STORAGE_KEY, remote.provider);
     await SecureStore.setItemAsync(PROVIDER_STORAGE_KEY, remote.provider);
     await setAiAgentPreferences(
@@ -817,16 +951,23 @@ export async function syncAiSettingsFromServer(): Promise<{ synced: boolean }> {
 }
 
 export async function getActiveAiConfig(): Promise<AiEngineConfig> {
-  const [provider, prefs] = await Promise.all([getActiveAiEngine(), getAiAgentPreferences()]);
+  const [provider, prefs, meta] = await Promise.all([
+    getActiveAiEngine(),
+    getAiAgentPreferences(),
+    readSyncedKeyMeta(),
+  ]);
   if (provider === 'openai_compatible') {
     const [list, activeId] = await Promise.all([getCustomProviders(), getActiveCustomProviderId()]);
     const match = list.find((c) => c.id === activeId) ?? list[0];
     if (match) {
+      const customMeta = meta.custom[match.id];
       return {
         provider,
         providerLabel: match.name,
         customProviderId: match.id,
         apiKey: match.apiKey,
+        hasServerKey: Boolean(customMeta?.hasApiKey),
+        maskedApiKey: customMeta?.maskedApiKey ?? '',
         model: match.model,
         visionModel: match.visionModel,
         baseUrl: match.baseUrl,
@@ -835,9 +976,12 @@ export async function getActiveAiConfig(): Promise<AiEngineConfig> {
     }
   }
   const creds = await getProviderCredentials(provider);
+  const entryMeta = meta.entries[provider];
   return {
     provider,
     ...creds,
+    hasServerKey: Boolean(entryMeta?.hasApiKey),
+    maskedApiKey: entryMeta?.maskedApiKey ?? '',
     ...prefs,
   };
 }

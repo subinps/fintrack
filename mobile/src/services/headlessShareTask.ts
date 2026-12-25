@@ -218,7 +218,7 @@ export async function processSharedPayloadInBackground(
     let config = await getActiveAiConfig();
     let preset = getCloudProviderPreset(config.provider);
     let keyReady = preset.requiresApiKey
-      ? Boolean(config.apiKey.trim())
+      ? Boolean(config.apiKey.trim() || config.hasServerKey)
       : Boolean(config.baseUrl.trim());
 
     if (!keyReady && mode !== 'local') {
@@ -226,7 +226,7 @@ export async function processSharedPayloadInBackground(
       config = await getActiveAiConfig();
       preset = getCloudProviderPreset(config.provider);
       keyReady = preset.requiresApiKey
-        ? Boolean(config.apiKey.trim())
+        ? Boolean(config.apiKey.trim() || config.hasServerKey)
         : Boolean(config.baseUrl.trim());
     }
 

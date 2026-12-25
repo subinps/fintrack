@@ -1,6 +1,7 @@
 import api from '../lib/api';
 import * as SecureStore from '../lib/secureStore';
 import {
+  KEEP_KEY_SENTINEL,
   applyMobileMemoryMutations,
   callCloudProviderDirect,
   getActiveAiConfig,
@@ -1062,7 +1063,7 @@ export async function runMobileAgentTurn(
   // so Android OkHttp/TLS quirks against third-party AI proxies don't trigger false network errors.
   if (!offline && !isLocalCustomHost) {
     const preset = getCloudProviderPreset(config.provider);
-    if (preset.requiresApiKey && !config.apiKey) {
+    if (preset.requiresApiKey && !config.apiKey.trim() && !config.hasServerKey) {
       throw buildDetailedAiError(`Add your ${preset.label} API key in AI Settings.`, {
         Provider: preset.label,
         Model: routedModel,
@@ -1093,7 +1094,11 @@ export async function runMobileAgentTurn(
         {
           provider: config.provider,
           ...(config.customProviderId ? { customProviderId: config.customProviderId } : {}),
-          apiKey: config.apiKey,
+          apiKey: config.apiKey.trim()
+            ? config.apiKey
+            : config.hasServerKey
+              ? KEEP_KEY_SENTINEL
+              : '',
           model: routedModel,
           baseUrl: config.baseUrl,
           messages: serverMessages,
@@ -1116,7 +1121,7 @@ export async function runMobileAgentTurn(
       const isTransportErr =
         !info.status &&
         /network error|network request failed|timeout|econnreset|etimedout/i.test(info.rawMessage);
-      if (hasImages && isTransportErr) {
+      if (hasImages && isTransportErr && Boolean(config.apiKey.trim())) {
         // Fallback direct to provider if server proxy is transiently unreachable.
         onStatus?.(`Retrying directly with ${preset.shortLabel}…`);
         const directStartedAt = Date.now();
