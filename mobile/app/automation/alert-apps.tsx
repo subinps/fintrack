@@ -24,6 +24,7 @@ import {
 } from '../../src/services/aiParser';
 import { useInstalledApps, type InstalledApp } from '../../src/hooks/useInstalledApps';
 import { useAlert } from '../../src/context/AlertContext';
+import { useSuppressFloatingActions } from '../../src/lib/floatingActions';
 
 type AppFilterTab = 'PAYMENT' | 'SELECTED' | 'ALL';
 
@@ -47,6 +48,7 @@ export default function AlertAppsSettingsScreen() {
   const [showSystemApps, setShowSystemApps] = useState(false);
   const [appFilter, setAppFilter] = useState<AppFilterTab>('PAYMENT');
   const [searchQuery, setSearchQuery] = useState('');
+  useSuppressFloatingActions(Boolean(searchQuery.trim()));
   const isListenerSupported = Platform.OS === 'android' && Boolean(RNAndroidNotificationListener);
 
   const {

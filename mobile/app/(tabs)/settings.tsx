@@ -48,6 +48,7 @@ import { useAlert } from '../../src/context/AlertContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../../src/lib/haptics';
 import { openDocsGuide } from '../../src/lib/docsUrl';
+import { useSuppressFloatingActions } from '../../src/lib/floatingActions';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import {
   HUB_SCREENS,
@@ -674,6 +675,7 @@ function SettingsScreenContent() {
 
   const normalizedQuery = search.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
+  useSuppressFloatingActions(isSearching);
   const forceHorizontalRail = screenWidth < 340 || textScale >= 1.5;
   const useHorizontalRail = forceHorizontalRail || railHidden;
 
