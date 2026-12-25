@@ -18,6 +18,7 @@ export interface SelectOption<T extends string = string> {
   subtitle?: string;
   icon?: keyof typeof Ionicons.glyphMap;
   tone?: string;
+  labelFontFamily?: string;
 }
 
 export interface SelectFieldProps<T extends string = string> {
@@ -165,6 +166,7 @@ export function SelectField<T extends string = string>({
                   <ListItem
                     key={opt.value}
                     title={opt.label}
+                    titleStyle={opt.labelFontFamily ? { fontFamily: opt.labelFontFamily } : undefined}
                     subtitle={opt.subtitle}
                     icon={
                       opt.icon
@@ -373,6 +375,7 @@ export function MultiSelectField<T extends string = string>({
                   <ListItem
                     key={opt.value}
                     title={opt.label}
+                    titleStyle={opt.labelFontFamily ? { fontFamily: opt.labelFontFamily } : undefined}
                     subtitle={opt.subtitle}
                     icon={
                       opt.icon

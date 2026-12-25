@@ -1,8 +1,8 @@
 import React from 'react';
-import { Platform, Pressable, StyleSheet, View, ViewStyle, StyleProp } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextStyle, View, ViewStyle, StyleProp } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, effectiveFontScale } from './Text';
 import { alpha, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
@@ -30,6 +30,8 @@ export interface ListItemProps {
   titleNumberOfLines?: number;
   subtitleNumberOfLines?: number;
   metaNumberOfLines?: number;
+  /** Optional style override for the title text (e.g. font previews). */
+  titleStyle?: StyleProp<TextStyle>;
   /** Optional footer row placed cleanly below the main row (great for action chips/buttons). */
   footer?: React.ReactNode;
 }
@@ -54,11 +56,12 @@ export const ListItem = React.memo(function ListItem({
   titleNumberOfLines = 2,
   subtitleNumberOfLines = 2,
   metaNumberOfLines = 2,
+  titleStyle,
   footer,
 }: ListItemProps) {
   const { colors, screenWidth, density, wide, textScale } = useTheme();
   const compact = screenWidth < 360 || density === 'compact';
-  const stackTrailing = textScale >= 1.3 && Boolean(trailing);
+  const stackTrailing = (effectiveFontScale(textScale) >= 1.5 || textScale >= 1.3) && Boolean(trailing);
   const iconBoxSize = compact ? 36 : wide ? 44 : 40;
   const iconGlyphSize = compact ? 17 : wide ? 20 : 18;
 
@@ -109,7 +112,7 @@ export const ListItem = React.memo(function ListItem({
             <Text
               variant="title"
               numberOfLines={titleNumberOfLines}
-              style={styles.title}
+              style={[styles.title, titleStyle]}
               color={dimmed ? colors.mutedForeground : undefined}
             >
               {title}

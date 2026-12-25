@@ -23,7 +23,7 @@ import { KeyboardScrollProvider, useKeyboardScrollHost } from './KeyboardScrollC
 import { SwipeDeck } from './SwipeDeck';
 import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
-import { Text, computeScaledFontMetrics } from './Text';
+import { Text, computeScaledFontMetrics, effectiveFontScale } from './Text';
 import { InfoButton } from './InfoButton';
 import { floatingClearance, fontFamily, space, typeScale } from './tokens';
 import type { FeatureHelpItem, FeatureHelpKey } from '../lib/featureHelp';
@@ -213,6 +213,7 @@ export function ScreenHeader({
     userScale: textScale,
   });
   const isCompactHeader = density === 'compact' || screenWidth < 360;
+  const allowTwoLineTitle = effectiveFontScale(textScale) >= 1.5 || screenWidth < 360;
 
   if (inline) {
     return (
@@ -233,8 +234,8 @@ export function ScreenHeader({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
               <Text
                 accessibilityRole="header"
-                numberOfLines={1}
-                adjustsFontSizeToFit
+                numberOfLines={allowTwoLineTitle ? 2 : 1}
+                adjustsFontSizeToFit={!allowTwoLineTitle}
                 minimumFontScale={0.82}
                 style={[
                   styles.largeTitle,
@@ -280,8 +281,8 @@ export function ScreenHeader({
       <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }, largeStyle]}>
         <Text
           accessibilityRole="header"
-          numberOfLines={1}
-          adjustsFontSizeToFit
+          numberOfLines={allowTwoLineTitle ? 2 : 1}
+          adjustsFontSizeToFit={!allowTwoLineTitle}
           minimumFontScale={0.84}
           style={[
             styles.largeTitle,

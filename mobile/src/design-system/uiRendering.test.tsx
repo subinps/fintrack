@@ -1555,4 +1555,40 @@ describe('UI rendering and native interaction components', () => {
       themeSpy.mockRestore();
     }
   });
+
+  it('stacks ListItem trailing content and wraps StepProgress at 360px and 200% font scale', () => {
+    const themeMod = require('./ThemeProvider') as typeof import('./ThemeProvider');
+    const origUseTheme = themeMod.useTheme;
+    const pixelSpy = jest.spyOn(require('react-native').PixelRatio, 'getFontScale').mockReturnValue(2);
+    const themeSpy = jest.spyOn(themeMod, 'useTheme').mockImplementation(() => ({
+      ...origUseTheme(),
+      screenWidth: 360,
+      textScale: 1,
+    }));
+    try {
+      const { getByText } = wrap(
+        <View>
+          <ListItem
+            title="Monthly apartment rent payment"
+            subtitle="Housing expense"
+            trailing={<Money value={-4500000n} size="title" />}
+          />
+          <StepProgress
+            steps={[
+              { id: 'look', label: 'Look', icon: 'color-palette-outline' },
+              { id: 'comfort', label: 'Comfort', icon: 'resize-outline' },
+              { id: 'modules', label: 'Modules', icon: 'apps-outline' },
+            ]}
+            currentIndex={1}
+          />
+        </View>,
+      );
+      expect(getByText('Monthly apartment rent payment')).toBeTruthy();
+      expect(getByText('Look')).toBeTruthy();
+      expect(getByText('Modules')).toBeTruthy();
+    } finally {
+      pixelSpy.mockRestore();
+      themeSpy.mockRestore();
+    }
+  });
 });

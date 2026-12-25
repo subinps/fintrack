@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, effectiveFontScale } from './Text';
 import { alpha, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
@@ -222,7 +222,8 @@ export function StepProgress({
   currentIndex: number;
   onSelectStep?: (index: number) => void;
 }) {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, screenWidth, textScale } = useTheme();
+  const wrapSteps = effectiveFontScale(textScale) >= 1.5 || screenWidth < 380;
   const [trackWidth, setTrackWidth] = useState(0);
   const fraction = steps.length > 0 ? (currentIndex + 1) / steps.length : 1;
   const progress = useSharedValue(fraction);
@@ -247,56 +248,105 @@ export function StepProgress({
 
   return (
     <View style={styles.progressRoot}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.stepRow}
-      >
-        {steps.map((step, idx) => {
-          const active = idx === currentIndex;
-          const done = idx < currentIndex;
-          return (
-            <Pressable
-              key={step.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Step ${idx + 1}: ${step.label}`}
-              accessibilityState={{ selected: active }}
-              disabled={!onSelectStep}
-              onPress={() => {
-                if (onSelectStep) {
-                  void selectionHaptic();
-                  onSelectStep(idx);
-                }
-              }}
-              style={[
-                styles.stepPill,
-                {
-                  backgroundColor: active
-                    ? colors.primarySoft
-                    : done
-                      ? alpha(colors.income, 0.14)
-                      : colors.surface,
-                  borderColor: active ? colors.primary : done ? alpha(colors.income, 0.45) : colors.border,
-                },
-              ]}
-            >
-              <Ionicons
-                name={done ? 'checkmark-circle' : step.icon}
-                size={14}
-                color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
-              />
-              <Text
-                variant="caption"
-                color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
-                weight={active ? '600' : '500'}
-                numberOfLines={1}
+      {wrapSteps ? (
+        <View style={[styles.stepRow, { flexWrap: 'wrap' }]}>
+          {steps.map((step, idx) => {
+            const active = idx === currentIndex;
+            const done = idx < currentIndex;
+            return (
+              <Pressable
+                key={step.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Step ${idx + 1}: ${step.label}`}
+                accessibilityState={{ selected: active }}
+                disabled={!onSelectStep}
+                onPress={() => {
+                  if (onSelectStep) {
+                    void selectionHaptic();
+                    onSelectStep(idx);
+                  }
+                }}
+                style={[
+                  styles.stepPill,
+                  {
+                    backgroundColor: active
+                      ? colors.primarySoft
+                      : done
+                        ? alpha(colors.income, 0.14)
+                        : colors.surface,
+                    borderColor: active ? colors.primary : done ? alpha(colors.income, 0.45) : colors.border,
+                  },
+                ]}
               >
-                {step.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+                <Ionicons
+                  name={done ? 'checkmark-circle' : step.icon}
+                  size={14}
+                  color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+                />
+                <Text
+                  variant="caption"
+                  color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+                  weight={active ? '600' : '500'}
+                  numberOfLines={1}
+                >
+                  {step.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.stepRow}
+        >
+          {steps.map((step, idx) => {
+            const active = idx === currentIndex;
+            const done = idx < currentIndex;
+            return (
+              <Pressable
+                key={step.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Step ${idx + 1}: ${step.label}`}
+                accessibilityState={{ selected: active }}
+                disabled={!onSelectStep}
+                onPress={() => {
+                  if (onSelectStep) {
+                    void selectionHaptic();
+                    onSelectStep(idx);
+                  }
+                }}
+                style={[
+                  styles.stepPill,
+                  {
+                    backgroundColor: active
+                      ? colors.primarySoft
+                      : done
+                        ? alpha(colors.income, 0.14)
+                        : colors.surface,
+                    borderColor: active ? colors.primary : done ? alpha(colors.income, 0.45) : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={done ? 'checkmark-circle' : step.icon}
+                  size={14}
+                  color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+                />
+                <Text
+                  variant="caption"
+                  color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
+                  weight={active ? '600' : '500'}
+                  numberOfLines={1}
+                >
+                  {step.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
 
       <View
         style={[styles.track, { backgroundColor: colors.surfaceStrong }]}
