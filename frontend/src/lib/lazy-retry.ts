@@ -39,9 +39,20 @@ export function reloadOnceForChunkError(now = Date.now()): boolean {
   return true;
 }
 
-export function clearChunkReloadMarker(): void {
+/**
+ * Clear the reload marker only once the cooldown has passed. Clearing it on
+ * the first successful import after a recovery reload would defeat the loop
+ * guard: on a broken deploy, one healthy chunk would clear the marker and a
+ * persistently 404ing chunk would then reload the page again, forever.
+ */
+export function clearChunkReloadMarker(now = Date.now()): void {
   if (typeof window === 'undefined') return;
   try {
+    const raw = window.sessionStorage.getItem(RELOAD_STORAGE_KEY);
+    const last = raw ? Number(raw) : 0;
+    if (Number.isFinite(last) && last > 0 && now - last < RELOAD_COOLDOWN_MS) {
+      return;
+    }
     window.sessionStorage.removeItem(RELOAD_STORAGE_KEY);
   } catch {
     // ignore
