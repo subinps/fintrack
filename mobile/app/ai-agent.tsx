@@ -141,6 +141,7 @@ import {
 import { aiSetupNoticeForSend } from '../src/services/aiSetupNotice';
 import {
   executeMobilePendingAction,
+  extractMobileActionConfirmation,
   type MobileExecutedTool,
   type MobilePendingAction,
   type MobileSuggestedAccountSpec,
@@ -812,6 +813,38 @@ function MobileActionCard({
         </View>
       ) : null}
 
+      {!done && !skipped && action.confirmation ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: space.xs + 2,
+            borderWidth: 1,
+            borderColor: alpha(colors.expense, 0.35),
+            backgroundColor: alpha(colors.expense, 0.08),
+            borderRadius: radius.sm,
+            padding: space.sm,
+          }}
+        >
+          <Ionicons
+            name="warning-outline"
+            size={16}
+            color={colors.expense}
+            style={{ marginTop: 1 }}
+          />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="label" color={colors.expense}>
+              {action.confirmation.kind === 'overdraft'
+                ? 'Account will go below zero'
+                : 'Confirm large amount'}
+            </Text>
+            <Text variant="caption" tone="muted">
+              {action.confirmation.message}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       {done ? (
         <Chip label="Saved to ledger" icon="checkmark-circle" compact selected />
       ) : skipped ? (
@@ -824,22 +857,28 @@ function MobileActionCard({
             label={
               missingAny
                 ? 'Choose missing account'
-                : writeMode === 'DIRECT'
-                  ? 'Post'
-                  : 'Save Draft'
+                : action.confirmation
+                  ? 'Post anyway'
+                  : writeMode === 'DIRECT'
+                    ? 'Post'
+                    : 'Save Draft'
             }
             size="sm"
             icon="checkmark"
             loading={loading}
             disabled={disabled || missingAny}
             onPress={() => {
+              const confirmExtra = action.confirmation
+                ? { [action.confirmation.field]: true }
+                : {};
               const nextArgs = isQuickExpense
                 ? {
                     ...args,
                     paid_from: paidFrom.trim(),
                     ...(category.trim() ? { category: category.trim() } : {}),
+                    ...confirmExtra,
                   }
-                : args;
+                : { ...args, ...confirmExtra };
               onApprove(
                 { ...action, arguments: nextArgs },
                 rememberDefault && paidFrom.trim() ? paidFrom.trim() : undefined,
@@ -847,7 +886,7 @@ function MobileActionCard({
             }}
           />
           <Button
-            label="Skip"
+            label={action.confirmation ? 'Go back' : 'Skip'}
             size="sm"
             variant="ghost"
             disabled={disabled}
@@ -1880,6 +1919,25 @@ export default function AiAgentScreen() {
     try {
       const executed = await executeMobilePendingAction(action);
       if (executed.isError) {
+        const confirmation = extractMobileActionConfirmation(action.tool, executed.result);
+        if (confirmation) {
+          setMessages((prev) => {
+            const next = prev.map((bubble) =>
+              bubble.id === bubbleId
+                ? {
+                    ...bubble,
+                    pendingActions: bubble.pendingActions?.map((p) =>
+                      p.id === action.id ? { ...p, arguments: action.arguments, confirmation } : p,
+                    ),
+                  }
+                : bubble,
+            );
+            void persistMessagesForChat(activeChatIdRef.current, next);
+            return next;
+          });
+          snackbar.show({ message: confirmation.message, tone: 'expense' });
+          return;
+        }
         const errPayload = executed.result as { error?: string } | undefined;
         snackbar.show({
           message: errPayload?.error || 'Could not save entry',
@@ -1904,6 +1962,11 @@ export default function AiAgentScreen() {
                 resolvedActionIds: executed.isError
                   ? bubble.resolvedActionIds ?? []
                   : [...(bubble.resolvedActionIds ?? []), action.id],
+                pendingActions: executed.isError
+                  ? bubble.pendingActions
+                  : bubble.pendingActions?.map((p) =>
+                      p.id === action.id ? { ...p, confirmation: undefined } : p,
+                    ),
               }
             : bubble,
         );

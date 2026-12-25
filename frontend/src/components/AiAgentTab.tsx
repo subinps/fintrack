@@ -573,6 +573,62 @@ function matchAccountByName<T extends { name: string }>(accounts: T[], query: st
   );
 }
 
+function extractActionConfirmation(
+  toolName: string,
+  result: unknown,
+): PendingWriteAction['confirmation'] | null {
+  if (!result || typeof result !== 'object') return null;
+  const obj = result as {
+    code?: unknown;
+    error?: unknown;
+    message?: unknown;
+    details?: {
+      confirmField?: unknown;
+      warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+      amountPaise?: unknown;
+    };
+  };
+  const code = typeof obj.code === 'string' ? obj.code : '';
+  if (code !== 'OVERDRAFT_CONFIRMATION_REQUIRED' && code !== 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+    return null;
+  }
+  const kind: 'overdraft' | 'large' = code === 'OVERDRAFT_CONFIRMATION_REQUIRED' ? 'overdraft' : 'large';
+  const camelTool = toolName === 'record_investment_trade';
+  const fallbackField =
+    kind === 'overdraft'
+      ? camelTool
+        ? 'confirmOverdraft'
+        : 'confirm_overdraft'
+      : camelTool
+        ? 'confirmLargeAmount'
+        : 'confirm_large_amount';
+  const field =
+    typeof obj.details?.confirmField === 'string' && obj.details.confirmField.trim()
+      ? obj.details.confirmField.trim()
+      : fallbackField;
+  const warnings = Array.isArray(obj.details?.warnings) ? obj.details!.warnings : undefined;
+  const first = warnings?.[0];
+  const fmt = (raw: string | number | undefined) => {
+    const n = Number(raw ?? 0);
+    return Number.isFinite(n)
+      ? (n / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
+      : '';
+  };
+  const message =
+    kind === 'overdraft' && first?.accountName && first.balanceAfterPaise
+      ? `${first.accountName} will go to ${fmt(first.balanceAfterPaise)} after this entry. Post anyway?`
+      : kind === 'large' && obj.details?.amountPaise !== undefined
+        ? `This entry moves ${fmt(String(obj.details.amountPaise))}. Confirm to post anyway?`
+        : typeof obj.error === 'string' && obj.error.trim()
+          ? obj.error.trim()
+          : typeof obj.message === 'string' && obj.message.trim()
+            ? obj.message.trim()
+            : kind === 'overdraft'
+              ? 'This entry would take a cash or bank account below zero. Post anyway?'
+              : 'This entry moves ₹10 lakh or more. Post anyway?';
+  return { kind, field, message, ...(warnings ? { warnings } : {}) };
+}
+
 function ActionApprovalCard({
   action,
   writeMode,
@@ -860,6 +916,23 @@ function ActionApprovalCard({
         </div>
       ) : null}
 
+      {!resolved && !skipped && action.confirmation ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-[11px] text-foreground"
+        >
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+          <div className="space-y-0.5">
+            <p className="font-semibold">
+              {action.confirmation.kind === 'overdraft'
+                ? 'Account will go below zero'
+                : 'Confirm large amount'}
+            </p>
+            <p className="text-muted-foreground">{action.confirmation.message}</p>
+          </div>
+        </div>
+      ) : null}
+
       {resolved ? (
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 text-success">
@@ -883,21 +956,29 @@ function ActionApprovalCard({
             className="h-8 gap-1.5"
             disabled={busy || missingAny}
             onClick={() => {
+              const confirmExtra = action.confirmation
+                ? { [action.confirmation.field]: true }
+                : {};
               const nextArgs = isQuickExpense
                 ? {
                     ...action.arguments,
                     paid_from: selectedAccount,
                     ...(selectedCategory ? { category: selectedCategory } : {}),
+                    ...confirmExtra,
                   }
-                : action.arguments;
+                : { ...action.arguments, ...confirmExtra };
               onApprove(nextArgs, isQuickExpense && rememberAccount && selectedAccount ? selectedAccount : undefined);
             }}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-            {writeMode === 'DIRECT' ? 'Post' : 'Save Draft'}
+            {action.confirmation
+              ? 'Post anyway'
+              : writeMode === 'DIRECT'
+                ? 'Post'
+                : 'Save Draft'}
           </Button>
           <Button type="button" size="sm" variant="ghost" className="h-8" disabled={busy} onClick={onSkip}>
-            Skip
+            {action.confirmation ? 'Go back' : 'Skip'}
           </Button>
         </div>
       )}
@@ -1529,7 +1610,28 @@ export function AiAgentWorkspace({
         writeMode: config.writeMode,
       });
       if (executed.isError) {
-        toast.error(`Could not save: ${JSON.stringify(executed.result)}`);
+        const confirmation = extractActionConfirmation(action.tool, executed.result);
+        if (confirmation) {
+          setMessages((prev) =>
+            prev.map((item) =>
+              item.id === msgId
+                ? {
+                    ...item,
+                    pendingActions: item.pendingActions?.map((p) =>
+                      p.id === action.id ? { ...p, arguments: editedArgs, confirmation } : p,
+                    ),
+                  }
+                : item,
+            ),
+          );
+          toast.warning(confirmation.message);
+          return;
+        }
+        const errText =
+          executed.result && typeof executed.result === 'object' && 'error' in executed.result
+            ? String((executed.result as { error?: unknown }).error ?? 'Could not save')
+            : JSON.stringify(executed.result);
+        toast.error(`Could not save: ${errText}`);
       } else {
         if (rememberDefaultAccount) {
           const nextMemories = applyMemoryMutations(memories, [
@@ -1550,7 +1652,14 @@ export function AiAgentWorkspace({
             ? {
                 ...item,
                 executedTools: [...(item.executedTools ?? []), executed],
-                resolvedIds: [...(item.resolvedIds ?? []), action.id],
+                resolvedIds: executed.isError
+                  ? item.resolvedIds ?? []
+                  : [...(item.resolvedIds ?? []), action.id],
+                pendingActions: executed.isError
+                  ? item.pendingActions
+                  : item.pendingActions?.map((p) =>
+                      p.id === action.id ? { ...p, confirmation: undefined } : p,
+                    ),
               }
             : item,
         ),

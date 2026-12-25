@@ -126,6 +126,13 @@ export interface MobileSuggestedAccountSpec {
   reason?: string;
 }
 
+export interface MobilePendingWriteConfirmation {
+  kind: 'overdraft' | 'large';
+  field: string;
+  message: string;
+  warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+}
+
 export interface MobilePendingAction {
   id: string;
   tool: string;
@@ -133,12 +140,69 @@ export interface MobilePendingAction {
   arguments: Record<string, unknown>;
   description?: string;
   needsAccountSelection?: boolean;
+  confirmation?: MobilePendingWriteConfirmation;
   suggestedAccounts?: MobileSuggestedAccountSpec[];
   followUpAction?: {
     tool: string;
     label: string;
     arguments: Record<string, unknown>;
   };
+}
+
+export function extractMobileActionConfirmation(
+  toolName: string,
+  result: unknown,
+): MobilePendingWriteConfirmation | null {
+  if (!result || typeof result !== 'object') return null;
+  const obj = result as {
+    code?: unknown;
+    error?: unknown;
+    message?: unknown;
+    details?: {
+      confirmField?: unknown;
+      warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+      amountPaise?: unknown;
+    };
+  };
+  const code = typeof obj.code === 'string' ? obj.code : '';
+  if (code !== 'OVERDRAFT_CONFIRMATION_REQUIRED' && code !== 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+    return null;
+  }
+  const kind: 'overdraft' | 'large' = code === 'OVERDRAFT_CONFIRMATION_REQUIRED' ? 'overdraft' : 'large';
+  const camelTool = toolName === 'record_investment_trade';
+  const fallbackField =
+    kind === 'overdraft'
+      ? camelTool
+        ? 'confirmOverdraft'
+        : 'confirm_overdraft'
+      : camelTool
+        ? 'confirmLargeAmount'
+        : 'confirm_large_amount';
+  const field =
+    typeof obj.details?.confirmField === 'string' && obj.details.confirmField.trim()
+      ? obj.details.confirmField.trim()
+      : fallbackField;
+  const warnings = Array.isArray(obj.details?.warnings) ? obj.details!.warnings : undefined;
+  const first = warnings?.[0];
+  const fmt = (raw: string | number | undefined) => {
+    const n = Number(raw ?? 0);
+    return Number.isFinite(n)
+      ? (n / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
+      : '';
+  };
+  const message =
+    kind === 'overdraft' && first?.accountName && first.balanceAfterPaise
+      ? `${first.accountName} will go to ${fmt(first.balanceAfterPaise)} after this entry. Post anyway?`
+      : kind === 'large' && obj.details?.amountPaise !== undefined
+        ? `This entry moves ${fmt(String(obj.details.amountPaise))}. Confirm to post anyway?`
+        : typeof obj.error === 'string' && obj.error.trim()
+          ? obj.error.trim()
+          : typeof obj.message === 'string' && obj.message.trim()
+            ? obj.message.trim()
+            : kind === 'overdraft'
+              ? 'This entry would take a cash or bank account below zero. Post anyway?'
+              : 'This entry moves ₹10 lakh or more. Post anyway?';
+  return { kind, field, message, ...(warnings ? { warnings } : {}) };
 }
 
 export interface MobileAgentTurnResult {
@@ -907,6 +971,28 @@ async function runDirectCloudLoop(params: {
         arguments: call.arguments,
         ...out,
       });
+      if (!params.autonomous && out.isError) {
+        const confirmation = extractMobileActionConfirmation(call.name, out.result);
+        if (confirmation) {
+          return {
+            reply: confirmation.message,
+            provider: activeProvider,
+            model: resolvedModel,
+            executedTools,
+            pendingActions: [
+              {
+                id: call.id,
+                tool: call.name,
+                label: describeMobileToolActivity(call.name, call.arguments, true),
+                arguments: call.arguments,
+                description: descMap.get(call.name),
+                confirmation,
+              },
+            ],
+            memoryOperations,
+          };
+        }
+      }
       thread.push({
         role: 'tool',
         toolCallId: call.id,

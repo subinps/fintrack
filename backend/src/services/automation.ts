@@ -4,7 +4,7 @@ import { DEFAULT_USER_TIMEZONE, normalizeTimeZone, zonedDayKey } from '../lib/da
 import { logger } from '../lib/logger';
 import { onLedgerEvent, type LedgerEventType } from '../lib/events';
 import { parseDecimalToPaise } from '../lib/money';
-import { postTransaction, type TransactionStatusValue } from './ledger';
+import { overdraftWarnings, postTransaction, type TransactionStatusValue } from './ledger';
 import { resolveAccountsOrThrow } from './account-resolver';
 import { budgetOverview } from './budgets';
 import { goalList } from './goals';
@@ -617,6 +617,10 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                     if (!account) throw new Error(`No account matches "${line.account}".`);
                     return { accountId: account.id, amount: line.amountPaise };
                 });
+                const warnings =
+                    (entry.status ?? 'COMPLETED') === 'COMPLETED'
+                        ? await overdraftWarnings(prisma, options.userId, lineInputs)
+                        : [];
                 const created = await postTransaction({
                     userId: options.userId,
                     description: entry.description,
@@ -633,6 +637,15 @@ export async function runAutomation(options: RunOptions): Promise<RunResult> {
                     // instead of failing on the overdraft confirmation.
                     confirmOverdraft: true,
                 });
+                for (const warning of warnings) {
+                    const balance = (Number(warning.balanceAfterPaise) / 100).toLocaleString('en-IN', {
+                        style: 'currency',
+                        currency: 'INR',
+                    });
+                    if (logs.length < MAX_LOGS_PER_RUN) {
+                        logs.push(`warning: "${warning.accountName}" went to ${balance} after "${entry.description}"`);
+                    }
+                }
                 transactionIds.push(created.id);
             }
         } catch (error) {

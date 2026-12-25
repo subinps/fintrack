@@ -39,6 +39,13 @@ export interface SuggestedAccountSpec {
     reason?: string;
 }
 
+export interface PendingWriteConfirmation {
+    kind: 'overdraft' | 'large';
+    field: string;
+    message: string;
+    warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+}
+
 export interface PendingWriteAction {
     id: string;
     tool: string;
@@ -46,12 +53,71 @@ export interface PendingWriteAction {
     arguments: Record<string, unknown>;
     description?: string;
     needsAccountSelection?: boolean;
+    confirmation?: PendingWriteConfirmation;
     suggestedAccounts?: SuggestedAccountSpec[];
     followUpAction?: {
         tool: string;
         label: string;
         arguments: Record<string, unknown>;
     };
+}
+
+function formatPaiseInr(paiseRaw: string | number | undefined): string {
+    const n = Number(paiseRaw ?? 0);
+    if (!Number.isFinite(n)) return '';
+    return (n / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+}
+
+function extractConfirmationRequirement(
+    toolName: string,
+    result: unknown,
+): PendingWriteConfirmation | null {
+    if (!result || typeof result !== 'object') return null;
+    const obj = result as {
+        code?: unknown;
+        error?: unknown;
+        message?: unknown;
+        details?: {
+            confirmField?: unknown;
+            warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+            amountPaise?: unknown;
+        };
+    };
+    const code = typeof obj.code === 'string' ? obj.code : '';
+    if (code !== 'OVERDRAFT_CONFIRMATION_REQUIRED' && code !== 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+        return null;
+    }
+    const kind: 'overdraft' | 'large' = code === 'OVERDRAFT_CONFIRMATION_REQUIRED' ? 'overdraft' : 'large';
+    const camelTool = toolName === 'record_investment_trade';
+    const fallbackField =
+        kind === 'overdraft'
+            ? camelTool
+                ? 'confirmOverdraft'
+                : 'confirm_overdraft'
+            : camelTool
+              ? 'confirmLargeAmount'
+              : 'confirm_large_amount';
+    const field =
+        typeof obj.details?.confirmField === 'string' && obj.details.confirmField.trim()
+            ? obj.details.confirmField.trim()
+            : fallbackField;
+    const warnings = Array.isArray(obj.details?.warnings) ? obj.details!.warnings : undefined;
+    const first = warnings?.[0];
+    const baseMessage =
+        typeof obj.error === 'string' && obj.error.trim()
+            ? obj.error.trim()
+            : typeof obj.message === 'string' && obj.message.trim()
+              ? obj.message.trim()
+              : kind === 'overdraft'
+                ? 'This entry would take a cash or bank account below zero. Confirm to post anyway.'
+                : 'This entry moves ₹10 lakh or more. Confirm to post anyway.';
+    const message =
+        kind === 'overdraft' && first?.accountName && first.balanceAfterPaise
+            ? `${first.accountName} will go to ${formatPaiseInr(first.balanceAfterPaise)} after this entry. Post anyway?`
+            : kind === 'large' && obj.details?.amountPaise !== undefined
+              ? `This entry moves ${formatPaiseInr(String(obj.details.amountPaise))}. Confirm to post anyway.`
+              : baseMessage;
+    return { kind, field, message, ...(warnings ? { warnings } : {}) };
 }
 
 export interface MemoryMutation {
@@ -872,6 +938,28 @@ export async function runInHouseAgentTurn(params: {
                         result: parsed,
                         isError,
                     });
+                    if (!autonomous && isError) {
+                        const confirmation = extractConfirmationRequirement(call.name, parsed);
+                        if (confirmation) {
+                            return {
+                                reply: confirmation.message,
+                                provider: lastProvider,
+                                model: lastModel,
+                                executedTools,
+                                pendingActions: [
+                                    {
+                                        id: call.id,
+                                        tool: call.name,
+                                        label: describeToolActivity(call.name, call.arguments ?? {}, true),
+                                        arguments: call.arguments ?? {},
+                                        description: descByName.get(call.name),
+                                        confirmation,
+                                    },
+                                ],
+                                memoryOperations,
+                            };
+                        }
+                    }
                     thread.push({
                         role: 'tool',
                         toolCallId: call.id,

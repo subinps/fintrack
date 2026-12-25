@@ -69,6 +69,13 @@ export interface SuggestedAccountSpec {
   reason?: string;
 }
 
+export interface PendingWriteConfirmation {
+  kind: 'overdraft' | 'large';
+  field: string;
+  message: string;
+  warnings?: Array<{ accountId?: number; accountName?: string; balanceAfterPaise?: string }>;
+}
+
 export interface PendingWriteAction {
   id: string;
   tool: string;
@@ -76,6 +83,7 @@ export interface PendingWriteAction {
   arguments: Record<string, unknown>;
   description?: string;
   needsAccountSelection?: boolean;
+  confirmation?: PendingWriteConfirmation;
   suggestedAccounts?: SuggestedAccountSpec[];
   followUpAction?: {
     tool: string;

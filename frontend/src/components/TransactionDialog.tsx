@@ -837,7 +837,23 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
         return;
       }
       if (isOverdraftConfirmation(info)) {
-        setPendingConfirm({ kind: 'overdraft', amountPaise: Number(info.amountPaise ?? 0) });
+        const warnings = (
+          error as {
+            response?: {
+              data?: {
+                warnings?: { accountName?: string; balanceAfterPaise?: string }[];
+              };
+            };
+          }
+        )?.response?.data?.warnings;
+        const first = warnings?.[0];
+        const balanceAfter = first?.balanceAfterPaise !== undefined ? Number(first.balanceAfterPaise) : undefined;
+        setPendingConfirm({
+          kind: 'overdraft',
+          amountPaise: balanceAfter !== undefined && Number.isFinite(balanceAfter) ? Math.abs(balanceAfter) : Number(info.amountPaise ?? 0),
+          ...(first?.accountName ? { accountName: first.accountName } : {}),
+          ...(balanceAfter !== undefined && Number.isFinite(balanceAfter) ? { balanceAfterPaise: balanceAfter } : {}),
+        });
         return;
       }
       failWith(info.message, mapServerErrorToField(info));

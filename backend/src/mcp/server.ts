@@ -142,10 +142,22 @@ interface RegisteredMcpTool {
 }
 
 /** Ledger 409s (large amount / overdraft / reconciled lock) reach MCP clients with code + details intact. */
-function toolError(error: unknown, message: string) {
+function toolError(error: unknown, message: string, inputSchema?: Record<string, z.ZodType>) {
     const coded = error as { code?: unknown; details?: unknown; statusCode?: unknown };
     if (typeof coded?.code === 'string') {
-        return json({ error: message, code: coded.code, ...(coded.details !== undefined ? { details: coded.details } : {}) });
+        let details = coded.details;
+        if (inputSchema && details && typeof details === 'object' && !Array.isArray(details)) {
+            const detailObj = { ...(details as Record<string, unknown>) };
+            if (coded.code === 'OVERDRAFT_CONFIRMATION_REQUIRED') {
+                if ('confirm_overdraft' in inputSchema) detailObj.confirmField = 'confirm_overdraft';
+                else if ('confirmOverdraft' in inputSchema) detailObj.confirmField = 'confirmOverdraft';
+            } else if (coded.code === 'LARGE_AMOUNT_CONFIRMATION_REQUIRED') {
+                if ('confirm_large_amount' in inputSchema) detailObj.confirmField = 'confirm_large_amount';
+                else if ('confirmLargeAmount' in inputSchema) detailObj.confirmField = 'confirmLargeAmount';
+            }
+            details = detailObj;
+        }
+        return json({ error: message, code: coded.code, ...(details !== undefined ? { details } : {}) });
     }
     return fail(message);
 }
@@ -184,7 +196,7 @@ export function buildMcpServer(
             } catch (error) {
                 const message = error instanceof Error ? error.message : 'Tool failed';
                 await audit(token, name, args, 'ERROR', started, { ip, error: message });
-                return { ...toolError(error, message), isError: true };
+                return { ...toolError(error, message, inputSchema), isError: true };
             }
         };
         if (!isPackAllowed(pack)) return;
@@ -222,7 +234,7 @@ export function buildMcpServer(
             } catch (error) {
                 const message = error instanceof Error ? error.message : 'Tool failed';
                 await auditWriteFinish(auditId, 'ERROR', started, { error: message });
-                return { ...toolError(error, message), isError: true };
+                return { ...toolError(error, message, inputSchema), isError: true };
             }
         };
         if (!isPackAllowed(pack)) return;
