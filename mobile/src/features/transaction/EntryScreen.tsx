@@ -1184,6 +1184,11 @@ export function EntryScreen({
     return true;
   });
 
+  const editBlocked = mode === 'edit' && (loading || loaded.isError || !loaded.data);
+  const isSystemGenerated =
+    mode === 'edit' &&
+    Boolean(loaded.data && (loaded.data.source === 'OPENING' || loaded.data.source === 'RECURRING'));
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]}
@@ -1199,17 +1204,20 @@ export function EntryScreen({
               <AppBarAction
                 icon="copy-outline"
                 label="Duplicate transaction"
+                disabled={editBlocked}
                 onPress={() => router.replace(`/add-transaction?duplicateId=${transactionId}`)}
               />
               <AppBarAction
                 icon="time-outline"
                 label="Edit history"
+                disabled={editBlocked}
                 onPress={() => setHistoryOpen(true)}
               />
               <AppBarAction
                 icon="trash-outline"
                 label="Delete transaction"
                 color={colors.expense}
+                disabled={editBlocked}
                 onPress={() => setDeleteOpen(true)}
               />
             </>
@@ -1262,9 +1270,19 @@ export function EntryScreen({
         ) : (
           <>
             {mode === 'edit' && loaded.data ? (
-              <Card padding={space.md} variant="outline" style={{ gap: space.xs }}>
+              <Card
+                padding={space.md}
+                variant="outline"
+                style={{
+                  gap: space.xs,
+                  ...(isSystemGenerated ? { borderColor: colors.warning } : null),
+                }}
+              >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
                   <SourceBadge source={loaded.data.source} showManual />
+                  {isSystemGenerated ? (
+                    <Chip label="Auto-created" compact tone={colors.warning} />
+                  ) : null}
                   {loaded.data.status === 'DRAFT' ? (
                     <Chip label="Draft · awaiting approval" compact tone={colors.warning} />
                   ) : null}
@@ -1272,6 +1290,13 @@ export function EntryScreen({
                 <Text variant="caption" tone="muted">
                   {transactionSourceDetail(loaded.data.source)}
                 </Text>
+                {isSystemGenerated ? (
+                  <Text variant="caption" tone="warning">
+                    {loaded.data.source === 'OPENING'
+                      ? 'Changing the amount or date shifts the starting balance for this account.'
+                      : 'Changing the amount or date only updates this occurrence, not future recurring entries.'}
+                  </Text>
+                ) : null}
               </Card>
             ) : null}
 
@@ -1411,6 +1436,7 @@ export function EntryScreen({
                     keyboardType="decimal-pad"
                     returnKeyType="next"
                     amount
+                    selectTextOnFocus={mode === 'edit'}
                     autoFocus={mode === 'create' && !duplicateId}
                   />
 
@@ -1981,7 +2007,7 @@ export function EntryScreen({
               variant="outline"
               size="md"
               loading={controlsBusy && !approveTransaction.isPending}
-              disabled={controlsBusy || loading || approveTransaction.isPending}
+              disabled={controlsBusy || loading || editBlocked || approveTransaction.isPending}
               onPress={() => void save(false, false)}
             />
             <Button
@@ -1989,7 +2015,7 @@ export function EntryScreen({
               size="md"
               icon="checkmark-done-outline"
               loading={approveTransaction.isPending || controlsBusy}
-              disabled={controlsBusy || loading || approveTransaction.isPending}
+              disabled={controlsBusy || loading || editBlocked || approveTransaction.isPending}
               onPress={() => void save(false, true)}
               style={styles.flex}
             />
@@ -2008,7 +2034,7 @@ export function EntryScreen({
             size="md"
             icon="checkmark"
             loading={controlsBusy}
-            disabled={controlsBusy || loading}
+            disabled={controlsBusy || loading || editBlocked}
             onPress={() => void save(false)}
             style={styles.flex}
           />

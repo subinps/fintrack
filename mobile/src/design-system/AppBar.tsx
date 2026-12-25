@@ -121,19 +121,21 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 10.5, lineHeight: 13 },
 });
 
-/** 40dp round action for app bars - smaller than IconButton's tonal pill, Material spacing. */
+/** 48dp round action for app bars - Material touch target minimum. */
 export function AppBarAction({
   icon,
   label,
   onPress,
   badge,
   color,
+  disabled = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress?: () => void;
   badge?: number;
   color?: string;
+  disabled?: boolean;
 }) {
   const { colors, reduceMotion } = useTheme();
   const scale = useSharedValue(1);
@@ -143,19 +145,22 @@ export function AppBarAction({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        hitSlop={8}
-        android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={4}
+        android_ripple={{ color: colors.borderStrong, borderless: true, radius: 22 }}
         onPressIn={() => {
-          if (!reduceMotion) scale.value = withSpring(0.88, { damping: 20, stiffness: 360 });
+          if (!reduceMotion && !disabled) scale.value = withSpring(0.88, { damping: 20, stiffness: 360 });
         }}
         onPressOut={() => {
           if (!reduceMotion) scale.value = withSpring(1, { damping: 18, stiffness: 300 });
         }}
         onPress={() => {
+          if (disabled) return;
           void selectionHaptic();
           onPress?.();
         }}
-        style={styles.action}
+        style={[styles.action, disabled ? { opacity: 0.35 } : null]}
       >
         <Ionicons name={icon} size={22} color={color ?? colors.foreground} />
         {badge && badge > 0 ? (

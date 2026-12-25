@@ -147,6 +147,11 @@ export default function SplitGroupScreen() {
   const [entryType, setEntryType] = useState<SplitEntryType>('EXPENSE');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
+  const [expenseErrors, setExpenseErrors] = useState<{
+    description?: string;
+    amount?: string;
+    form?: string;
+  }>({});
   const [date, setDate] = useState(() => toLocalIsoDate(new Date()));
   const [paidById, setPaidById] = useState<string | null>(null);
   const [splitMode, setSplitMode] = useState<'EQUAL' | 'CUSTOM'>('EQUAL');
@@ -283,29 +288,47 @@ export default function SplitGroupScreen() {
   async function submitExpense() {
     if (!group.data) return;
     const trimmed = description.trim();
-    if (!trimmed || totalPaise <= 0) {
-      notify('Add a description and an amount above zero');
+    const nextErrors: { description?: string; amount?: string; form?: string } = {};
+    if (!trimmed) {
+      nextErrors.description = 'Enter a description for this entry.';
+    }
+    if (totalPaise <= 0) {
+      nextErrors.amount = 'Enter an amount above zero.';
+    }
+    if (nextErrors.description || nextErrors.amount) {
+      setExpenseErrors(nextErrors);
+      notify(nextErrors.description ?? nextErrors.amount ?? 'Fix the highlighted fields');
       return;
     }
 
     const postingMode = group.data.postingMode ?? 'DRAFT';
     const willPostMine = postingMode === 'DRAFT' && payerId === me?.id && postToMyBooks;
     if (payerId === me?.id && (postingMode === 'AUTO' || willPostMine) && !accountId) {
-      notify(entryType === 'INCOME' ? 'Pick the account that received the income' : 'Pick the account you paid from');
+      const msg =
+        entryType === 'INCOME'
+          ? 'Pick the account that received the income.'
+          : 'Pick the account you paid from.';
+      setExpenseErrors({ form: msg });
+      notify(msg);
       return;
     }
 
     if (splitMode === 'EQUAL' && equalMemberIds.length === 0) {
-      notify('Pick at least one person to share with');
+      const msg = 'Pick at least one person to share with.';
+      setExpenseErrors({ form: msg });
+      notify(msg);
       return;
     }
     const shareList = activeMembers
       .map((m) => ({ memberId: m.id, amountPaise: majorToMinor(customShares[m.id] || '0', currency).toString() }))
       .filter((s) => Number(s.amountPaise) > 0);
     if (splitMode === 'CUSTOM' && (shareList.length === 0 || customLeftover !== 0)) {
-      notify(customLeftover > 0 ? 'Assign the full amount across shares' : 'Custom shares exceed the total');
+      const msg = customLeftover > 0 ? 'Assign the full amount across shares.' : 'Custom shares exceed the total.';
+      setExpenseErrors({ form: msg });
+      notify(msg);
       return;
     }
+    setExpenseErrors({});
 
     setBusy(true);
     try {
@@ -1383,13 +1406,20 @@ export default function SplitGroupScreen() {
             : 'Choose who paid, how it splits, and which Expense, Asset, or Liability account it touches.'
         }
         footer={
-          <Button
-            label={busy ? 'Adding…' : `Add ${entryType.toLowerCase()}`}
-            onPress={submitExpense}
-            loading={busy}
-            disabled={busy}
-            size="lg"
-          />
+          <View style={{ gap: space.xs }}>
+            {expenseErrors.form ? (
+              <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+                {expenseErrors.form}
+              </Text>
+            ) : null}
+            <Button
+              label={busy ? 'Adding…' : `Add ${entryType.toLowerCase()}`}
+              onPress={submitExpense}
+              loading={busy}
+              disabled={busy}
+              size="lg"
+            />
+          </View>
         }
       >
         <View style={{ gap: space.lg, paddingBottom: space.xl }}>
@@ -1427,7 +1457,11 @@ export default function SplitGroupScreen() {
                     : 'Dinner'
             }
             value={description}
-            onChangeText={setDescription}
+            onChangeText={(text) => {
+              setDescription(text);
+              if (expenseErrors.description) setExpenseErrors((prev) => ({ ...prev, description: undefined }));
+            }}
+            error={expenseErrors.description}
             autoFocus
           />
           <TextField
@@ -1435,7 +1469,11 @@ export default function SplitGroupScreen() {
             placeholder="0"
             keyboardType="decimal-pad"
             value={amount}
-            onChangeText={setAmount}
+            onChangeText={(text) => {
+              setAmount(text);
+              if (expenseErrors.amount) setExpenseErrors((prev) => ({ ...prev, amount: undefined }));
+            }}
+            error={expenseErrors.amount}
             amount
             prefix={symbol}
           />
