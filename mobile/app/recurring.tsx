@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import {
   Card,
   ChartLine,
   Chip,
+  ChipRow,
   Divider,
   EmptyState,
   ErrorState,
@@ -23,6 +24,7 @@ import {
   SkeletonList,
   Text,
   TextField,
+  effectiveFontScale,
   toLocalIsoDate,
   useSnackbar,
   useTheme,
@@ -116,7 +118,8 @@ export default function RecurringScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ fromTransactionId?: string; create?: string }>();
   const sourceTxId = params.fromTransactionId ? Number(params.fromTransactionId) : 0;
-  const { colors, locale, currency } = useTheme();
+  const { colors, locale, currency, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 360;
   const snackbar = useSnackbar();
 
   const [tab, setTab] = useState<Tab>('RULES');
@@ -300,12 +303,13 @@ export default function RecurringScreen() {
       }}
     >
       <View style={styles.statGrid}>
-        <View style={styles.statRow}>
+        <View style={[styles.statRow, largeFont ? { flexDirection: 'column' } : null]}>
           <Card
             padding={space.md}
             onPress={() => setStatView('active')}
             style={[
               styles.statCard,
+              largeFont ? { minHeight: 0 } : null,
               { overflow: 'hidden', borderColor: alpha(colors.primary, 0.2) },
             ]}
           >
@@ -336,6 +340,7 @@ export default function RecurringScreen() {
             onPress={() => setStatView('commitment')}
             style={[
               styles.statCard,
+              largeFont ? { minHeight: 0 } : null,
               { overflow: 'hidden', borderColor: alpha(colors.income, 0.2) },
             ]}
           >
@@ -347,7 +352,7 @@ export default function RecurringScreen() {
               style={StyleSheet.absoluteFill}
             />
             <View style={styles.statHead}>
-              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }} numberOfLines={1}>
+              <Text variant="eyebrow" tone="muted" style={{ flex: 1 }} numberOfLines={largeFont ? 2 : 1}>
                 {monthlyIncome > 0n && monthlyExpense > 0n
                   ? 'MONTHLY NET'
                   : monthlyIncome > 0n
@@ -376,8 +381,8 @@ export default function RecurringScreen() {
             </Text>
           </Card>
         </View>
-        <View style={styles.statRow}>
-          <Card padding={space.md} onPress={() => setStatView('next')} style={styles.statCard}>
+        <View style={[styles.statRow, largeFont ? { flexDirection: 'column' } : null]}>
+          <Card padding={space.md} onPress={() => setStatView('next')} style={[styles.statCard, largeFont ? { minHeight: 0 } : null]}>
             <View style={styles.statHead}>
               <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
                 NEXT RUN
@@ -386,7 +391,7 @@ export default function RecurringScreen() {
                 <Ionicons name="time-outline" size={14} color={colors.warning} />
               </View>
             </View>
-            <Text variant="title" numberOfLines={1}>
+            <Text variant="title" numberOfLines={largeFont ? 2 : 1}>
               {nextRule ? nextRule.name : 'None'}
             </Text>
             <Text variant="caption" tone="muted" numberOfLines={1}>
@@ -395,7 +400,7 @@ export default function RecurringScreen() {
                 : 'Create a rule'}
             </Text>
           </Card>
-          <Card padding={space.md} onPress={() => setStatView('balance')} style={styles.statCard}>
+          <Card padding={space.md} onPress={() => setStatView('balance')} style={[styles.statCard, largeFont ? { minHeight: 0 } : null]}>
             <View style={styles.statHead}>
               <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
                 30D CLOSING
@@ -542,11 +547,7 @@ export default function RecurringScreen() {
             </Card>
           ) : (
             <>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterRow}
-              >
+              <ChipRow contentContainerStyle={styles.filterRow}>
                 {(
                   [
                     { key: 'ALL', label: `All (${classifiedRules.length})` },
@@ -562,7 +563,7 @@ export default function RecurringScreen() {
                     onPress={() => setRuleFilter(chip.key)}
                   />
                 ))}
-              </ScrollView>
+              </ChipRow>
 
               {filteredRules.length === 0 ? (
                 <Card padding={space.lg}>

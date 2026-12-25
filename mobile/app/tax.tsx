@@ -13,6 +13,7 @@ import {
   SectionHeader,
   SkeletonList,
   Text,
+  effectiveFontScale,
   useTheme,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
@@ -21,7 +22,8 @@ import { decimalToMinor, formatPercent } from '../src/lib/money';
 
 export default function TaxScreen() {
   const router = useRouter();
-  const { colors, locale, currency } = useTheme();
+  const { colors, locale, currency, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const tax = useTaxSummary();
   const gains = useCapitalGains();
   const fmt = (paise: bigint) =>
@@ -76,20 +78,20 @@ export default function TaxScreen() {
                 ? `${formatPercent(data.effectiveRatePercent)} effective rate on ${fmt(decimalToMinor(data.estimatedTaxableIncome))} taxable income`
                 : 'Add income to see an effective rate'}
             </Text>
-            <View style={styles.strip}>
-              <View style={{ flex: 1, gap: 2 }}>
+            <View style={[styles.strip, largeFont ? { flexDirection: 'column' } : null]}>
+              <View style={{ flex: largeFont ? undefined : 1, gap: 2 }}>
                 <Text variant="caption" tone="muted">
                   Income
                 </Text>
                 <Money value={decimalToMinor(data.totalIncome)} size="title" color={colors.income} />
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flex: largeFont ? undefined : 1, gap: 2 }}>
                 <Text variant="caption" tone="muted">
                   Paid so far
                 </Text>
                 <Money value={paid} size="title" />
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flex: largeFont ? undefined : 1, gap: 2 }}>
                 <Text variant="caption" tone="muted">
                   Still due
                 </Text>

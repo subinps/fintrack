@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Chip,
+  ChipRow,
   ChoiceCard,
   CURRENCIES,
   FONT_PRESETS,
@@ -771,11 +772,7 @@ export default function SetupModulesScreen() {
 
             <View style={{ gap: space.sm }}>
               <SectionHeader title="Font family" />
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
-              >
+              <ChipRow contentContainerStyle={{ gap: space.xs }}>
                 {FONT_PRESETS.map((entry) => (
                   <Chip
                     key={entry.id}
@@ -785,7 +782,7 @@ export default function SetupModulesScreen() {
                     onPress={() => setFontPreset(entry.id)}
                   />
                 ))}
-              </ScrollView>
+              </ChipRow>
             </View>
 
             <View style={{ gap: space.sm }}>

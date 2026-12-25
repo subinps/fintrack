@@ -24,6 +24,7 @@ import {
   SparkPulse,
   Text,
   TextField,
+  effectiveFontScale,
   toLocalIsoDate,
   useSnackbar,
   useTheme,
@@ -103,8 +104,8 @@ export default function SplitGroupScreen() {
   const router = useRouter();
   const { isLocalMode } = useAuth();
   const attachmentsBlocked = isLocalMode && Platform.OS === 'web';
-  const { colors, locale, currency, screenWidth } = useTheme();
-  const compact = screenWidth < 360;
+  const { colors, locale, currency, screenWidth, textScale } = useTheme();
+  const compact = screenWidth < 360 || effectiveFontScale(textScale) >= 1.5;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 

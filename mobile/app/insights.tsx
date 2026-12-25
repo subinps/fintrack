@@ -18,6 +18,7 @@ import {
   SectionHeader,
   SkeletonList,
   Text,
+  effectiveFontScale,
   useTheme,
 } from '../src/design-system';
 import { alpha, space } from '../src/design-system/tokens';
@@ -47,7 +48,8 @@ const ACTION_ROUTE: Record<string, string> = {
 
 export default function InsightsScreen() {
   const router = useRouter();
-  const { colors, currency, locale, privacy } = useTheme();
+  const { colors, currency, locale, privacy, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const digest = useDigest();
   const insights = useInsights();
   const txFeed = useTransactionFeed({ limit: 300 });
@@ -181,7 +183,7 @@ export default function InsightsScreen() {
               <Money value={net} size="display" color={net >= 0n ? colors.income : colors.expense} animate />
             </Pressable>
 
-            <View style={{ flexDirection: 'row', gap: space.lg }}>
+            <View style={{ flexDirection: largeFont ? 'column' : 'row', gap: space.lg }}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -198,7 +200,7 @@ export default function InsightsScreen() {
                     footerRoute: '/(tabs)/transactions',
                   });
                 }}
-                style={({ pressed }) => [{ flex: 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
+                style={({ pressed }) => [{ flex: largeFont ? undefined : 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
               >
                 <Text variant="caption" tone="muted">
                   In
@@ -221,14 +223,14 @@ export default function InsightsScreen() {
                     footerRoute: '/(tabs)/transactions',
                   });
                 }}
-                style={({ pressed }) => [{ flex: 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
+                style={({ pressed }) => [{ flex: largeFont ? undefined : 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
               >
                 <Text variant="caption" tone="muted">
                   Out
                 </Text>
                 <Money value={expense} size="title" color={colors.expense} />
               </Pressable>
-              <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flex: largeFont ? undefined : 1, gap: 2 }}>
                 <Text variant="caption" tone="muted">
                   Last month out
                 </Text>

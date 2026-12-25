@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Chip,
+  ChipRow,
   EmptyState,
   Money,
   Screen,
@@ -16,6 +17,7 @@ import {
   SkeletonList,
   Text,
   TextField,
+  effectiveFontScale,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
@@ -117,7 +119,8 @@ export default function AutomationHubScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string; filter?: string }>();
   const queryClient = useQueryClient();
-  const { colors, locale } = useTheme();
+  const { colors, locale, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const { showAlert } = useAlert();
   const snackbar = useSnackbar();
 
@@ -483,7 +486,7 @@ export default function AutomationHubScreen() {
       }
       headerExtra={
         <View style={{ gap: space.md }}>
-          <View style={styles.kpiRow}>
+          <View style={[styles.kpiRow, largeFont ? { flexDirection: 'column' } : null]}>
             <Pressable
               onPress={() => setTab('PENDING')}
               style={[
@@ -624,11 +627,7 @@ export default function AutomationHubScreen() {
               {pending.length > 0 ? (
                 <View style={{ gap: space.sm }}>
                   {appCounts.length > 1 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.filterRow}
-                    >
+                    <ChipRow contentContainerStyle={styles.filterRow}>
                       <Chip
                         label={`All (${pending.length})`}
                         compact
@@ -644,7 +643,7 @@ export default function AutomationHubScreen() {
                           onPress={() => setAppFilter(appFilter === appLabel ? 'ALL' : appLabel)}
                         />
                       ))}
-                    </ScrollView>
+                    </ChipRow>
                   ) : null}
 
                   <SectionHeader
@@ -793,11 +792,7 @@ export default function AutomationHubScreen() {
             </View>
           ) : (
             <View style={{ gap: space.sm }}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterRow}
-              >
+              <ChipRow contentContainerStyle={styles.filterRow}>
                 {(['ALL', 'POSTED', 'DRAFTED', 'FAILED', 'IGNORED'] as HistoryFilter[]).map((key) => (
                   <Chip
                     key={key}
@@ -807,7 +802,7 @@ export default function AutomationHubScreen() {
                     onPress={() => setHistoryFilter(key)}
                   />
                 ))}
-              </ScrollView>
+              </ChipRow>
 
               <SectionHeader
                 title={`History (${filteredHistory.length})`}
