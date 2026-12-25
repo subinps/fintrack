@@ -1427,31 +1427,31 @@ describe('UI rendering and native interaction components', () => {
 
     try {
       const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
-      // Hub starts calm with compact accordion headers (all collapsed by default).
+      // Hub opens on the anchored Daily rail category with its items visible immediately.
       await waitFor(() => {
         expect(getByText('Everyday')).toBeTruthy();
-        expect(getByText('Settings')).toBeTruthy();
-        expect(queryByText('Shared groups & splits')).toBeNull();
+        expect(getByText('Shared groups & splits')).toBeTruthy();
+        expect(getByLabelText('Settings, 9 items')).toBeTruthy();
       });
 
       const searchInput = getByLabelText('Search settings and tools');
       fireEvent.changeText(searchInput, 'telegram');
       await waitFor(() => {
         expect(getByText('Receipt storage')).toBeTruthy();
-        expect(queryByText('Everyday')).toBeNull();
+        expect(queryByText('Shared groups & splits')).toBeNull();
       });
 
       fireEvent.press(getByLabelText('Clear settings search'));
-      await waitFor(() => expect(getByText('Everyday')).toBeTruthy());
+      await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
 
-      fireEvent.press(getByText('Settings'));
+      fireEvent.press(getByLabelText('Settings, 9 items'));
       await waitFor(() => expect(getByText('Appearance')).toBeTruthy());
     } finally {
       authSpy.mockRestore();
     }
   });
 
-  it('Hub single-open accordion expands one group at a time without duplicating Overview buttons', async () => {
+  it('Hub sidebar rail switches live categories without accordions or duplicating Overview buttons', async () => {
     const authSpy = jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       token: null,
       isLoading: false,
@@ -1465,22 +1465,26 @@ describe('UI rendering and native interaction components', () => {
     } as never);
 
     try {
-      const { getByText, queryByText } = wrap(<SettingsScreen />);
-      await waitFor(() => expect(getByText('Everyday')).toBeTruthy());
+      const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
+      await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
 
       // No duplicated Overview quick-action shortcut row inside Hub.
       expect(queryByText('AI Chat')).toBeNull();
       expect(queryByText('Split bill')).toBeNull();
 
-      // Expanding Everyday reveals its items.
-      fireEvent.press(getByText('Everyday'));
-      await waitFor(() => expect(getByText('Shared groups & splits')).toBeTruthy());
-
-      // Expanding Reports & tax smoothly collapses Everyday (Amie single-open accordion).
-      fireEvent.press(getByText('Reports & tax'));
+      // Switching rail to Reports & tax immediately swaps the content pane.
+      fireEvent.press(getByLabelText('Reports & tax, 4 items'));
       await waitFor(() => {
-        expect(getByText('Reports')).toBeTruthy();
+        expect(getByText('Reports & tax')).toBeTruthy();
+        expect(getByText('Analytics')).toBeTruthy();
         expect(queryByText('Shared groups & splits')).toBeNull();
+      });
+
+      // Next-section chip also navigates cleanly as a one-thumb alternative.
+      fireEvent.press(getByLabelText('Next section: AI & automation'));
+      await waitFor(() => {
+        expect(getByText('AI & automation')).toBeTruthy();
+        expect(queryByText('Analytics')).toBeNull();
       });
     } finally {
       authSpy.mockRestore();
