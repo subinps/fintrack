@@ -55,6 +55,7 @@ import {
   balanceSheetAccounts,
   cashFlow,
   categoryTotals,
+  isLiquidAssetAccount,
   monthBounds,
   monthlyCashFlow,
   netWorthTotals,
@@ -128,7 +129,7 @@ function HomeScreenContent() {
   const totals = useMemo(() => netWorthTotals(accountsList), [accountsList]);
   const bsAccounts = useMemo(() => balanceSheetAccounts(accountsList), [accountsList]);
   const liquidAccounts = useMemo(
-    () => accountsList.filter((a) => a.type === 'ASSET' && ['bank', 'savings', 'current', 'cash', 'wallet'].includes((a.subType ?? '').toLowerCase())),
+    () => accountsList.filter((a) => isLiquidAssetAccount(a)),
     [accountsList],
   );
   const month = useMemo(() => monthBounds(0), []);
@@ -241,15 +242,53 @@ function HomeScreenContent() {
             </View>
             <Money value={totals.netWorth} size="display" animate style={{ color: colors.foreground }} />
           </Pressable>
-          <DeltaChip
-            label={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
               trend === null
-                ? 'No prior month'
-                : `${formatPercent(trend)} spend`
+                ? 'No prior month spending to compare'
+                : `${formatPercent(trend)} spending compared to last month. Tap for details.`
             }
-            tone={trend === null ? 'muted' : trend > 0 ? 'expense' : 'income'}
-            icon={trend === null ? 'remove' : trend > 0 ? 'arrow-up' : 'arrow-down'}
-          />
+            hitSlop={6}
+            onPress={() => {
+              void selectionHaptic();
+              const prevText = formatPaise(previousFlow.expense, { currency, locale });
+              const currText = formatPaise(flow.expense, { currency, locale });
+              setDrilldown({
+                kind: 'transactions',
+                title: 'Spending vs last month',
+                subtitle:
+                  trend === null
+                    ? `This month: ${currText}. No spending recorded last month to calculate a percent change.`
+                    : `This month: ${currText} vs ${prevText} last month (${formatPercent(trend)}).`,
+                total: flow.expense,
+                totalLabel: 'This month spending',
+                tone: trend !== null && trend > 0 ? 'expense' : 'income',
+                transactions: monthTx.filter((tx) => transactionKind(tx) === 'EXPENSE'),
+                footerLabel: 'Open Activity',
+                footerRoute: '/(tabs)/transactions',
+              });
+            }}
+            style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+          >
+            <DeltaChip
+              label={
+                trend === null
+                  ? 'No prior month'
+                  : `${formatPercent(trend)} vs last mo`
+              }
+              tone={
+                trend === null
+                  ? 'muted'
+                  : trend > 20
+                    ? 'expense'
+                    : trend > 0
+                      ? 'liabilities'
+                      : 'income'
+              }
+              icon={trend === null ? 'remove' : trend > 0 ? 'arrow-up' : 'arrow-down'}
+            />
+          </Pressable>
         </View>
 
         <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null]}>
@@ -323,9 +362,15 @@ function HomeScreenContent() {
             <Text variant="caption" tone="muted" numberOfLines={1}>
               Cash
             </Text>
-            <Money value={totals.liquid} size="title" tone="assets" compact />
+            <Money value={totals.liquid} size="title" tone={totals.liquid < 0n ? 'expense' : 'assets'} compact />
           </Pressable>
         </View>
+
+        {totals.liquid < 0n ? (
+          <Text variant="caption" color={colors.expense}>
+            Cash is negative because spending exceeds your recorded opening balance or deposits.
+          </Text>
+        ) : null}
 
         <ChartLine
           data={chartPoints}

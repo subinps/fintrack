@@ -454,7 +454,7 @@ function PlanScreenContent() {
                         <IconButton
                           icon="trash-outline"
                           label={`Delete ${activePlan.name}`}
-                          size={34}
+                          size={44}
                           color={colors.expense}
                           onPress={() => setDeletingPlan(activePlan)}
                         />
@@ -470,12 +470,18 @@ function PlanScreenContent() {
                       }}
                       style={({ pressed }) => [{ gap: space.sm, opacity: pressed ? 0.78 : 1 }]}
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, flexWrap: 'wrap' }}>
                         <Money value={minor(activePlan.totalSpentPaise)} size="h1" />
                         <Text variant="label" tone="muted" style={{ paddingBottom: 4 }}>
                           of {fmt(minor(activePlan.totalTargetPaise))}
                         </Text>
                       </View>
+
+                      {minor(activePlan.totalTargetPaise) === 0n && minor(activePlan.totalSpentPaise) > 0n ? (
+                        <Text variant="caption" tone="warning">
+                          No spending limit set yet. Tap Edit to add monthly limits so this plan can track progress accurately.
+                        </Text>
+                      ) : null}
 
                       <ProgressBar
                         value={
@@ -1204,36 +1210,40 @@ function GoalCard({
   const { colors, currency, locale } = useTheme();
   const fmt = (p: bigint) => formatPaise(p, { currency, locale, decimals: 0 });
   const done = goal.status === 'DONE';
-  const tone = done ? colors.income : goal.status === 'BEHIND' ? colors.warning : colors.primary;
+  const overdue = Boolean(!done && goal.targetDate && new Date(goal.targetDate).getTime() < Date.now());
+  const tone = done ? colors.income : overdue ? colors.expense : goal.status === 'BEHIND' ? colors.warning : colors.primary;
 
   return (
     <Card padding={space.xl} onPress={onOpen} style={{ gap: space.md }}>
       <View style={styles.cardHead}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-            <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs }}>
+            <Text variant="title" numberOfLines={2} style={{ flexShrink: 1 }}>
               {goal.name}
             </Text>
             {goal.recurringRuleId ? <Chip label="Auto" compact tone={colors.primary} /> : null}
+            {overdue ? <Chip label="Overdue" compact tone={colors.expense} toneText={colors.onExpense} /> : null}
           </View>
           <Text variant="caption" tone="muted">
             {done
               ? 'Fully funded'
-              : goal.targetDate
-                ? `${Math.max(0, goal.monthsLeft ?? 0)} months left · due ${shortDate(goal.targetDate, locale)}`
-                : 'No deadline set'}
+              : overdue && goal.targetDate
+                ? `Past due ${shortDate(goal.targetDate, locale)}`
+                : goal.targetDate
+                  ? `${Math.max(0, goal.monthsLeft ?? 0)} months left · due ${shortDate(goal.targetDate, locale)}`
+                  : 'No deadline set'}
             {goal.linkedAccountName ? ` · ${goal.linkedAccountName}` : ''}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-          <Text variant="h3" tabular color={tone}>
-            {Math.round(goal.percentComplete)}%
+          <Text variant="caption" weight="700" tabular color={tone}>
+            {Math.round(goal.percentComplete)}% saved
           </Text>
-          <IconButton icon="create-outline" label={`Edit ${goal.name}`} size={32} onPress={onEdit} />
+          <IconButton icon="create-outline" label={`Edit ${goal.name}`} size={44} onPress={onEdit} />
           <IconButton
             icon="trash-outline"
             label={`Delete ${goal.name}`}
-            size={32}
+            size={44}
             color={colors.expense}
             onPress={onDelete}
           />
