@@ -668,22 +668,6 @@ function PlanScreenContent() {
         </SubTabScene>
       )}
 
-      <SectionHeader title="Shared and owed" hint="Split group balances and tax set-asides" />
-      <View style={{ flexDirection: 'row', gap: space.md }}>
-        <ShortcutTile
-          icon="people-outline"
-          label="Splits"
-          caption="Who owes whom"
-          onPress={() => router.push('/splits')}
-        />
-        <ShortcutTile
-          icon="document-text-outline"
-          label="Tax"
-          caption="Advance tax and set-aside"
-          onPress={() => router.push('/tax')}
-        />
-      </View>
-
       {/* Choice Sheet for creating Plan vs Envelope */}
       <Sheet
         visible={createMenuOpen}
@@ -1050,38 +1034,6 @@ function GoalCard({
   );
 }
 
-function ShortcutTile({
-  icon,
-  label,
-  caption,
-  onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  caption: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${caption}`}
-      style={({ pressed }) => [{ flex: 1, opacity: pressed ? 0.8 : 1 }]}
-    >
-      <Card padding={space.lg} style={{ gap: space.sm, height: '100%' }}>
-        <View style={[styles.tileIcon, { backgroundColor: colors.primarySoft }]}>
-          <Ionicons name={icon} size={20} color={colors.primaryStrong} />
-        </View>
-        <Text variant="title">{label}</Text>
-        <Text variant="caption" tone="muted">
-          {caption}
-        </Text>
-      </Card>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   statStrip: {
@@ -1114,5 +1066,4 @@ const styles = StyleSheet.create({
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   goalRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  tileIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

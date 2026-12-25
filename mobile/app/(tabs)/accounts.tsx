@@ -119,7 +119,7 @@ function AccountsScreenContent() {
               options={wealthOptions}
             />
           ) : null}
-          <Card padding={space.xl} style={{ gap: space.xs }}>
+          <Card padding={space.xl} style={{ gap: space.xs }} onPress={() => router.push('/reports')} accessibilityLabel="Open balance sheet report">
             <LinearGradient
               colors={[alpha(colors.primary, dark ? 0.16 : 0.08), 'transparent']}
               start={{ x: 0, y: 0 }}

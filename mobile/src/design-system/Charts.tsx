@@ -446,12 +446,14 @@ export function ChartBars({
   incomeColor,
   expenseColor,
   formatValue,
+  onPressIndex,
 }: {
   data: { label: string; income: number; expense: number }[];
   height?: number;
   incomeColor?: string;
   expenseColor?: string;
   formatValue?: (value: number) => string;
+  onPressIndex?: (index: number) => void;
 }) {
   const { colors } = useTheme();
   const uid = useId().replace(/[:]/g, '');
@@ -623,6 +625,36 @@ export function ChartBars({
       <View style={{ flexDirection: 'row', gap }}>
         {data.map((row, index) => {
           const highlighted = selectedIndex === index || (selectedIndex === null && index === activeColIdx);
+          if (onPressIndex) {
+            return (
+              <Pressable
+                key={`${row.label}-${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Inspect ${row.label} transactions`}
+                onPress={() => {
+                  void selectionHaptic();
+                  onPressIndex(index);
+                }}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minWidth: 0,
+                  paddingVertical: 4,
+                  borderRadius: radius.xs,
+                  backgroundColor: pressed ? alpha(colors.primary, 0.12) : 'transparent',
+                })}
+              >
+                <Text
+                  variant="caption"
+                  color={highlighted ? colors.primaryStrong : colors.mutedForeground}
+                  weight={highlighted ? '600' : undefined}
+                  numberOfLines={1}
+                  style={{ textAlign: 'center' }}
+                >
+                  {row.label}
+                </Text>
+              </Pressable>
+            );
+          }
           return (
             <Text
               key={`${row.label}-${index}`}
@@ -866,22 +898,54 @@ export function ChartRingsRow({
   );
 }
 
-export function ChartLegend({ items }: { items: { label: string; color: string; value?: string }[] }) {
+export function ChartLegend({
+  items,
+}: {
+  items: { label: string; color: string; value?: string; onPress?: () => void }[];
+}) {
+  const { colors } = useTheme();
   return (
-    <View style={{ gap: space.sm }}>
-      {items.map((item) => (
-        <View key={item.label} style={styles.legendRow}>
-          <View style={[styles.dot, { backgroundColor: item.color }]} />
-          <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>
-            {item.label}
-          </Text>
-          {item.value ? (
-            <Text variant="label" tabular monoSize="caption">
-              {item.value}
+    <View style={{ gap: space.xs }}>
+      {items.map((item) =>
+        item.onPress ? (
+          <Pressable
+            key={item.label}
+            accessibilityRole="button"
+            accessibilityLabel={`Inspect ${item.label}`}
+            onPress={() => {
+              void selectionHaptic();
+              item.onPress?.();
+            }}
+            style={({ pressed }) => [
+              styles.legendRow,
+              styles.legendInteractive,
+              pressed && { backgroundColor: alpha(colors.primary, 0.08) },
+            ]}
+          >
+            <View style={[styles.dot, { backgroundColor: item.color }]} />
+            <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>
+              {item.label}
             </Text>
-          ) : null}
-        </View>
-      ))}
+            {item.value ? (
+              <Text variant="label" tabular monoSize="caption">
+                {item.value}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : (
+          <View key={item.label} style={styles.legendRow}>
+            <View style={[styles.dot, { backgroundColor: item.color }]} />
+            <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>
+              {item.label}
+            </Text>
+            {item.value ? (
+              <Text variant="label" tabular monoSize="caption">
+                {item.value}
+              </Text>
+            ) : null}
+          </View>
+        ),
+      )}
     </View>
   );
 }
@@ -922,6 +986,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   axis: { flexDirection: 'row', marginTop: space.xs },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 22 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 },
+  legendInteractive: { paddingHorizontal: space.xs, paddingVertical: 3, borderRadius: radius.xs, marginHorizontal: -space.xs },
   dot: { width: 8, height: 8, borderRadius: radius.pill },
 });

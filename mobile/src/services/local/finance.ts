@@ -44,7 +44,13 @@ function pnlLines(data: Db, type: 'INCOME' | 'EXPENSE', range: { start: Date; en
         .filter((account) => account.type === type && !account.isArchived)
         .map((account) => {
             const raw = totals.get(account.id) ?? 0;
-            return { accountId: account.id, name: account.name, type, amount: decimal(type === 'INCOME' ? -raw : raw) };
+            return {
+                accountId: account.id,
+                name: account.name,
+                type,
+                subType: account.subType ?? null,
+                amount: decimal(type === 'INCOME' ? -raw : raw),
+            };
         })
         .filter((line) => Number(line.amount) !== 0);
 }
@@ -101,7 +107,13 @@ export async function balanceSheet(asOf: string) {
             .map((account) => {
                 let raw = totals.get(account.id) ?? 0;
                 if (type === 'ASSET' && account.units && account.lastMarketPrice) raw = Math.round(account.units * account.lastMarketPrice * 100);
-                return { accountId: account.id, name: account.name, type, amount: decimal(type === 'ASSET' ? raw : -raw) };
+                return {
+                    accountId: account.id,
+                    name: account.name,
+                    type,
+                    subType: account.subType ?? null,
+                    amount: decimal(type === 'ASSET' ? raw : -raw),
+                };
             })
             .filter((line) => Number(line.amount) !== 0);
 
@@ -219,6 +231,7 @@ export async function trialBalance(asOf: string) {
                 accountId: account.id,
                 name: account.name,
                 type: account.type,
+                subType: account.subType ?? null,
                 debit: raw > 0 ? decimal(raw) : '0.00',
                 credit: raw < 0 ? decimal(-raw) : '0.00',
             };

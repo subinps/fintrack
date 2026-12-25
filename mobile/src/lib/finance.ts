@@ -146,11 +146,11 @@ export function categoryTotals(
 }
 
 /** Assets split by subtype, for the allocation donut. */
-export function allocationByType(accounts: Account[]): { label: string; value: Paise; share: number }[] {
+export function allocationByType(accounts: Account[]): { key: string; label: string; value: Paise; share: number }[] {
   const assets = accounts.filter((account) => account.type === 'ASSET');
   const totals = new Map<string, Paise>();
   for (const account of assets) {
-    const key = account.subType ?? 'other';
+    const key = (account.subType ?? 'other').toLowerCase();
     const value = accountBalance(account);
     if (value <= 0n) continue;
     totals.set(key, (totals.get(key) ?? 0n) + value);
@@ -158,6 +158,8 @@ export function allocationByType(accounts: Account[]): { label: string; value: P
   const sum = [...totals.values()].reduce((total, value) => total + value, 0n);
   const labels: Record<string, string> = {
     bank: 'Bank',
+    savings: 'Savings',
+    current: 'Current',
     cash: 'Cash',
     wallet: 'Wallet',
     stock: 'Stocks',
@@ -170,7 +172,7 @@ export function allocationByType(accounts: Account[]): { label: string; value: P
     gold: 'Gold',
   };
   return [...totals.entries()]
-    .map(([key, value]) => ({ label: labels[key] ?? key.replace(/-/g, ' '), value, share: ratio(value, sum) }))
+    .map(([key, value]) => ({ key, label: labels[key] ?? key.replace(/-/g, ' '), value, share: ratio(value, sum) }))
     .sort((a, b) => Number(b.value - a.value));
 }
 

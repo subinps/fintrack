@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,6 +39,7 @@ import {
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, space, radius } from '../../src/design-system/tokens';
 import { SourceBadge } from '../../src/components/SourceBadge';
+import { DrilldownSheet, type DrilldownData } from '../../src/components/DrilldownSheet';
 import { readLedgerOnboarded } from '../../src/features/onboarding/starterData';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { useGetAccounts, useGetNetWorthTimeline, useGetNotifications, useTransactionFeed, transactionAmount, transactionKind } from '../../src/hooks/useQueries';
@@ -51,6 +52,7 @@ import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
 import { useDigest, useInsights, useNetWorthPoints } from '../../src/hooks/useAnalytics';
 import {
   allocationByType,
+  balanceSheetAccounts,
   cashFlow,
   categoryTotals,
   monthBounds,
@@ -105,6 +107,7 @@ function HomeScreenContent() {
   } = useTheme();
 
   const { isLocalMode } = useAuth();
+  const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
   const { swipeNextTab, swipePrevTab } = useTabNavigation('index');
   const captureStatus = useNotificationCaptureStatus();
   const accounts = useGetAccounts();
@@ -123,7 +126,20 @@ function HomeScreenContent() {
   const accountsList = accounts.data ?? [];
   const txList = transactions.data ?? [];
   const totals = useMemo(() => netWorthTotals(accountsList), [accountsList]);
+  const bsAccounts = useMemo(() => balanceSheetAccounts(accountsList), [accountsList]);
+  const liquidAccounts = useMemo(
+    () => accountsList.filter((a) => a.type === 'ASSET' && ['bank', 'savings', 'current', 'cash', 'wallet'].includes((a.subType ?? '').toLowerCase())),
+    [accountsList],
+  );
   const month = useMemo(() => monthBounds(0), []);
+  const monthTx = useMemo(
+    () =>
+      txList.filter((tx) => {
+        const d = new Date(tx.date);
+        return d >= month.from && d <= month.to;
+      }),
+    [txList, month],
+  );
   const flow = useMemo(() => cashFlow(txList, month.from, month.to), [txList, month]);
   const previousFlow = useMemo(() => {
     const previous = monthBounds(-1);
@@ -208,7 +224,15 @@ function HomeScreenContent() {
           pointerEvents="none"
         />
         <View style={styles.heroTop}>
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open balance sheet report"
+            onPress={() => {
+              void selectionHaptic();
+              router.push('/reports');
+            }}
+            style={({ pressed }) => [{ flex: 1, minWidth: 0, gap: 2, opacity: pressed ? 0.72 : 1 }]}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
               <Text variant="eyebrow" tone="muted" style={styles.caps}>
                 Net worth
@@ -216,7 +240,7 @@ function HomeScreenContent() {
               <InfoButton topic="netWorth" size="xs" />
             </View>
             <Money value={totals.netWorth} size="display" animate style={{ color: colors.foreground }} />
-          </View>
+          </Pressable>
           <DeltaChip
             label={
               trend === null
@@ -229,24 +253,78 @@ function HomeScreenContent() {
         </View>
 
         <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null]}>
-          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View asset accounts"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'accounts',
+                title: 'Assets',
+                subtitle: 'Accounts contributing to your assets',
+                total: totals.assets,
+                totalLabel: 'Total assets',
+                tone: 'assets',
+                accounts: bsAccounts.assets,
+                footerLabel: 'Open Accounts',
+                footerRoute: '/(tabs)/accounts',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, styles.splitTile, { backgroundColor: colors.surface, opacity: pressed ? 0.72 : 1 }]}
+          >
             <Text variant="caption" tone="muted" numberOfLines={1}>
               Assets
             </Text>
             <Money value={totals.assets} size="title" tone="assets" compact />
-          </View>
-          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View liability accounts"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'accounts',
+                title: 'Liabilities',
+                subtitle: 'Cards, loans & amounts owed',
+                total: totals.liabilities,
+                totalLabel: 'Total liabilities',
+                tone: 'liabilities',
+                accounts: bsAccounts.liabilities,
+                footerLabel: 'Open Debts',
+                footerRoute: '/(tabs)/debts',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, styles.splitTile, { backgroundColor: colors.surface, opacity: pressed ? 0.72 : 1 }]}
+          >
             <Text variant="caption" tone="muted" numberOfLines={1}>
               Liabilities
             </Text>
             <Money value={totals.liabilities} size="title" tone="liabilities" compact />
-          </View>
-          <View style={[styles.splitCell, styles.splitTile, { backgroundColor: colors.surface }]}>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View cash and bank accounts"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'accounts',
+                title: 'Liquid cash',
+                subtitle: 'Bank, savings, cash & wallet ledgers',
+                total: totals.liquid,
+                totalLabel: 'Total cash',
+                tone: 'assets',
+                accounts: liquidAccounts,
+                footerLabel: 'Open Accounts',
+                footerRoute: '/(tabs)/accounts',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, styles.splitTile, { backgroundColor: colors.surface, opacity: pressed ? 0.72 : 1 }]}
+          >
             <Text variant="caption" tone="muted" numberOfLines={1}>
               Cash
             </Text>
             <Money value={totals.liquid} size="title" tone="assets" compact />
-          </View>
+          </Pressable>
         </View>
 
         <ChartLine
@@ -525,26 +603,81 @@ function HomeScreenContent() {
       />
       <Card entering style={{ gap: space.md }}>
         <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
-          <View style={styles.splitCell}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Inspect this month income transactions"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'transactions',
+                title: 'Income this month',
+                subtitle: 'Tap any entry to view or edit',
+                total: flow.income,
+                totalLabel: 'Total in',
+                tone: 'income',
+                transactions: monthTx.filter((tx) => transactionKind(tx) === 'INCOME'),
+                footerLabel: 'Open Activity',
+                footerRoute: '/(tabs)/transactions',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, { opacity: pressed ? 0.68 : 1 }]}
+          >
             <Text variant="caption" tone="muted">
               In
             </Text>
             <Money value={flow.income} size="title" tone="income" compact />
-          </View>
+          </Pressable>
           <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Inspect this month expense transactions"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'transactions',
+                title: 'Spending this month',
+                subtitle: 'Tap any entry to view or edit',
+                total: flow.expense,
+                totalLabel: 'Total out',
+                tone: 'expense',
+                transactions: monthTx.filter((tx) => transactionKind(tx) === 'EXPENSE'),
+                footerLabel: 'Open Activity',
+                footerRoute: '/(tabs)/transactions',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, { opacity: pressed ? 0.68 : 1 }]}
+          >
             <Text variant="caption" tone="muted">
               Out
             </Text>
             <Money value={flow.expense} size="title" tone="expense" compact />
-          </View>
+          </Pressable>
           <View style={[styles.rule, { backgroundColor: colors.border }]} />
-          <View style={styles.splitCell}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Inspect all transactions this month"
+            onPress={() => {
+              void selectionHaptic();
+              setDrilldown({
+                kind: 'transactions',
+                title: 'Cash flow this month',
+                subtitle: 'Tap any entry to view or edit',
+                total: flow.net,
+                totalLabel: 'Net saved',
+                signedTotal: true,
+                tone: flow.net >= 0n ? 'income' : 'expense',
+                transactions: monthTx,
+                footerLabel: 'Open Reports',
+                footerRoute: '/reports',
+              });
+            }}
+            style={({ pressed }) => [styles.splitCell, { opacity: pressed ? 0.68 : 1 }]}
+          >
             <Text variant="caption" tone="muted">
               Saved
             </Text>
             <Money value={flow.net} size="title" tone={flow.net >= 0n ? 'income' : 'expense'} compact signed />
-          </View>
+          </Pressable>
         </View>
         <ChartBars
           data={months.map((bucket) => ({
@@ -554,6 +687,31 @@ function HomeScreenContent() {
           }))}
           height={112}
           formatValue={(value) => formatPaise(minor(Math.round(value)), { currency, locale, compact: true })}
+          onPressIndex={(idx) => {
+            const bucket = months[idx];
+            if (!bucket) return;
+            const [yStr, mStr] = bucket.key.split('-');
+            const y = Number(yStr);
+            const m = Number(mStr);
+            const from = new Date(y, m - 1, 1, 0, 0, 0, 0);
+            const to = new Date(y, m, 0, 23, 59, 59, 999);
+            const entries = txList.filter((tx) => {
+              const d = new Date(tx.date);
+              return d >= from && d <= to;
+            });
+            setDrilldown({
+              kind: 'transactions',
+              title: `${bucket.label} ${y} transactions`,
+              subtitle: 'Tap any entry to view or edit',
+              total: bucket.net,
+              totalLabel: 'Net flow',
+              signedTotal: true,
+              tone: bucket.net >= 0n ? 'income' : 'expense',
+              transactions: entries,
+              footerLabel: 'Open Activity',
+              footerRoute: '/(tabs)/transactions',
+            });
+          }}
         />
         <View style={{ marginTop: space.xs }}>
           <Text variant="caption" tone="muted">
@@ -831,6 +989,20 @@ function HomeScreenContent() {
                 label: slice.label,
                 color: colors.categories[index % colors.categories.length],
                 value: formatPercent(slice.share * 100),
+                onPress: () =>
+                  setDrilldown({
+                    kind: 'accounts',
+                    title: slice.label,
+                    subtitle: 'Ledgers in this asset group',
+                    total: slice.value,
+                    totalLabel: slice.label,
+                    tone: 'assets',
+                    accounts: accountsList.filter(
+                      (a) => a.type === 'ASSET' && (a.subType ?? 'other').toLowerCase() === slice.key,
+                    ),
+                    footerLabel: 'Open Accounts',
+                    footerRoute: '/(tabs)/accounts',
+                  }),
               }))}
             />
           </View>
@@ -932,9 +1104,33 @@ function HomeScreenContent() {
         icon="flame-outline"
         iconTone={colors.expense}
       />
-      <Card style={{ gap: space.md }}>
+      <Card style={{ gap: space.xs }}>
         {topCategories.map((row, idx) => (
-          <View key={row.account.id} style={{ gap: 5 }}>
+          <Pressable
+            key={row.account.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Inspect ${row.account.name} spending`}
+            onPress={() => {
+              void selectionHaptic();
+              const matching = monthTx.filter((tx) =>
+                tx.splits.some((s) => s.accountId === row.account.id),
+              );
+              setDrilldown({
+                kind: 'transactions',
+                title: row.account.name,
+                subtitle: 'This month · Tap any entry to edit',
+                total: row.total,
+                totalLabel: 'Spent',
+                tone: 'expense',
+                transactions: matching,
+                footerLabel: 'Open ledger',
+                footerRoute: `/ledger/${row.account.id}`,
+              });
+            }}
+            style={({ pressed }) => [
+              { gap: 5, paddingVertical: space.xs, borderRadius: radius.xs, opacity: pressed ? 0.68 : 1 },
+            ]}
+          >
             <View style={styles.categoryRow}>
               <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
                 {row.account.name}
@@ -943,13 +1139,14 @@ function HomeScreenContent() {
                 {formatPercent(row.share * 100)}
               </Text>
               <Money value={row.total} size="body" />
+              <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
             </View>
             <ProgressBar
               value={Math.max(0.04, Math.min(1, row.share))}
               tone={colors.categories[idx % colors.categories.length]}
               height={6}
             />
-          </View>
+          </Pressable>
         ))}
       </Card>
     </View>
@@ -1135,6 +1332,7 @@ function HomeScreenContent() {
           </Card>
         </View>
       </Sheet>
+      <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
     </Screen>
   );
 }

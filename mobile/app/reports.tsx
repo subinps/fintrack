@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, UIManager, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Button,
   Card,
   ChartPillHistogram,
-  Chip,
   ErrorState,
   Money,
   Screen,
@@ -16,7 +16,7 @@ import {
   Text,
   useTheme,
 } from '../src/design-system';
-import { alpha, space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import {
   CashFlowSection,
   PnlLine,
@@ -25,10 +25,63 @@ import {
   useProfitAndLoss,
   useTrialBalance,
 } from '../src/hooks/useFinance';
+import { useGetAccounts, useTransactionFeed } from '../src/hooks/useQueries';
+import { DrilldownSheet, type DrilldownData } from '../src/components/DrilldownSheet';
 import { decimalToMinor, formatPercent, Paise } from '../src/lib/money';
+import { selectionHaptic } from '../src/lib/haptics';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 type Kind = 'PNL' | 'BALANCE' | 'CASH' | 'TRIAL';
 type Period = 'MONTH' | 'QUARTER' | 'YEAR';
+
+const GROUP_LABELS: Record<string, string> = {
+  savings: 'Savings accounts',
+  current: 'Current accounts',
+  bank: 'Bank accounts',
+  'bank-account': 'Bank accounts',
+  cash: 'Cash in hand',
+  wallet: 'Wallets',
+  'credit-card': 'Credit cards',
+  loan: 'Loans',
+  mortgage: 'Mortgages',
+  payable: 'Payables',
+  receivable: 'Receivables',
+  overdraft: 'Overdrafts',
+  stock: 'Stocks',
+  'mutual-fund': 'Mutual funds',
+  etf: 'ETFs',
+  bond: 'Bonds',
+  crypto: 'Crypto',
+  gold: 'Gold',
+  investment: 'Investments',
+  'other-investment': 'Other investments',
+  property: 'Property',
+  vehicle: 'Vehicles',
+  'opening-balance': 'Opening balance',
+  capital: 'Capital',
+  'retained-earnings': 'Retained earnings',
+  equity: 'Equity',
+  category: 'Uncategorised',
+  asset: 'Assets',
+  liability: 'Liabilities',
+  income: 'Income',
+  expense: 'Expenses',
+};
+
+function labelForSubType(subType?: string | null, fallbackType?: string): string {
+  const key = (subType ?? '').trim().toLowerCase();
+  if (key && GROUP_LABELS[key]) return GROUP_LABELS[key];
+  if (key && key !== 'other') {
+    return key.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  }
+  if (fallbackType && GROUP_LABELS[fallbackType.toLowerCase()]) {
+    return GROUP_LABELS[fallbackType.toLowerCase()];
+  }
+  return 'Other';
+}
 
 function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
@@ -55,21 +108,134 @@ function rowsTotal(rows: { amount: string }[], currency: string): Paise {
   return rows.reduce((sum, row) => sum + decimalToMinor(row.amount, currency), 0n);
 }
 
+function animateToggle() {
+  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+}
+
+type GroupedLineBucket = {
+  key: string;
+  label: string;
+  total: Paise;
+  rows: PnlLine[];
+};
+
+function groupReportLines(
+  rows: PnlLine[],
+  subTypeLookup: Map<number, string | null>,
+  currency: string,
+): GroupedLineBucket[] {
+  const buckets = new Map<string, PnlLine[]>();
+  for (const row of rows) {
+    const rawSub = row.subType ?? subTypeLookup.get(row.accountId) ?? null;
+    const key = (rawSub ?? '').trim().toLowerCase() || 'other';
+    const existing = buckets.get(key);
+    if (existing) existing.push(row);
+    else buckets.set(key, [row]);
+  }
+  return [...buckets.entries()]
+    .map(([key, items]) => ({
+      key,
+      label: labelForSubType(key, items[0]?.type),
+      total: items.reduce((sum, line) => sum + decimalToMinor(line.amount, currency), 0n),
+      rows: [...items].sort((a, b) =>
+        Math.abs(Number(decimalToMinor(b.amount, currency))) -
+        Math.abs(Number(decimalToMinor(a.amount, currency))),
+      ),
+    }))
+    .sort((a, b) => {
+      const diff = Number(b.total < 0n ? -b.total : b.total) - Number(a.total < 0n ? -a.total : a.total);
+      return diff !== 0 ? diff : a.label.localeCompare(b.label);
+    });
+}
+
 export default function ReportsScreen() {
   const router = useRouter();
-  const { colors, locale } = useTheme();
+  const { colors, locale, currency } = useTheme();
   const [kind, setKind] = useState<Kind>('PNL');
   const [period, setPeriod] = useState<Period>('MONTH');
+  const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
   const range = useMemo(() => periodRange(period), [period]);
 
   const pnl = useProfitAndLoss(range.from, range.to, true);
   const balance = useBalanceSheet(range.to);
   const cash = useCashFlow(range.from, range.to);
   const trial = useTrialBalance(range.to);
+  const accountsQuery = useGetAccounts();
+  const txFeed = useTransactionFeed({ limit: 300 });
+
+  const subTypeById = useMemo(() => {
+    const map = new Map<number, string | null>();
+    for (const acc of accountsQuery.data ?? []) {
+      map.set(acc.id, acc.subType ?? null);
+    }
+    return map;
+  }, [accountsQuery.data]);
+
+  const periodTx = useMemo(() => {
+    const fromTime = new Date(`${range.from}T00:00:00`).getTime();
+    const toTime = new Date(`${range.to}T23:59:59.999`).getTime();
+    return (txFeed.data ?? []).filter((tx) => {
+      const t = new Date(tx.date).getTime();
+      return t >= fromTime && t <= toTime;
+    });
+  }, [txFeed.data, range.from, range.to]);
 
   const active =
     kind === 'PNL' ? pnl : kind === 'BALANCE' ? balance : kind === 'CASH' ? cash : trial;
   const error = active.error;
+
+  const openPeriodTx = (title: string, filterType: 'INCOME' | 'EXPENSE' | 'ALL', total?: Paise) => {
+    const matching =
+      filterType === 'ALL'
+        ? periodTx
+        : periodTx.filter((tx) => tx.splits.some((s) => s.account?.type === filterType));
+    setDrilldown({
+      kind: 'transactions',
+      title,
+      subtitle: `${range.from} to ${range.to}`,
+      total,
+      tone: filterType === 'INCOME' ? 'income' : filterType === 'EXPENSE' ? 'expense' : 'primary',
+      transactions: matching,
+      footerLabel: 'Open Activity',
+      footerRoute: '/(tabs)/transactions',
+    });
+  };
+
+  const openAccountTypeSheet = (title: string, type: 'ASSET' | 'LIABILITY', total: Paise) => {
+    const matching = (accountsQuery.data ?? []).filter((acc) => acc.type === type);
+    setDrilldown({
+      kind: 'accounts',
+      title,
+      subtitle: `As of ${balance.data?.asOf ?? range.to}`,
+      total,
+      tone: type === 'ASSET' ? 'assets' : 'liabilities',
+      accounts: matching,
+      footerLabel: type === 'ASSET' ? 'Open Accounts' : 'Open Debts',
+      footerRoute: type === 'ASSET' ? '/(tabs)/accounts' : '/(tabs)/debts',
+    });
+  };
+
+  const openCashItemTransactions = (itemName: string, amountStr: string) => {
+    const needle = itemName.trim().toLowerCase();
+    const matching = periodTx.filter((tx) => {
+      const desc = (tx.description ?? '').trim().toLowerCase();
+      if (desc && (desc === needle || desc.includes(needle) || needle.includes(desc))) return true;
+      return tx.splits.some((s) => (s.account?.name ?? '').trim().toLowerCase() === needle);
+    });
+    const amt = decimalToMinor(amountStr, currency);
+    setDrilldown({
+      kind: 'transactions',
+      title: itemName,
+      subtitle: `Cash flow · ${range.from} to ${range.to}`,
+      total: amt,
+      signedTotal: true,
+      tone: amt >= 0n ? 'income' : 'expense',
+      transactions: matching,
+      emptyBody: 'No individual entries matched this summary line in the loaded period.',
+      footerLabel: 'Open Activity',
+      footerRoute: '/(tabs)/transactions',
+    });
+  };
 
   return (
     <Screen
@@ -143,31 +309,46 @@ export default function ReportsScreen() {
             <Text variant="eyebrow" tone="muted">
               NET PROFIT
             </Text>
-            <Money
-              value={decimalToMinor(pnl.data.netProfit)}
-              size="display"
-              color={decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense}
-            />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openPeriodTx('Period transactions', 'ALL', decimalToMinor(pnl.data!.netProfit))}
+            >
+              <Money
+                value={decimalToMinor(pnl.data.netProfit)}
+                size="display"
+                color={decimalToMinor(pnl.data.netProfit) >= 0n ? colors.income : colors.expense}
+              />
+            </Pressable>
             <Text variant="caption" tone="muted">
               {new Date(pnl.data.from).toLocaleDateString(locale, { day: 'numeric', month: 'short' })} –{' '}
               {new Date(pnl.data.to).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}
               {pnl.data.marginPercent !== null ? ` · ${formatPercent(pnl.data.marginPercent)} margin` : ''}
             </Text>
             <View style={styles.summaryRow}>
-              <View style={{ flex: 1 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Inspect income transactions"
+                onPress={() => openPeriodTx('Income entries', 'INCOME', decimalToMinor(pnl.data!.totalIncome))}
+                style={({ pressed }) => [styles.summaryTile, { backgroundColor: alpha(colors.income, 0.08), opacity: pressed ? 0.72 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   Income
                 </Text>
                 <Money value={decimalToMinor(pnl.data.totalIncome)} size="title" color={colors.income} />
-              </View>
-              <View style={{ flex: 1 }}>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Inspect expense transactions"
+                onPress={() => openPeriodTx('Expense entries', 'EXPENSE', decimalToMinor(pnl.data!.totalExpenses))}
+                style={({ pressed }) => [styles.summaryTile, { backgroundColor: alpha(colors.expense, 0.08), opacity: pressed ? 0.72 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   Expenses
                 </Text>
                 <Money value={decimalToMinor(pnl.data.totalExpenses)} size="title" color={colors.expense} />
-              </View>
+              </Pressable>
               {pnl.data.prior ? (
-                <View style={{ flex: 1 }}>
+                <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
                   <Text variant="caption" tone="muted">
                     Prior net
                   </Text>
@@ -186,11 +367,29 @@ export default function ReportsScreen() {
               color={colors.primary}
               height={54}
               showLabels
+              onSelect={(_point, idx) => {
+                if (idx === 0) openPeriodTx('Income entries', 'INCOME', decimalToMinor(pnl.data!.totalIncome));
+                else if (idx === 1) openPeriodTx('Expense entries', 'EXPENSE', decimalToMinor(pnl.data!.totalExpenses));
+              }}
             />
           </Card>
 
-          <LineBlock title="Income" rows={pnl.data.income} total={pnl.data.totalIncome} />
-          <LineBlock title="Expenses" rows={pnl.data.expenses} total={pnl.data.totalExpenses} />
+          <GroupedAccordionCard
+            title="Income"
+            rows={pnl.data.income}
+            total={pnl.data.totalIncome}
+            subTypeLookup={subTypeById}
+            accent={colors.income}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
+          <GroupedAccordionCard
+            title="Expenses"
+            rows={pnl.data.expenses}
+            total={pnl.data.totalExpenses}
+            subTypeLookup={subTypeById}
+            accent={colors.expense}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
         </View>
       ) : kind === 'BALANCE' && balance.data ? (
         <View style={{ gap: space.md }}>
@@ -219,13 +418,23 @@ export default function ReportsScreen() {
               size="display"
             />
             <View style={styles.summaryRow}>
-              <View style={{ flex: 1 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Inspect asset accounts"
+                onPress={() => openAccountTypeSheet('Assets', 'ASSET', decimalToMinor(balance.data!.totalAssets))}
+                style={({ pressed }) => [styles.summaryTile, { backgroundColor: alpha(colors.assets, 0.08), opacity: pressed ? 0.72 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   Assets
                 </Text>
                 <Money value={decimalToMinor(balance.data.totalAssets)} size="title" color={colors.assets} />
-              </View>
-              <View style={{ flex: 1 }}>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Inspect liability accounts"
+                onPress={() => openAccountTypeSheet('Liabilities', 'LIABILITY', decimalToMinor(balance.data!.totalLiabilities))}
+                style={({ pressed }) => [styles.summaryTile, { backgroundColor: alpha(colors.liabilities, 0.08), opacity: pressed ? 0.72 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   Liabilities
                 </Text>
@@ -234,7 +443,7 @@ export default function ReportsScreen() {
                   size="title"
                   color={colors.liabilities}
                 />
-              </View>
+              </Pressable>
             </View>
             <ChartPillHistogram
               data={[
@@ -251,11 +460,35 @@ export default function ReportsScreen() {
               color={colors.assets}
               height={54}
               showLabels
+              onSelect={(_point, idx) => {
+                if (idx === 0) openAccountTypeSheet('Assets', 'ASSET', decimalToMinor(balance.data!.totalAssets));
+                else if (idx === 1) openAccountTypeSheet('Liabilities', 'LIABILITY', decimalToMinor(balance.data!.totalLiabilities));
+              }}
             />
           </Card>
-          <LineBlock title="Assets" rows={balance.data.assets} total={balance.data.totalAssets} />
-          <LineBlock title="Liabilities" rows={balance.data.liabilities} total={balance.data.totalLiabilities} />
-          <LineBlock title="Equity" rows={balance.data.equity} />
+          <GroupedAccordionCard
+            title="Assets"
+            rows={balance.data.assets}
+            total={balance.data.totalAssets}
+            subTypeLookup={subTypeById}
+            accent={colors.assets}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
+          <GroupedAccordionCard
+            title="Liabilities"
+            rows={balance.data.liabilities}
+            total={balance.data.totalLiabilities}
+            subTypeLookup={subTypeById}
+            accent={colors.liabilities}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
+          <GroupedAccordionCard
+            title="Equity"
+            rows={balance.data.equity}
+            subTypeLookup={subTypeById}
+            accent={colors.equity}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
         </View>
       ) : kind === 'CASH' && cash.data ? (
         <View style={{ gap: space.md }}>
@@ -285,19 +518,24 @@ export default function ReportsScreen() {
             <Text variant="eyebrow" tone="muted">
               NET CASH MOVEMENT
             </Text>
-            <Money
-              value={decimalToMinor(cash.data.net)}
-              size="display"
-              color={decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense}
-            />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openPeriodTx('Cash flow entries', 'ALL', decimalToMinor(cash.data!.net))}
+            >
+              <Money
+                value={decimalToMinor(cash.data.net)}
+                size="display"
+                color={decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense}
+              />
+            </Pressable>
             <View style={styles.summaryRow}>
-              <View style={{ flex: 1 }}>
+              <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
                 <Text variant="caption" tone="muted">
                   Opened
                 </Text>
                 <Money value={decimalToMinor(cash.data.opening)} size="title" />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
                 <Text variant="caption" tone="muted">
                   Closed
                 </Text>
@@ -314,9 +552,9 @@ export default function ReportsScreen() {
               showLabels
             />
           </Card>
-          <CashBlock title="Operating" section={cash.data.operating} />
-          <CashBlock title="Investing" section={cash.data.investing} />
-          <CashBlock title="Financing" section={cash.data.financing} />
+          <CashAccordionCard title="Operating" section={cash.data.operating} onPressItem={openCashItemTransactions} />
+          <CashAccordionCard title="Investing" section={cash.data.investing} onPressItem={openCashItemTransactions} />
+          <CashAccordionCard title="Financing" section={cash.data.financing} onPressItem={openCashItemTransactions} />
         </View>
       ) : trial.data ? (
         <View style={{ gap: space.md }}>
@@ -331,45 +569,24 @@ export default function ReportsScreen() {
               {trial.data.rows.length} accounts · as of{' '}
               {new Date(trial.data.asOf).toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
             </Text>
-          </Card>
-          <Card padding={0}>
-            <View style={[styles.trialHead, { borderBottomColor: colors.border }]}>
-              <Text variant="caption" tone="muted" style={{ flex: 1.4 }}>
-                ACCOUNT
-              </Text>
-              <Text variant="caption" tone="muted" style={{ flex: 1, textAlign: 'right' }}>
-                DEBIT
-              </Text>
-              <Text variant="caption" tone="muted" style={{ flex: 1, textAlign: 'right' }}>
-                CREDIT
-              </Text>
-            </View>
-            {trial.data.rows.map((row, index) => (
-              <View
-                key={row.accountId}
-                style={[
-                  styles.trialRow,
-                  index < trial.data!.rows.length - 1 && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: colors.border,
-                  },
-                ]}
-              >
-                <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
-                  {row.name}
-                </Text>
-                <Money value={decimalToMinor(row.debit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
-                <Money value={decimalToMinor(row.credit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
+            <View style={[styles.summaryRow, { marginTop: space.xs }]}>
+              <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
+                <Text variant="caption" tone="muted">Total Debit</Text>
+                <Money value={decimalToMinor(trial.data.totalDebit)} size="title" />
               </View>
-            ))}
-            <View style={[styles.trialRow, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong }]}>
-              <Text variant="label" style={{ flex: 1.4 }}>
-                Total
-              </Text>
-              <Money value={decimalToMinor(trial.data.totalDebit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
-              <Money value={decimalToMinor(trial.data.totalCredit)} size="body" numberOfLines={1} style={{ flex: 1, textAlign: 'right' }} />
+              <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
+                <Text variant="caption" tone="muted">Total Credit</Text>
+                <Money value={decimalToMinor(trial.data.totalCredit)} size="title" />
+              </View>
             </View>
           </Card>
+          <TrialBalanceAccordionCard
+            rows={trial.data.rows}
+            totalDebit={trial.data.totalDebit}
+            totalCredit={trial.data.totalCredit}
+            subTypeLookup={subTypeById}
+            onPressLedger={(accountId) => router.push({ pathname: '/ledger/[id]', params: { id: accountId } })}
+          />
         </View>
       ) : null}
 
@@ -390,129 +607,554 @@ export default function ReportsScreen() {
           onPress={() => router.push('/reconcile')}
         />
       </View>
+
+      <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
     </Screen>
   );
 }
 
-function LineBlock({ title, rows, total }: { title: string; rows: PnlLine[]; total?: string }) {
-  const { colors, currency, locale } = useTheme();
+function GroupedAccordionCard({
+  title,
+  rows,
+  total,
+  subTypeLookup,
+  accent,
+  onPressLedger,
+}: {
+  title: string;
+  rows: PnlLine[];
+  total?: string;
+  subTypeLookup: Map<number, string | null>;
+  accent: string;
+  onPressLedger: (accountId: number) => void;
+}) {
+  const { colors, currency } = useTheme();
   const sum = rowsTotal(rows, currency);
-  const largest = Math.max(1, ...rows.map((row) => Math.abs(Number(decimalToMinor(row.amount, currency)))));
+  const groups = useMemo(
+    () => groupReportLines(rows, subTypeLookup, currency),
+    [rows, subTypeLookup, currency],
+  );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const allExpanded = groups.length > 0 && groups.every((g) => expanded[g.key]);
+  const largestGroup = Math.max(
+    1,
+    ...groups.map((g) => Math.abs(Number(g.total))),
+  );
+
+  const toggleGroup = (key: string) => {
+    void selectionHaptic();
+    animateToggle();
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleAll = () => {
+    void selectionHaptic();
+    animateToggle();
+    if (allExpanded) {
+      setExpanded({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of groups) next[g.key] = true;
+      setExpanded(next);
+    }
+  };
 
   return (
     <Card padding={space.lg} style={{ gap: space.sm }}>
       <View style={styles.blockHead}>
-        <Text variant="title">{title}</Text>
-        <Text variant="caption" tone="muted" tabular>
-          {rows.length} {rows.length === 1 ? 'account' : 'accounts'}
-        </Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text variant="title">{title}</Text>
+          <Text variant="caption" tone="muted" tabular>
+            {groups.length} {groups.length === 1 ? 'group' : 'groups'} · {rows.length}{' '}
+            {rows.length === 1 ? 'ledger' : 'ledgers'}
+          </Text>
+        </View>
+        {groups.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={allExpanded ? `Collapse all ${title} groups` : `Expand all ${title} groups`}
+            hitSlop={8}
+            onPress={toggleAll}
+            style={({ pressed }) => [
+              styles.expandAllBtn,
+              {
+                backgroundColor: colors.surfaceStrong,
+                borderColor: colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Text variant="caption" color={colors.primaryStrong} weight="600">
+              {allExpanded ? 'Collapse all' : 'Expand all'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
-      {rows.length === 0 ? (
+
+      {groups.length === 0 ? (
         <Text variant="caption" tone="muted">
           Nothing recorded here for this period.
         </Text>
       ) : (
-        rows.map((row) => {
-          const value = decimalToMinor(row.amount, currency);
-          return (
-            <View key={row.accountId} style={styles.lineRow}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="body" numberOfLines={1}>
-                  {row.name}
-                </Text>
-                <View style={[styles.barTrack, { backgroundColor: colors.surfaceStrong }]}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        width: `${Math.min(100, (Math.abs(Number(value)) / largest) * 100)}%`,
-                        backgroundColor: colors.primary,
-                      },
-                    ]}
+        <View style={{ gap: space.xs + 2 }}>
+          {groups.map((group) => {
+            const isOpen = Boolean(expanded[group.key]);
+            const pct = Math.min(100, (Math.abs(Number(group.total)) / largestGroup) * 100);
+            return (
+              <View
+                key={group.key}
+                style={[
+                  styles.groupBox,
+                  {
+                    backgroundColor: isOpen ? alpha(accent, 0.04) : colors.surface,
+                    borderColor: isOpen ? alpha(accent, 0.28) : colors.border,
+                  },
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isOpen }}
+                  accessibilityLabel={`${group.label}, ${group.rows.length} ledgers`}
+                  onPress={() => toggleGroup(group.key)}
+                  style={({ pressed }) => [styles.groupHead, { opacity: pressed ? 0.75 : 1 }]}
+                >
+                  <Ionicons
+                    name={isOpen ? 'chevron-down' : 'chevron-forward'}
+                    size={16}
+                    color={isOpen ? accent : colors.mutedForeground}
                   />
-                </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                    <View style={styles.groupTitleRow}>
+                      <Text variant="label" weight="600" numberOfLines={1} style={{ flex: 1 }}>
+                        {group.label}
+                      </Text>
+                      <Text variant="caption" tone="muted" tabular>
+                        ({group.rows.length})
+                      </Text>
+                    </View>
+                    <View style={[styles.barTrack, { backgroundColor: colors.surfaceStrong }]}>
+                      <View style={[styles.barFill, { width: `${Math.max(3, pct)}%`, backgroundColor: accent }]} />
+                    </View>
+                  </View>
+                  <Money value={group.total} size="title" style={{ minWidth: 84, textAlign: 'right' }} />
+                </Pressable>
+
+                {isOpen ? (
+                  <View style={[styles.groupBody, { borderTopColor: alpha(colors.borderStrong, 0.55) }]}>
+                    {group.rows.map((row, idx) => {
+                      const val = decimalToMinor(row.amount, currency);
+                      return (
+                        <Pressable
+                          key={row.accountId}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${row.name} ledger`}
+                          onPress={() => {
+                            void selectionHaptic();
+                            onPressLedger(row.accountId);
+                          }}
+                          style={({ pressed }) => [
+                            styles.ledgerRow,
+                            idx < group.rows.length - 1 && {
+                              borderBottomWidth: StyleSheet.hairlineWidth,
+                              borderBottomColor: colors.border,
+                            },
+                            { opacity: pressed ? 0.65 : 1 },
+                          ]}
+                        >
+                          <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
+                            {row.name}
+                          </Text>
+                          <Money value={val} size="body" tone="muted" />
+                          <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
               </View>
-              <Money value={value} size="title" style={{ minWidth: 96, textAlign: 'right' }} />
-            </View>
-          );
-        })
+            );
+          })}
+        </View>
       )}
+
       <View style={[styles.totalRow, { borderTopColor: colors.border }]}>
         <Text variant="label" tone="muted">
-          Total
+          Total {title}
         </Text>
-        <Money value={total ? decimalToMinor(total) : sum} size="title" />
+        <Money value={total ? decimalToMinor(total) : sum} size="title" color={accent} />
       </View>
-      <Text variant="caption" tone="muted">
-        As of {new Date().toLocaleDateString(locale, { day: 'numeric', month: 'short' })}
-      </Text>
     </Card>
   );
 }
 
-function CashBlock({ title, section }: { title: string; section: CashFlowSection }) {
+function CashAccordionCard({
+  title,
+  section,
+  onPressItem,
+}: {
+  title: string;
+  section: CashFlowSection;
+  onPressItem: (name: string, amount: string) => void;
+}) {
   const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const net = decimalToMinor(section.net);
+  const accent = net >= 0n ? colors.income : colors.expense;
+
+  const toggle = () => {
+    void selectionHaptic();
+    animateToggle();
+    setOpen((prev) => !prev);
+  };
+
   return (
-    <Card padding={space.lg} style={{ gap: space.sm }}>
-      <View style={styles.blockHead}>
-        <Text variant="title">{title}</Text>
-        <Money
-          value={decimalToMinor(section.net)}
-          size="title"
-          color={decimalToMinor(section.net) >= 0n ? colors.income : colors.expense}
+    <Card padding={0} style={{ overflow: 'hidden' }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${title} cash flow, ${section.items.length} items`}
+        onPress={toggle}
+        style={({ pressed }) => [styles.cashHead, { opacity: pressed ? 0.78 : 1 }]}
+      >
+        <Ionicons
+          name={open ? 'chevron-down' : 'chevron-forward'}
+          size={17}
+          color={open ? accent : colors.mutedForeground}
         />
-      </View>
-      {section.items.length === 0 ? (
-        <Text variant="caption" tone="muted">
-          No movement in this section.
-        </Text>
-      ) : (
-        section.items.map((item) => (
-          <View key={item.name} style={styles.lineRow}>
-            <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
-              {item.name}
-            </Text>
-            <Money value={decimalToMinor(item.amount)} size="body" />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text variant="title">{title}</Text>
+          <View style={styles.cashSubRow}>
+            <Text variant="caption" tone="muted">In </Text>
+            <Money value={decimalToMinor(section.inflow)} size="caption" color={colors.income} />
+            <Text variant="caption" tone="muted"> · Out </Text>
+            <Money value={decimalToMinor(section.outflow)} size="caption" color={colors.expense} />
           </View>
-        ))
-      )}
-      <View style={styles.summaryRow}>
-        <Text variant="caption" tone="muted">
-          In {decimalToMinor(section.inflow) >= 0n ? '' : ''}
+        </View>
+        <Money value={net} size="title" color={accent} />
+      </Pressable>
+
+      {open ? (
+        <View style={[styles.cashBody, { borderTopColor: colors.border }]}>
+          {section.items.length === 0 ? (
+            <Text variant="caption" tone="muted" style={{ paddingVertical: space.sm }}>
+              No movement in this section.
+            </Text>
+          ) : (
+            section.items.map((item, idx) => (
+              <Pressable
+                key={`${item.name}-${idx}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Inspect ${item.name} transactions`}
+                onPress={() => {
+                  void selectionHaptic();
+                  onPressItem(item.name, item.amount);
+                }}
+                style={({ pressed }) => [
+                  styles.ledgerRow,
+                  idx < section.items.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: colors.border,
+                  },
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Text variant="body" style={{ flex: 1 }} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                <Money value={decimalToMinor(item.amount)} size="body" />
+                <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+              </Pressable>
+            ))
+          )}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function TrialBalanceAccordionCard({
+  rows,
+  totalDebit,
+  totalCredit,
+  subTypeLookup,
+  onPressLedger,
+}: {
+  rows: { accountId: number; name: string; type: string; subType?: string | null; debit: string; credit: string }[];
+  totalDebit: string;
+  totalCredit: string;
+  subTypeLookup: Map<number, string | null>;
+  onPressLedger: (accountId: number) => void;
+}) {
+  const { colors, currency } = useTheme();
+  const TYPE_ORDER = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
+  const groups = useMemo(() => {
+    const map = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const sub = row.subType ?? subTypeLookup.get(row.accountId) ?? null;
+      const key = `${row.type}:${(sub ?? '').trim().toLowerCase() || 'other'}`;
+      const list = map.get(key) ?? [];
+      list.push(row);
+      map.set(key, list);
+    }
+    return [...map.entries()]
+      .map(([key, items]) => {
+        const [type, subKey] = key.split(':');
+        return {
+          key,
+          type,
+          label: labelForSubType(subKey, type),
+          debit: items.reduce((s, r) => s + decimalToMinor(r.debit, currency), 0n),
+          credit: items.reduce((s, r) => s + decimalToMinor(r.credit, currency), 0n),
+          items,
+        };
+      })
+      .sort((a, b) => {
+        const orderA = TYPE_ORDER.indexOf(a.type as (typeof TYPE_ORDER)[number]);
+        const orderB = TYPE_ORDER.indexOf(b.type as (typeof TYPE_ORDER)[number]);
+        if (orderA !== orderB) return orderA - orderB;
+        return a.label.localeCompare(b.label);
+      });
+  }, [rows, subTypeLookup, currency]);
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const allExpanded = groups.length > 0 && groups.every((g) => expanded[g.key]);
+
+  return (
+    <Card padding={0} style={{ overflow: 'hidden' }}>
+      <View style={[styles.trialHead, { borderBottomColor: colors.border }]}>
+        <Text variant="caption" tone="muted" style={{ flex: 1.5 }}>
+          GROUP / LEDGER
         </Text>
-        <Money value={decimalToMinor(section.inflow)} size="caption" color={colors.income} />
-        <Money value={decimalToMinor(section.outflow)} size="caption" color={colors.expense} />
+        <Text variant="caption" tone="muted" style={{ flex: 0.9, textAlign: 'right' }}>
+          DEBIT
+        </Text>
+        <Text variant="caption" tone="muted" style={{ flex: 0.9, textAlign: 'right' }}>
+          CREDIT
+        </Text>
+      </View>
+
+      {groups.length > 0 ? (
+        <View style={[styles.trialExpandBar, { borderBottomColor: colors.border }]}>
+          <Text variant="caption" tone="muted">
+            {groups.length} groups · Tap to expand ledgers
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => {
+              void selectionHaptic();
+              animateToggle();
+              if (allExpanded) setExpanded({});
+              else {
+                const next: Record<string, boolean> = {};
+                groups.forEach((g) => {
+                  next[g.key] = true;
+                });
+                setExpanded(next);
+              }
+            }}
+          >
+            <Text variant="caption" color={colors.primaryStrong} weight="600">
+              {allExpanded ? 'Collapse all' : 'Expand all'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {groups.map((group, gIdx) => {
+        const isOpen = Boolean(expanded[group.key]);
+        return (
+          <View key={group.key}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isOpen }}
+              onPress={() => {
+                void selectionHaptic();
+                animateToggle();
+                setExpanded((prev) => ({ ...prev, [group.key]: !prev[group.key] }));
+              }}
+              style={({ pressed }) => [
+                styles.trialRow,
+                {
+                  backgroundColor: isOpen ? alpha(colors.primary, 0.05) : colors.card,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <Ionicons
+                  name={isOpen ? 'chevron-down' : 'chevron-forward'}
+                  size={15}
+                  color={isOpen ? colors.primary : colors.mutedForeground}
+                />
+                <Text variant="label" weight="600" numberOfLines={1} style={{ flex: 1 }}>
+                  {group.label}
+                </Text>
+              </View>
+              <Money value={group.debit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+              <Money value={group.credit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+            </Pressable>
+
+            {isOpen
+              ? group.items.map((row) => (
+                  <Pressable
+                    key={row.accountId}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${row.name} ledger`}
+                    onPress={() => {
+                      void selectionHaptic();
+                      onPressLedger(row.accountId);
+                    }}
+                    style={({ pressed }) => [
+                      styles.trialSubRow,
+                      {
+                        backgroundColor: colors.surface,
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: colors.border,
+                        opacity: pressed ? 0.65 : 1,
+                      },
+                    ]}
+                  >
+                    <Text variant="body" numberOfLines={1} style={{ flex: 1.5 }}>
+                      {row.name}
+                    </Text>
+                    <Money value={decimalToMinor(row.debit)} size="caption" tone="muted" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+                    <Money value={decimalToMinor(row.credit)} size="caption" tone="muted" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+                  </Pressable>
+                ))
+              : null}
+          </View>
+        );
+      })}
+
+      <View
+        style={[
+          styles.trialRow,
+          {
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: colors.borderStrong,
+            backgroundColor: colors.surfaceStrong,
+          },
+        ]}
+      >
+        <Text variant="label" weight="600" style={{ flex: 1.5 }}>
+          Total
+        </Text>
+        <Money value={decimalToMinor(totalDebit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
+        <Money value={decimalToMinor(totalCredit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
       </View>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  summaryRow: { flexDirection: 'row', gap: space.lg, alignItems: 'baseline' },
-  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  lineRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  summaryRow: { flexDirection: 'row', gap: space.xs + 2, alignItems: 'stretch' },
+  summaryTile: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: space.sm,
+    borderRadius: radius.sm,
+    gap: 2,
+  },
+  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  expandAllBtn: {
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  groupBox: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  groupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 3,
+    minHeight: 54,
+  },
+  groupTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  groupBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+  },
+  ledgerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.sm + 3,
+    paddingLeft: space.lg,
+    minHeight: 46,
+  },
+  cashHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.lg,
+    minHeight: 68,
+  },
+  cashSubRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+  },
+  cashBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.md,
+    paddingBottom: space.xs,
+  },
   barTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
   barFill: { height: 4, borderRadius: 2 },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: space.sm,
+    paddingTop: space.sm + 2,
+    marginTop: 2,
   },
   trialHead: {
     flexDirection: 'row',
     gap: space.sm,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.md,
     paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  trialExpandBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   trialRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 3,
+    minHeight: 48,
+  },
+  trialSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingLeft: space.xl + space.sm,
+    paddingRight: space.md,
+    paddingVertical: space.sm + 2,
+    minHeight: 44,
   },
   footerRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
 });

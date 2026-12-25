@@ -63,7 +63,7 @@ export type ImportRule = {
   account: { id: number; name: string; type: string };
 };
 
-export type PnlLine = { accountId: number; name: string; type: string; amount: string };
+export type PnlLine = { accountId: number; name: string; type: string; subType?: string | null; amount: string };
 
 export type ProfitAndLoss = {
   from: string;
@@ -90,7 +90,12 @@ export type BalanceSheet = {
   balanced: boolean;
 };
 
-export type CashFlowSection = { inflow: string; outflow: string; net: string; items: { name: string; amount: string }[] };
+export type CashFlowSection = {
+  inflow: string;
+  outflow: string;
+  net: string;
+  items: { name: string; amount: string; transactionId?: number; date?: string }[];
+};
 
 export type CashFlow = {
   from: string;
@@ -105,7 +110,7 @@ export type CashFlow = {
 
 export type TrialBalance = {
   asOf: string;
-  rows: { accountId: number; name: string; type: string; debit: string; credit: string }[];
+  rows: { accountId: number; name: string; type: string; subType?: string | null; debit: string; credit: string }[];
   totalDebit: string;
   totalCredit: string;
   balanced: boolean;

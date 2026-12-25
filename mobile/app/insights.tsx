@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,7 +22,10 @@ import {
 } from '../src/design-system';
 import { alpha, space } from '../src/design-system/tokens';
 import { useDigest, useInsights } from '../src/hooks/useAnalytics';
-import { decimalToMinor, formatPercent, minor } from '../src/lib/money';
+import { transactionKind, useTransactionFeed } from '../src/hooks/useQueries';
+import { DrilldownSheet, type DrilldownData } from '../src/components/DrilldownSheet';
+import { decimalToMinor, formatPercent } from '../src/lib/money';
+import { selectionHaptic } from '../src/lib/haptics';
 
 const TONE_ICON: Record<string, { icon: keyof typeof Ionicons.glyphMap; key: 'income' | 'warning' | 'info' }> = {
   positive: { icon: 'trending-up-outline', key: 'income' },
@@ -47,6 +50,42 @@ export default function InsightsScreen() {
   const { colors, currency, locale, privacy } = useTheme();
   const digest = useDigest();
   const insights = useInsights();
+  const txFeed = useTransactionFeed({ limit: 300 });
+  const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
+
+  const monthKey = digest.data?.month ?? new Date().toISOString().slice(0, 7);
+  const monthTx = useMemo(() => {
+    const [yStr, mStr] = monthKey.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const from = new Date(y, m - 1, 1, 0, 0, 0, 0);
+    const to = new Date(y, m, 0, 23, 59, 59, 999);
+    return (txFeed.data ?? []).filter((tx) => {
+      const d = new Date(tx.date);
+      return d >= from && d <= to;
+    });
+  }, [txFeed.data, monthKey]);
+
+  const openCategory = (name: string, value: bigint) => {
+    const needle = name.trim().toLowerCase();
+    const matching = monthTx.filter((tx) =>
+      tx.splits.some((s) => (s.account?.name ?? '').trim().toLowerCase() === needle),
+    );
+    const accountId = matching
+      .flatMap((tx) => tx.splits)
+      .find((s) => (s.account?.name ?? '').trim().toLowerCase() === needle)?.accountId;
+    setDrilldown({
+      kind: 'transactions',
+      title: name,
+      subtitle: 'Tap any entry to view or edit',
+      total: value,
+      totalLabel: 'Spent',
+      tone: 'expense',
+      transactions: matching,
+      footerLabel: accountId ? 'Open ledger' : 'Open Activity',
+      footerRoute: accountId ? `/ledger/${accountId}` : '/(tabs)/transactions',
+    });
+  };
 
   const income = decimalToMinor(digest.data?.income, currency);
   const expense = decimalToMinor(digest.data?.expense, currency);
@@ -120,21 +159,74 @@ export default function InsightsScreen() {
               ) : null}
             </View>
 
-            <Money value={net} size="display" color={net >= 0n ? colors.income : colors.expense} animate />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void selectionHaptic();
+                setDrilldown({
+                  kind: 'transactions',
+                  title: `${monthLabel} entries`,
+                  subtitle: 'Tap any entry to view or edit',
+                  total: net,
+                  totalLabel: 'Net this month',
+                  signedTotal: true,
+                  tone: net >= 0n ? 'income' : 'expense',
+                  transactions: monthTx,
+                  footerLabel: 'Open Activity',
+                  footerRoute: '/(tabs)/transactions',
+                });
+              }}
+            >
+              <Money value={net} size="display" color={net >= 0n ? colors.income : colors.expense} animate />
+            </Pressable>
 
             <View style={{ flexDirection: 'row', gap: space.lg }}>
-              <View style={{ flex: 1, gap: 2 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void selectionHaptic();
+                  setDrilldown({
+                    kind: 'transactions',
+                    title: 'Income this month',
+                    subtitle: 'Tap any entry to view or edit',
+                    total: income,
+                    totalLabel: 'Total in',
+                    tone: 'income',
+                    transactions: monthTx.filter((tx) => transactionKind(tx) === 'INCOME'),
+                    footerLabel: 'Open Activity',
+                    footerRoute: '/(tabs)/transactions',
+                  });
+                }}
+                style={({ pressed }) => [{ flex: 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   In
                 </Text>
                 <Money value={income} size="title" color={colors.income} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void selectionHaptic();
+                  setDrilldown({
+                    kind: 'transactions',
+                    title: 'Spending this month',
+                    subtitle: 'Tap any entry to view or edit',
+                    total: expense,
+                    totalLabel: 'Total out',
+                    tone: 'expense',
+                    transactions: monthTx.filter((tx) => transactionKind(tx) === 'EXPENSE'),
+                    footerLabel: 'Open Activity',
+                    footerRoute: '/(tabs)/transactions',
+                  });
+                }}
+                style={({ pressed }) => [{ flex: 1, gap: 2, opacity: pressed ? 0.68 : 1 }]}
+              >
                 <Text variant="caption" tone="muted">
                   Out
                 </Text>
                 <Money value={expense} size="title" color={colors.expense} />
-              </View>
+              </Pressable>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="caption" tone="muted">
                   Last month out
@@ -200,6 +292,7 @@ export default function InsightsScreen() {
                       label: row.name,
                       color: colors.categories[idx % colors.categories.length],
                       value: formatPercent(row.share * 100),
+                      onPress: () => openCategory(row.name, row.value),
                     }))}
                   />
                 </View>
@@ -212,15 +305,29 @@ export default function InsightsScreen() {
                 color={colors.primary}
                 height={62}
                 showLabels
+                onSelect={(_point, idx) => {
+                  const row = topCategories[idx];
+                  if (row) openCategory(row.name, row.value);
+                }}
               />
               {topCategories.map((row, idx) => (
-                <MeterRow
+                <Pressable
                   key={row.name}
-                  label={row.name}
-                  valueLabel={`${formatPercent(row.share * 100)}`}
-                  value={row.ratio}
-                  tone={colors.categories[idx % colors.categories.length]}
-                />
+                  accessibilityRole="button"
+                  accessibilityLabel={`Inspect ${row.name} entries`}
+                  onPress={() => {
+                    void selectionHaptic();
+                    openCategory(row.name, row.value);
+                  }}
+                  style={({ pressed }) => [{ opacity: pressed ? 0.68 : 1 }]}
+                >
+                  <MeterRow
+                    label={row.name}
+                    valueLabel={`${formatPercent(row.share * 100)}`}
+                    value={row.ratio}
+                    tone={colors.categories[idx % colors.categories.length]}
+                  />
+                </Pressable>
               ))}
             </Card>
           )}
@@ -284,6 +391,7 @@ export default function InsightsScreen() {
           />
         </>
       )}
+      <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
     </Screen>
   );
 }

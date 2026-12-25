@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -18,7 +18,8 @@ import {
   useTheme,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
-import { useGetTransactions } from '../src/hooks/useQueries';
+import { useGetTransactions, type Transaction } from '../src/hooks/useQueries';
+import { DrilldownSheet, type DrilldownData } from '../src/components/DrilldownSheet';
 import { minor, sumPaise, type Paise } from '../src/lib/money';
 
 const MONTHS = 6;
@@ -27,26 +28,39 @@ export default function AnalyticsScreen() {
   const router = useRouter();
   const { colors, locale, currency } = useTheme();
   const { data: transactions, isLoading, error, isRefetching, refetch } = useGetTransactions();
+  const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
 
   const analytics = useMemo(() => {
-    const buckets = new Map<string, { label: string; income: Paise; expense: Paise }>();
-    const categories = new Map<string, Paise>();
+    const buckets = new Map<
+      string,
+      { key: string; year: number; month: number; label: string; income: Paise; expense: Paise; tx: Transaction[] }
+    >();
+    const categories = new Map<string, { label: string; value: Paise; accountId?: number; tx: Transaction[] }>();
     const now = new Date();
     for (let index = MONTHS - 1; index >= 0; index -= 1) {
       const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
       const key = `${date.getFullYear()}-${date.getMonth()}`;
       buckets.set(key, {
+        key,
+        year: date.getFullYear(),
+        month: date.getMonth(),
         label: date.toLocaleDateString(locale, { month: 'short' }),
         income: 0n,
         expense: 0n,
+        tx: [],
       });
     }
 
+    const windowTx: Transaction[] = [];
     (transactions ?? []).forEach((transaction) => {
       const date = new Date(transaction.date);
       if (Number.isNaN(date.getTime())) return;
       const key = `${date.getFullYear()}-${date.getMonth()}`;
       const bucket = buckets.get(key);
+      if (bucket) {
+        bucket.tx.push(transaction);
+        windowTx.push(transaction);
+      }
       transaction.splits.forEach((split) => {
         const amount = minor(split.amount);
         if (split.account?.type === 'INCOME') {
@@ -54,32 +68,36 @@ export default function AnalyticsScreen() {
         } else if (split.account?.type === 'EXPENSE') {
           if (bucket) bucket.expense += amount;
           const name = split.account?.name ?? 'Uncategorised';
-          categories.set(name, (categories.get(name) ?? 0n) + amount);
+          const catKey = name.trim().toLowerCase();
+          const current = categories.get(catKey);
+          if (current) {
+            current.value += amount;
+            if (!current.tx.some((t) => t.id === transaction.id)) current.tx.push(transaction);
+          } else {
+            categories.set(catKey, {
+              label: name,
+              value: amount,
+              accountId: split.accountId,
+              tx: [transaction],
+            });
+          }
         }
       });
     });
 
     const months = [...buckets.values()];
-    const merged = new Map<string, { label: string; value: bigint }>();
-    for (const [name, value] of categories) {
-      const key = name.trim().toLowerCase();
-      const current = merged.get(key);
-      merged.set(key, current
-        ? { label: current.label, value: current.value + value }
-        : { label: name, value });
-    }
-    const topCategories = [...merged.values()]
+    const topCategories = [...categories.values()]
       .filter((entry) => entry.value > 0n)
       .sort((a, b) => (b.value > a.value ? 1 : -1))
       .slice(0, 5)
       .map((entry, index) => ({
-        label: entry.label,
-        value: entry.value,
+        ...entry,
         color: [colors.primary, colors.info, colors.warning, colors.income, colors.expense][index % 5],
       }));
 
     return {
       months,
+      windowTx,
       topCategories,
       income: sumPaise(months.map((month) => month.income)),
       expense: sumPaise(months.map((month) => month.expense)),
@@ -89,6 +107,38 @@ export default function AnalyticsScreen() {
   const net = analytics.income - analytics.expense;
   const toMajor = (value: number) => value / 100;
 
+  const openMonth = (idx: number) => {
+    const bucket = analytics.months[idx];
+    if (!bucket) return;
+    const monthNet = bucket.income - bucket.expense;
+    setDrilldown({
+      kind: 'transactions',
+      title: `${bucket.label} ${bucket.year}`,
+      subtitle: 'Tap any entry to view or edit',
+      total: monthNet,
+      totalLabel: 'Net flow',
+      signedTotal: true,
+      tone: monthNet >= 0n ? 'income' : 'expense',
+      transactions: bucket.tx,
+      footerLabel: 'Open Activity',
+      footerRoute: '/(tabs)/transactions',
+    });
+  };
+
+  const openCategory = (cat: (typeof analytics.topCategories)[number]) => {
+    setDrilldown({
+      kind: 'transactions',
+      title: cat.label,
+      subtitle: 'Expense entries · Tap any to edit',
+      total: cat.value,
+      totalLabel: 'Total spent',
+      tone: 'expense',
+      transactions: cat.tx,
+      footerLabel: cat.accountId ? 'Open ledger' : undefined,
+      footerRoute: cat.accountId ? `/ledger/${cat.accountId}` : undefined,
+    });
+  };
+
   return (
     <Screen
       title="Analytics"
@@ -96,7 +146,25 @@ export default function AnalyticsScreen() {
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       headerExtra={
-        <Card padding={space.xl} style={{ gap: space.xs }}>
+        <Card
+          padding={space.xl}
+          style={{ gap: space.xs }}
+          accessibilityLabel="Inspect 6-month transactions"
+          onPress={() =>
+            setDrilldown({
+              kind: 'transactions',
+              title: `Last ${MONTHS} months`,
+              subtitle: 'Tap any entry to view or edit',
+              total: net,
+              totalLabel: 'Net flow',
+              signedTotal: true,
+              tone: net >= 0n ? 'income' : 'expense',
+              transactions: analytics.windowTx,
+              footerLabel: 'Open Reports',
+              footerRoute: '/reports',
+            })
+          }
+        >
           <Text variant="eyebrow" tone="muted">
             NET FLOW
           </Text>
@@ -123,7 +191,7 @@ export default function AnalyticsScreen() {
       ) : (
         <>
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Income vs expense" hint="One bar pair per month" />
+            <SectionHeader title="Income vs expense" hint="Tap any month label for entries" />
             <Card padding={space.lg} style={{ gap: space.md }}>
               <ChartBars
                 data={analytics.months.map((month) => ({
@@ -134,6 +202,7 @@ export default function AnalyticsScreen() {
                 formatValue={(value) =>
                   new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
                 }
+                onPressIndex={openMonth}
               />
               <View style={{ flexDirection: 'row', gap: space.md }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -171,7 +240,7 @@ export default function AnalyticsScreen() {
           </View>
 
           <View style={{ gap: space.sm }}>
-            <SectionHeader title="Top expense categories" hint="Five largest, by amount spent" />
+            <SectionHeader title="Top expense categories" hint="Tap any category to see entries" />
             <Card padding={space.lg} style={{ gap: space.lg, alignItems: 'center' }}>
               {analytics.topCategories.length === 0 ? (
                 <Text variant="body" tone="muted">
@@ -200,6 +269,10 @@ export default function AnalyticsScreen() {
                     color={colors.primary}
                     height={64}
                     showLabels
+                    onSelect={(_point, idx) => {
+                      const cat = analytics.topCategories[idx];
+                      if (cat) openCategory(cat);
+                    }}
                   />
                   <View style={{ width: '100%', gap: space.xs }}>
                     {analytics.topCategories.map((category) => (
@@ -209,6 +282,8 @@ export default function AnalyticsScreen() {
                         title={category.label}
                         icon="ellipse"
                         iconTone={category.color}
+                        chevron
+                        onPress={() => openCategory(category)}
                         trailing={<Money value={category.value} size="body" />}
                       />
                     ))}
@@ -219,6 +294,8 @@ export default function AnalyticsScreen() {
           </View>
         </>
       )}
+
+      <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
     </Screen>
   );
 }
