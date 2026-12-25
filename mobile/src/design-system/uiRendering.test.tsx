@@ -1429,4 +1429,115 @@ describe('UI rendering and native interaction components', () => {
       authSpy.mockRestore();
     }
   });
+
+  it('Hub Explore keeps search, switcher, and category rail anchored across touch switches', async () => {
+    const authSpy = jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      token: null,
+      isLoading: false,
+      isLocalMode: true,
+      hasCompletedOnboarding: true,
+      signIn: jest.fn(),
+      signUp: jest.fn(),
+      signInLocal: jest.fn(),
+      signOut: jest.fn(),
+      refreshUser: jest.fn(),
+    } as never);
+
+    try {
+      const { getByLabelText, getByText, queryByText } = wrap(<SettingsScreen />);
+      await waitFor(() => {
+        expect(getByText('Shared groups & splits')).toBeTruthy();
+        expect(getByText('Reports')).toBeTruthy();
+      });
+
+      // Touch a category filter pill — anchored controls remain mounted while body narrows.
+      fireEvent.press(getByText(/^Shared ·/));
+      await waitFor(() => {
+        expect(getByLabelText('Search settings and tools')).toBeTruthy();
+        expect(getByLabelText('Explore or Settings')).toBeTruthy();
+        expect(getByText('Shared groups & splits')).toBeTruthy();
+        expect(queryByText('Reports')).toBeNull();
+      });
+
+      // Restore all tools.
+      fireEvent.press(getByText(/^All ·/));
+      await waitFor(() => expect(getByText('Reports')).toBeTruthy());
+    } finally {
+      authSpy.mockRestore();
+    }
+  });
+
+  it('SegmentedControl ignores duplicate active taps and supports web keyboard stepping', () => {
+    const prevOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+    const onChange = jest.fn();
+    try {
+      const { getByRole } = wrap(
+        <SegmentedControl
+          value="ALL"
+          onChange={onChange}
+          accessibilityLabel="Categories"
+          options={[
+            { value: 'ALL', label: 'All' },
+            { value: 'SHARED', label: 'Shared' },
+            { value: 'INSIGHTS', label: 'Insights' },
+          ]}
+        />,
+      );
+
+      const allTab = getByRole('tab', { name: 'All' });
+      expect(allTab.props.accessibilityState?.selected).toBe(true);
+      fireEvent.press(allTab);
+      expect(onChange).not.toHaveBeenCalled();
+
+      // ArrowRight steps from All -> Shared.
+      allTab.props.onKeyDown?.({ key: 'ArrowRight', preventDefault: jest.fn() });
+      expect(onChange).toHaveBeenCalledWith('SHARED');
+
+      // ArrowLeft wraps from All -> Insights.
+      allTab.props.onKeyDown?.({ key: 'ArrowLeft', preventDefault: jest.fn() });
+      expect(onChange).toHaveBeenCalledWith('INSIGHTS');
+
+      // End jumps to the last tab.
+      allTab.props.onKeyDown?.({ key: 'End', preventDefault: jest.fn() });
+      expect(onChange).toHaveBeenLastCalledWith('INSIGHTS');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: prevOs, configurable: true });
+    }
+  });
+
+  it('Chip and SegmentedControl render and commit cleanly under reduced motion', async () => {
+    const themeMod = require('./ThemeProvider') as typeof import('./ThemeProvider');
+    const origUseTheme = themeMod.useTheme;
+    const themeSpy = jest.spyOn(themeMod, 'useTheme').mockImplementation(() => ({
+      ...origUseTheme(),
+      reduceMotion: true,
+    }));
+    const onChipPress = jest.fn();
+    const onTabChange = jest.fn();
+
+    try {
+      const { getByText, getByRole } = wrap(
+        <View>
+          <SegmentedControl
+            value="A"
+            onChange={onTabChange}
+            options={[
+              { value: 'A', label: 'Explore' },
+              { value: 'B', label: 'Settings' },
+            ]}
+          />
+          <Chip label="Shared · 2" selected onPress={onChipPress} compact />
+        </View>,
+      );
+
+      fireEvent.press(getByRole('tab', { name: 'Settings' }));
+      expect(onTabChange).toHaveBeenCalledWith('B');
+
+      fireEvent.press(getByText('Shared · 2'));
+      expect(onChipPress).toHaveBeenCalledTimes(1);
+    } finally {
+      themeSpy.mockRestore();
+    }
+  });
 });

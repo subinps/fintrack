@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import React, { useCallback, useEffect, useState } from 'react';
+import { LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -39,8 +45,11 @@ export function SegmentedControl<T extends string>({
   const compact = screenWidth < 360 || density === 'compact';
   const isTabs = variant === 'tabs';
   const [width, setWidth] = useState(0);
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const index = Math.max(0, options.findIndex((option) => option.value === value));
   const offset = useSharedValue(0);
+  const pressScale = useSharedValue(1);
+  const targetOffset = useSharedValue(0);
   const inset = isTabs ? 0 : 2;
   const segment = width > 0 ? (width - inset * 2) / Math.max(1, options.length) : 0;
   const indicatorWidth = isTabs ? Math.max(24, segment * 0.56) : segment;
@@ -48,16 +57,44 @@ export function SegmentedControl<T extends string>({
 
   useEffect(() => {
     const target = index * segment;
+    targetOffset.value = target;
     if (reduceMotion) {
       offset.value = target;
     } else {
       offset.value = withSpring(target, motion.navSpring);
     }
-  }, [index, segment, offset, reduceMotion]);
+  }, [index, segment, offset, targetOffset, reduceMotion]);
 
-  const indicator = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value }],
-  }));
+  // Adapts Revolut 1327194006: single anchored pill subtly stretches mid-flight
+  // while gliding, then settles crisply at rest; zero overshoot under reduced motion.
+  const indicator = useAnimatedStyle(() => {
+    const dist = segment > 0 ? Math.abs(targetOffset.value - offset.value) / segment : 0;
+    const stretchX = reduceMotion
+      ? 1
+      : interpolate(dist, [0, 0.5, 1], [1, 1.07, 1.03], Extrapolation.CLAMP);
+    return {
+      transform: [
+        { translateX: offset.value },
+        { scaleX: stretchX * pressScale.value },
+      ],
+    };
+  });
+
+  const handleStepKey = useCallback(
+    (currentIdx: number, key: string) => {
+      if (options.length <= 1) return;
+      let nextIdx = -1;
+      if (key === 'ArrowRight') nextIdx = (currentIdx + 1) % options.length;
+      else if (key === 'ArrowLeft') nextIdx = (currentIdx - 1 + options.length) % options.length;
+      else if (key === 'Home') nextIdx = 0;
+      else if (key === 'End') nextIdx = options.length - 1;
+      if (nextIdx >= 0 && options[nextIdx].value !== value) {
+        void selectionHaptic();
+        onChange(options[nextIdx].value);
+      }
+    },
+    [onChange, options, value],
+  );
 
   return (
     <View
@@ -99,8 +136,20 @@ export function SegmentedControl<T extends string>({
           ]}
         />
       ) : null}
-      {options.map((option) => {
+      {options.map((option, optIdx) => {
         const active = option.value === value;
+        const webProps =
+          Platform.OS === 'web'
+            ? ({
+                onKeyDown: (event: { key?: string; preventDefault?: () => void }) => {
+                  const key = event?.key ?? '';
+                  if (key === 'ArrowRight' || key === 'ArrowLeft' || key === 'Home' || key === 'End') {
+                    event.preventDefault?.();
+                    handleStepKey(optIdx, key);
+                  }
+                },
+              } as Record<string, unknown>)
+            : undefined;
         return (
           <Pressable
             key={option.value}
@@ -110,15 +159,35 @@ export function SegmentedControl<T extends string>({
             unstable_pressDelay={0}
             pressRetentionOffset={8}
             android_ripple={{ color: alpha(colors.primary, 0.14) }}
+            onFocus={() => setFocusedIndex(optIdx)}
+            onBlur={() => setFocusedIndex((cur) => (cur === optIdx ? null : cur))}
+            onPressIn={() => {
+              if (!reduceMotion && active) {
+                pressScale.value = withSpring(0.95, motion.pressSpring);
+              }
+            }}
+            onPressOut={() => {
+              if (!reduceMotion) {
+                pressScale.value = withSpring(1, motion.pressSpring);
+              }
+            }}
             onPress={() => {
               if (!active) {
                 void selectionHaptic();
                 onChange(option.value);
               }
             }}
+            {...(webProps ?? {})}
             style={({ pressed }) => [
               styles.segment,
               compact ? { paddingHorizontal: 2, gap: 3 } : null,
+              focusedIndex === optIdx && Platform.OS === 'web'
+                ? {
+                    borderWidth: 2,
+                    borderColor: colors.primary,
+                    borderRadius: isTabs ? radius.xs : radius.pill,
+                  }
+                : null,
               !active && pressed ? { opacity: 0.72 } : null,
             ]}
           >

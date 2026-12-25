@@ -6,6 +6,13 @@
       "skillPath": "SKILL.md",
       "source": "ceorkm/mobile-app-ui-design",
       "sourceType": "github"
+    },
+    "openui": {
+      "commit": "5e5ff43cb69752fbbd930f81325b678a87f93a63",
+      "computedHash": "fb460b9926ba5a7261ecbb10c95f0a6e7173ba177c86485733e0f21c53004c52",
+      "skillPath": "skills/openui/SKILL.md",
+      "source": "thesysdev/skills",
+      "sourceType": "github"
     }
   },
   "version": 2

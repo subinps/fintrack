@@ -7,6 +7,7 @@ import Animated, {
   Easing,
   FadeIn,
   FadeInDown,
+  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -997,7 +998,7 @@ function SettingsScreenContent() {
           />
 
           {!isSearching ? (
-            <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(160)}>
+            <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(160)} style={{ gap: space.sm }}>
               <SegmentedControl<HubSection>
                 variant="segmented"
                 dense
@@ -1009,6 +1010,34 @@ function SettingsScreenContent() {
                   { value: 'SETTINGS', label: 'Settings', icon: 'settings-outline' },
                 ]}
               />
+
+              {/* Persistent anchor rail (Airbnb 1382587954): search + switcher + category pills
+                  stay fixed while only the feature cards below morph on switch. */}
+              {tab === 'TOOLS' ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  accessibilityRole="tablist"
+                  accessibilityLabel="Feature categories"
+                  contentContainerStyle={styles.filterChipsRow}
+                >
+                  <Chip
+                    label={`All · ${totalVisibleTools}`}
+                    selected={categoryFilter === 'ALL'}
+                    compact
+                    onPress={() => setCategoryFilter('ALL')}
+                  />
+                  {visibleHubGroups.map(({ groupId, items }) => (
+                    <Chip
+                      key={groupId}
+                      label={`${SHORT_GROUP_LABELS[groupId]} · ${items.length}`}
+                      selected={categoryFilter === groupId}
+                      compact
+                      onPress={() => setCategoryFilter(groupId)}
+                    />
+                  ))}
+                </ScrollView>
+              ) : null}
             </Animated.View>
           ) : null}
         </View>
@@ -1066,130 +1095,123 @@ function SettingsScreenContent() {
           direction={hasInteractedTab.current ? tabDir : 'none'}
           style={styles.sectionStack}
         >
-          <AnimatedGroup index={0} reduceMotion={reduceMotion}>
-            <View style={singleColumn ? styles.spotlightStack : styles.spotlightRow}>
-              <SpotlightCard
-                title="fynd.money AI"
-                subtitle="Chat, scan receipts & log entries instantly"
-                icon="sparkles-outline"
-                tone={colors.equity}
-                badge={aiReady === null ? undefined : aiReady ? 'Ready' : 'Set up'}
-                badgeTone={aiReady === null ? undefined : aiReady ? colors.income : colors.warning}
-                fullWidth={singleColumn}
-                onPress={() => router.push('/ai-agent')}
-              />
-              <SpotlightCard
-                title="Alert Capture"
-                subtitle={
-                  pendingAlerts > 0
-                    ? `${pendingAlerts} alert${pendingAlerts === 1 ? '' : 's'} ready to review`
-                    : captureStatus.appCount > 0
-                      ? `Watching ${captureStatus.appCount} app${captureStatus.appCount === 1 ? '' : 's'}`
-                      : 'Auto-capture UPI & bank alerts'
-                }
-                icon="notifications-outline"
-                tone={colors.warning}
-                badge={
-                  pendingAlerts > 0
-                    ? `${pendingAlerts} queued`
-                    : captureStatus.enabled
-                      ? 'Live'
-                      : 'Setup'
-                }
-                badgeTone={
-                  pendingAlerts > 0
-                    ? colors.warning
-                    : captureStatus.enabled
-                      ? colors.income
-                      : colors.primary
-                }
-                fullWidth={singleColumn}
-                onPress={() => router.push('/automation')}
-              />
-            </View>
-          </AnimatedGroup>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterChipsRow}
+          {/* Revolut 1327194006 + Airbnb 1382587954: swap only the body below the anchored
+              search + switcher + pill rail; zero lateral/vertical travel under reduced motion. */}
+          <Animated.View
+            key={categoryFilter}
+            entering={
+              reduceMotion
+                ? undefined
+                : FadeInDown.duration(190).easing(EASE_OUT)
+            }
+            exiting={reduceMotion ? undefined : FadeOut.duration(110)}
+            style={styles.sectionStack}
           >
-            <Chip
-              label={`All · ${totalVisibleTools}`}
-              selected={categoryFilter === 'ALL'}
-              compact
-              onPress={() => {
-                void selectionHaptic();
-                setCategoryFilter('ALL');
-              }}
-            />
-            {visibleHubGroups.map(({ groupId, items }) => (
-              <Chip
+            {categoryFilter === 'ALL' ? (
+              <AnimatedGroup index={0} reduceMotion={reduceMotion}>
+                <View style={singleColumn ? styles.spotlightStack : styles.spotlightRow}>
+                  <SpotlightCard
+                    title="fynd.money AI"
+                    subtitle="Chat, scan receipts & log entries instantly"
+                    icon="sparkles-outline"
+                    tone={colors.equity}
+                    badge={aiReady === null ? undefined : aiReady ? 'Ready' : 'Set up'}
+                    badgeTone={aiReady === null ? undefined : aiReady ? colors.income : colors.warning}
+                    fullWidth={singleColumn}
+                    onPress={() => router.push('/ai-agent')}
+                  />
+                  <SpotlightCard
+                    title="Alert Capture"
+                    subtitle={
+                      pendingAlerts > 0
+                        ? `${pendingAlerts} alert${pendingAlerts === 1 ? '' : 's'} ready to review`
+                        : captureStatus.appCount > 0
+                          ? `Watching ${captureStatus.appCount} app${captureStatus.appCount === 1 ? '' : 's'}`
+                          : 'Auto-capture UPI & bank alerts'
+                    }
+                    icon="notifications-outline"
+                    tone={colors.warning}
+                    badge={
+                      pendingAlerts > 0
+                        ? `${pendingAlerts} queued`
+                        : captureStatus.enabled
+                          ? 'Live'
+                          : 'Setup'
+                    }
+                    badgeTone={
+                      pendingAlerts > 0
+                        ? colors.warning
+                        : captureStatus.enabled
+                          ? colors.income
+                          : colors.primary
+                    }
+                    fullWidth={singleColumn}
+                    onPress={() => router.push('/automation')}
+                  />
+                </View>
+              </AnimatedGroup>
+            ) : null}
+
+            {displayedHubGroups.map(({ groupId, meta, items }, groupIndex) => (
+              <AnimatedGroup
                 key={groupId}
-                label={`${SHORT_GROUP_LABELS[groupId]} · ${items.length}`}
-                selected={categoryFilter === groupId}
-                compact
-                onPress={() => {
-                  void selectionHaptic();
-                  setCategoryFilter(groupId);
-                }}
-              />
+                index={categoryFilter === 'ALL' ? groupIndex + 1 : groupIndex}
+                reduceMotion={reduceMotion}
+              >
+                <GroupLabel title={meta.title} hint={meta.hint} count={items.length} />
+                <View style={singleColumn ? styles.singleColGrid : styles.bentoGrid}>
+                  {items.map((item) => {
+                    const badge = getItemBadge(item);
+                    return (
+                      <FeatureBentoCard
+                        key={item.id}
+                        item={item}
+                        subtitle={getItemSubtitle(item)}
+                        tone={colors[item.toneKey]}
+                        badge={badge.label}
+                        badgeTone={badge.tone}
+                        singleColumn={singleColumn}
+                        onPress={() => openHubItem(item)}
+                      />
+                    );
+                  })}
+                </View>
+              </AnimatedGroup>
             ))}
-          </ScrollView>
 
-          {displayedHubGroups.map(({ groupId, meta, items }, groupIndex) => (
-            <AnimatedGroup key={groupId} index={groupIndex + 1} reduceMotion={reduceMotion}>
-              <GroupLabel title={meta.title} hint={meta.hint} count={items.length} />
-              <View style={singleColumn ? styles.singleColGrid : styles.bentoGrid}>
-                {items.map((item) => {
-                  const badge = getItemBadge(item);
-                  return (
-                    <FeatureBentoCard
-                      key={item.id}
-                      item={item}
-                      subtitle={getItemSubtitle(item)}
-                      tone={colors[item.toneKey]}
-                      badge={badge.label}
-                      badgeTone={badge.tone}
-                      singleColumn={singleColumn}
-                      onPress={() => openHubItem(item)}
-                    />
-                  );
-                })}
-              </View>
-            </AnimatedGroup>
-          ))}
-
-          <AnimatedGroup index={displayedHubGroups.length + 1} reduceMotion={reduceMotion}>
-            <Card padding={0}>
-              <ListItem
-                title="Customize Hub & tabs"
-                subtitle="Reorder groups, toggle modules or pin bottom tabs"
-                icon="options-outline"
-                iconTone={colors.primary}
-                chevron
-                divider
-                onPress={() => router.push('/customize-navigation')}
-              />
-              <ListItem
-                title="User guide & docs"
-                subtitle="Simple guides for splits, budgets, alerts & AI"
-                icon="book-outline"
-                iconTone={colors.info}
-                chevron
-                divider
-                onPress={() => void openDocsGuide()}
-              />
-              <ListItem
-                title="App settings"
-                subtitle="Theme, AI keys, security, storage & backups"
-                icon="settings-outline"
-                iconTone={colors.mutedForeground}
-                chevron
-                onPress={() => switchSection('SETTINGS')}
-              />
-            </Card>
-          </AnimatedGroup>
+            {categoryFilter === 'ALL' ? (
+              <AnimatedGroup index={displayedHubGroups.length + 1} reduceMotion={reduceMotion}>
+                <Card padding={0}>
+                  <ListItem
+                    title="Customize Hub & tabs"
+                    subtitle="Reorder groups, toggle modules or pin bottom tabs"
+                    icon="options-outline"
+                    iconTone={colors.primary}
+                    chevron
+                    divider
+                    onPress={() => router.push('/customize-navigation')}
+                  />
+                  <ListItem
+                    title="User guide & docs"
+                    subtitle="Simple guides for splits, budgets, alerts & AI"
+                    icon="book-outline"
+                    iconTone={colors.info}
+                    chevron
+                    divider
+                    onPress={() => void openDocsGuide()}
+                  />
+                  <ListItem
+                    title="App settings"
+                    subtitle="Theme, AI keys, security, storage & backups"
+                    icon="settings-outline"
+                    iconTone={colors.mutedForeground}
+                    chevron
+                    onPress={() => switchSection('SETTINGS')}
+                  />
+                </Card>
+              </AnimatedGroup>
+            ) : null}
+          </Animated.View>
         </SubTabScene>
       ) : (
         <SubTabScene tabKey="SETTINGS" direction={tabDir} style={styles.sectionStack}>
