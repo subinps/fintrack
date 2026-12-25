@@ -6,7 +6,7 @@ import { isNoindexRoute, isSpaRoute, looksLikeAssetPath, SPA_ROUTES } from '../s
 
 describe('SPA route classification (Soft 404 fix)', () => {
     it('recognises every registered React route as a real page', () => {
-        for (const route of ['/', '/login', '/terms', '/privacy', '/api-docs', '/finscript', '/auth/google']) {
+        for (const route of ['/', '/login', '/terms', '/privacy', '/api-docs', '/finscript', '/guide', '/docs', '/faq', '/auth/google']) {
             assert.equal(isSpaRoute(route), true, route);
         }
         assert.equal(isSpaRoute('/admin'), true);
@@ -24,7 +24,7 @@ describe('SPA route classification (Soft 404 fix)', () => {
         for (const route of ['/login', '/reset-password', '/verify-email', '/auth/google', '/admin', '/admin/users']) {
             assert.equal(isNoindexRoute(route), true, route);
         }
-        for (const route of ['/', '/api-docs', '/finscript', '/terms', '/privacy', '/delete-account']) {
+        for (const route of ['/', '/api-docs', '/finscript', '/guide', '/docs', '/faq', '/terms', '/privacy', '/delete-account']) {
             assert.equal(isNoindexRoute(route), false, route);
         }
     });
