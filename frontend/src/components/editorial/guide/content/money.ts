@@ -156,7 +156,13 @@ export const MONEY_FEATURES: GuideFeature[] = [
           },
           {
             title: 'Step 3, Group lines under parents (optional)',
-            detail: 'Add a parent line such as “Needs”, then put Rent, Groceries and Bills under it. Warnings from a child line do not repeat at the parent if the parent is already at the same level.',
+            detail:
+              'Click “Add sub-line” on any top-level line to split it into smaller caps (for example Food & Dining → Groceries ₹9,000 + Dining Out ₹6,000). A parent can either be folder-only (no accounts selected — leave its target at ₹0 to auto-sum its sub-lines) or track a broad category/account list. When a parent already tracks specific accounts or categories, its sub-line picker defaults to showing only those accounts (with a “Show all” toggle if you want to pick outside it). Spending rolls up automatically with no double-counting, and only top-level lines count toward 100% of your income.',
+          },
+          {
+            title: 'Step 3b, Using multiple budget plans',
+            detail:
+              'You can create more than one plan (for example a Monthly household plan, a Travel budget, or a Yearly fixed-costs plan). Whenever you have two or more plans, a plan switcher bar appears above the plan dial on both web and mobile so you can switch freely between them.',
           },
           {
             title: 'Step 4, Set rollover and caps',
@@ -202,6 +208,9 @@ export const MONEY_FEATURES: GuideFeature[] = [
     ],
     faq: [
       { question: 'Which mode should I start with?', answer: 'Percent if you think in shares of income (like 50/30/20); Fixed if you know your rupee limits; Hybrid if some lines are fixed EMI-style amounts and others are shares.' },
+      { question: 'Can I have multiple budget plans at once?', answer: 'Yes. Create as many plans as you need (e.g. Monthly household, Travel, Yearly). When you have more than one plan, a switcher bar appears at the top of Budget plans (web) and the Plan tab (mobile) so you can toggle between them anytime.' },
+      { question: 'Why can a sub-line pick accounts even if the parent is empty?', answer: 'A parent line can be a folder-only heading (no accounts attached, ₹0 limit to auto-sum its sub-lines). If the parent DOES track specific accounts or categories, the sub-line picker defaults to only those parent accounts, with a “Show all” option when you need something outside it. Spending never double-counts.' },
+      { question: 'What happens if my sub-lines exceed the group limit?', answer: 'The plan editor shows an amber warning comparing the sub-line sum to the group limit so you can adjust either the group cap or the sub-limits.' },
       { question: 'Do I still need simple budgets?', answer: 'No, but they are handy for a single category and give you a one-glance bar in the Budgets tab. A plan covers the whole income picture.' },
       { question: 'What does the webhook receive?', answer: 'The test delivery sends a JSON body { "event": "budget.threshold", "payload": { "test": true } }, signed with x-fynd-signature. Warning-triggered delivery with line and level details is not active yet.' },
       { question: 'Can I delete a plan?', answer: 'Yes; deleting keeps the plan out of the list and stops warnings. Your transactions are untouched.' },

@@ -374,20 +374,30 @@ function AccountGroupPicker({
   value,
   accounts,
   usedBy,
+  scopedAccountIds,
+  scopedLabel,
   onChange,
 }: {
   value: number[];
   accounts: Account[];
   usedBy: Map<number, string>;
+  scopedAccountIds?: Set<number>;
+  scopedLabel?: string;
   onChange: (next: number[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const selected = useMemo(() => new Set(value), [value]);
   const byId = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
+  const isScoped = Boolean(scopedAccountIds && scopedAccountIds.size > 0);
+  const activeAccounts = useMemo(() => {
+    if (!isScoped || showAllAccounts || !scopedAccountIds) return accounts;
+    return accounts.filter((account) => scopedAccountIds.has(account.id) || selected.has(account.id));
+  }, [accounts, isScoped, scopedAccountIds, selected, showAllAccounts]);
 
   useEffect(() => {
     if (!open) return;
@@ -414,7 +424,7 @@ function AccountGroupPicker({
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const rows = new Map<string, { type: string; typeLabel: string; typeHint: string; category: string; accounts: Account[] }>();
-    for (const account of accounts) {
+    for (const account of activeAccounts) {
       const type = (account.type ?? '').toUpperCase();
       const meta = ACCOUNT_META[type] ?? {
         label: type ? `${type[0]}${type.slice(1).toLowerCase()}` : 'Other',
@@ -443,7 +453,7 @@ function AccountGroupPicker({
           rank(a.type) - rank(b.type) ||
           (a.category === 'Uncategorised' ? 1 : b.category === 'Uncategorised' ? -1 : a.category.localeCompare(b.category)),
       );
-  }, [accounts, query]);
+  }, [activeAccounts, query]);
 
   const toggle = (id: number) => {
     const next = new Set(selected);
@@ -497,7 +507,23 @@ function AccountGroupPicker({
           ref={panelRef}
           className="mb-2 mt-1.5 overflow-hidden rounded-sm border border-border bg-popover shadow-lifted"
         >
-        <div className="border-b border-border p-2.5">
+        <div className="space-y-2 border-b border-border p-2.5">
+          {isScoped ? (
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate text-muted-foreground">
+                {showAllAccounts
+                  ? 'Showing all accounts'
+                  : `Showing accounts in ${scopedLabel ?? 'parent group'}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllAccounts((cur) => !cur)}
+                className="shrink-0 font-medium text-primary-strong hover:underline"
+              >
+                {showAllAccounts ? 'Parent only' : 'Show all'}
+              </button>
+            </div>
+          ) : null}
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
@@ -1338,6 +1364,23 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
                     value={draft.accountIds}
                     accounts={accounts}
                     usedBy={new Map([...usedBy].filter(([id]) => !draft.accountIds.includes(id)))}
+                    scopedAccountIds={
+                      parent
+                        ? (() => {
+                            const matched = new Set<number>();
+                            for (const id of parent.accountIds) matched.add(id);
+                            if (parent.categoryKeys.length > 0) {
+                              for (const acc of accounts) {
+                                if (parent.categoryKeys.includes(categoryKey(acc.subType))) {
+                                  matched.add(acc.id);
+                                }
+                              }
+                            }
+                            return matched.size > 0 ? matched : undefined;
+                          })()
+                        : undefined
+                    }
+                    scopedLabel={parent?.label.trim() || 'parent group'}
                     onChange={(next) => update(draft.key, { accountIds: next })}
                   />
                 )}
@@ -1441,7 +1484,15 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
   );
 }
 
-function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () => void }) {
+function NewPlanDialog({
+  monthKey,
+  onCreated,
+  onClose,
+}: {
+  monthKey: string;
+  onCreated?: (planId: string) => void;
+  onClose: () => void;
+}) {
   const create = useCreatePlan();
   const [name, setName] = useState('Monthly plan');
   const [mode, setMode] = useState<'PERCENT' | 'FIXED' | 'HYBRID'>('PERCENT');
@@ -1458,7 +1509,8 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
     }
     setFormError(null);
     try {
-      await create.mutateAsync({ name: name.trim(), period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
+      const created = await create.mutateAsync({ name: name.trim(), period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
+      if (created?.id) onCreated?.(String(created.id));
       toast.success('Plan created');
       onClose();
     } catch (error) {
@@ -1476,7 +1528,7 @@ function NewPlanDialog({ monthKey, onClose }: { monthKey: string; onClose: () =>
             <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
             New budget plan
           </DialogTitle>
-          <DialogDescription>One plan per month; lines split your income across categories.</DialogDescription>
+          <DialogDescription>Create as many plans as you need (Monthly, Household, Travel, etc.) and switch between them anytime.</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate>
         <div className="space-y-4">
@@ -1566,6 +1618,7 @@ export function BudgetsTab() {
 
   const [editing, setEditing] = useState<PlanStatus | null>(null);
   const [creating, setCreating] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [addingUnbudgeted, setAddingUnbudgeted] = useState<{ accountId: number; name: string; spentPaise: string } | null>(null);
   const [showAllUnbudgeted, setShowAllUnbudgeted] = useState(false);
@@ -1579,7 +1632,7 @@ export function BudgetsTab() {
     });
 
   const plans = plansQuery.data ?? [];
-  const plan = plans[0];
+  const plan = plans.find((entry) => entry.id === selectedPlanId) ?? plans[0];
 
   const monthLabel = plan
     ? new Date(`${plan.monthKey}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -1611,7 +1664,7 @@ export function BudgetsTab() {
       <SectionHeading
         eyebrow="Plan"
         title="Budget plans"
-        description="One plan splits this month's income across categories by percent or fixed amounts, with rollover, weekly income and warnings at 50, 80 and 100 percent."
+        description="Create separate plans (Monthly, Household, Trip) and split income by percent or fixed amounts, with rollover, weekly income and warnings at 50, 80 and 100 percent."
         action={
           <div className="flex items-center gap-2">
             <PageHelpButton pageKey="budgets" label="Budget plans" />
@@ -1622,6 +1675,38 @@ export function BudgetsTab() {
           </div>
         }
       />
+
+      {plans.length > 1 ? (
+        <div
+          role="tablist"
+          aria-label="Switch budget plan"
+          className="flex items-center gap-2 overflow-x-auto pb-1"
+        >
+          {plans.map((entry) => {
+            const active = entry.id === plan?.id;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedPlanId(entry.id)}
+                className={cn(
+                  'flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  active
+                    ? 'border-primary/40 bg-primary/12 text-primary-strong'
+                    : 'border-border bg-card text-muted-foreground hover:bg-recessed hover:text-foreground',
+                )}
+              >
+                <span>{entry.name}</span>
+                <span className="mono text-[10px] uppercase tracking-[0.06em] opacity-75">
+                  {entry.mode === 'PERCENT' ? '%' : entry.mode === 'FIXED' ? 'Fixed' : 'Mixed'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {plan ? (
         <>
@@ -1764,7 +1849,13 @@ export function BudgetsTab() {
       {addingUnbudgeted && plan ? (
         <AddUnbudgetedDialog plan={plan} category={addingUnbudgeted} onClose={() => setAddingUnbudgeted(null)} />
       ) : null}
-      {creating ? <NewPlanDialog monthKey={plan?.monthKey ?? new Date().toISOString().slice(0, 7)} onClose={() => setCreating(false)} /> : null}
+      {creating ? (
+        <NewPlanDialog
+          monthKey={plan?.monthKey ?? new Date().toISOString().slice(0, 7)}
+          onCreated={(id) => setSelectedPlanId(id)}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
       {deletingPlan ? (
         <Dialog open onOpenChange={(open) => !open && setDeletingPlan(null)}>
           <DialogContent className="w-[min(420px,95vw)]">

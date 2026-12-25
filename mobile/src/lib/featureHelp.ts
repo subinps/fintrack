@@ -32,15 +32,17 @@ export const FEATURE_HELP = {
       '₹30,000 Liquid - ₹10,000 Reserved Budget - ₹5,000 Bills Due = ₹15,000 Safe to Spend (about ₹500/day).',
   },
   budgetPlans: {
-    title: 'Budget plans vs Envelopes',
+    title: 'Budget plans, groups & sub-lines',
     guideId: 'budget-plans',
     summary:
-      'Plans divide monthly income across categories by percentage (<= 100%) or fixed targets, with optional weekly income tracking and capped rollover.',
+      'Create one or more plans (Monthly, Trip, Yearly) and divide income by percentage (<= 100%) or fixed caps, with optional rollover and alerts at 50%, 80%, and 100%.',
     bullets: [
-      'Budget Plan: Allocates total income cleanly into category percentages or fixed caps and warns at 50%, 80%, and 100%.',
+      'Multiple plans: When you have 2+ plans, use the switcher chips above the plan card.',
+      'Groups & sub-lines: Split a line (e.g. Food → Groceries + Dining Out). Spending rolls up with no double-counting; only top-level lines count toward 100%.',
+      'Folder-only vs scoped parent: Leave a parent empty (₹0 to auto-sum sub-lines), or attach accounts/categories and sub-lines will default to those accounts.',
       'Category Envelope: Standalone spending cap tied to one or more Expense accounts or tags.',
     ],
-    tip: 'Use percentage plans when income fluctuates, and envelopes or fixed caps for fixed monthly bills.',
+    tip: 'Use percentage plans when income fluctuates, and fixed caps or envelopes for predictable bills.',
   },
   goals: {
     title: 'Savings goals',

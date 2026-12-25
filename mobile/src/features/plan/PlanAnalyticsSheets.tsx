@@ -575,6 +575,7 @@ export function EditPlanLineSheet({
   const [accountIds, setAccountIds] = useState<number[]>([]);
   const [step, setStep] = useState<'form' | 'pickCategories' | 'pickAccounts'>('form');
   const [search, setSearch] = useState('');
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const expenseAccounts = useMemo(() => accounts.filter((a) => a.type === 'EXPENSE'), [accounts]);
@@ -598,6 +599,7 @@ export function EditPlanLineSheet({
     if (!visible || !line) return;
     setStep('form');
     setSearch('');
+    setShowAllAccounts(false);
     setConfirmDelete(false);
     setLabel(line.label ?? '');
     setParentId(line.parentId ?? null);
@@ -702,9 +704,25 @@ export function EditPlanLineSheet({
   );
 
   const filteredCats = expenseCategories.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const filteredAccounts = expenseAccounts.filter((a) =>
-    `${a.name} ${a.subType ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const parentMatchedIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (!parentLine) return ids;
+    for (const id of parentLine.accountIds ?? []) ids.add(id);
+    const parentCats = parentLine.categoryKeys ?? [];
+    if (parentCats.length > 0) {
+      for (const acc of expenseAccounts) {
+        if (parentCats.includes(subTypeKeyOf(acc))) ids.add(acc.id);
+      }
+    }
+    return ids;
+  }, [parentLine, expenseAccounts]);
+  const isParentScoped = childCount === 0 && parentMatchedIds.size > 0;
+  const filteredAccounts = expenseAccounts.filter((a) => {
+    if (isParentScoped && !showAllAccounts && !parentMatchedIds.has(a.id) && !accountIds.includes(a.id)) {
+      return false;
+    }
+    return `${a.name} ${a.subType ?? ''}`.toLowerCase().includes(search.trim().toLowerCase());
+  });
 
   return (
     <>
@@ -801,6 +819,20 @@ export function EditPlanLineSheet({
               icon="search-outline"
               autoCorrect={false}
             />
+            {isParentScoped ? (
+              <View style={styles.rowBetween}>
+                <Text variant="caption" tone="muted" numberOfLines={1} style={styles.flex}>
+                  {showAllAccounts
+                    ? 'Showing all expense ledgers'
+                    : `Showing ledgers in ${parentLine ? planLineTitle(parentLine) : 'parent group'}`}
+                </Text>
+                <Chip
+                  label={showAllAccounts ? 'Parent only' : 'Show all'}
+                  compact
+                  onPress={() => setShowAllAccounts((cur) => !cur)}
+                />
+              </View>
+            ) : null}
             <ScrollView style={styles.flex} keyboardShouldPersistTaps="always">
               <Card padding={0}>
                 {filteredAccounts.map((acc, idx) => {

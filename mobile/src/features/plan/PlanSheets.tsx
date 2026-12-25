@@ -79,10 +79,12 @@ const subTypeKeyOf = (account: Account) => (account.subType ? slugify(account.su
 export function NewPlanSheet({
   visible,
   monthKey,
+  onCreated,
   onClose,
 }: {
   visible: boolean;
   monthKey: string;
+  onCreated?: (planId: string) => void;
   onClose: () => void;
 }) {
   const { colors } = useTheme();
@@ -106,13 +108,14 @@ export function NewPlanSheet({
   const submit = async () => {
     Keyboard.dismiss();
     try {
-      await createPlan.mutateAsync({
+      const created = await createPlan.mutateAsync({
         name: name.trim() || 'Monthly plan',
         period,
         mode,
         rolloverDefault,
         anchorMonth: monthKey,
       });
+      if (created?.id) onCreated?.(String(created.id));
       snackbar.show({ message: 'Budget plan created', tone: 'income' });
       onClose();
     } catch (cause) {
@@ -221,6 +224,7 @@ export function PlanLinesSheet({
   const [trackModes, setTrackModes] = useState<Record<string, 'ACCOUNTS' | 'CATEGORIES'>>({});
   const [step, setStep] = useState<'lines' | 'pickAccounts' | 'pickCategories'>('lines');
   const [showGroupGuide, setShowGroupGuide] = useState(false);
+  const [showAllInScopedPicker, setShowAllInScopedPicker] = useState(false);
   const [pickingKey, setPickingKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [createdAccounts, setCreatedAccounts] = useState<Account[]>([]);
@@ -353,6 +357,38 @@ export function PlanLinesSheet({
   }, [allActiveAccounts, search]);
 
   const activeDraft = drafts.find((d) => d.key === pickingKey) ?? null;
+
+  const activeParentDraft = useMemo(() => {
+    if (!activeDraft?.parentId) return null;
+    return drafts.find((d) => d.id === activeDraft.parentId) ?? null;
+  }, [activeDraft, drafts]);
+
+  const activeParentMatchedIds = useMemo(() => {
+    if (!activeParentDraft) return new Set<number>();
+    const ids = new Set<number>();
+    for (const id of activeParentDraft.accountIds ?? []) ids.add(id);
+    const parentCats = activeParentDraft.categoryKeys ?? [];
+    if (parentCats.length > 0) {
+      for (const acc of expenseAccounts) {
+        if (parentCats.includes(subTypeKeyOf(acc))) ids.add(acc.id);
+      }
+    }
+    return ids;
+  }, [activeParentDraft, expenseAccounts]);
+
+  const isParentScoped = activeParentMatchedIds.size > 0;
+  const scopedGroupedAccounts = useMemo(() => {
+    if (!isParentScoped || showAllInScopedPicker) return groupedAccounts;
+    const selectedSet = new Set(activeDraft?.accountIds ?? []);
+    return groupedAccounts
+      .map((group) => ({
+        ...group,
+        rows: group.rows.filter(
+          (acc) => activeParentMatchedIds.has(acc.id) || selectedSet.has(acc.id),
+        ),
+      }))
+      .filter((group) => group.rows.length > 0);
+  }, [activeDraft, activeParentMatchedIds, groupedAccounts, isParentScoped, showAllInScopedPicker]);
 
   const makeLineUuid = () => {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -557,6 +593,20 @@ export function PlanLinesSheet({
             icon="search-outline"
             autoCorrect={false}
           />
+          {isParentScoped ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+              <Text variant="caption" tone="muted" numberOfLines={1} style={styles.flex}>
+                {showAllInScopedPicker
+                  ? 'Showing all expense accounts'
+                  : `Showing accounts in ${activeParentDraft?.label.trim() || 'parent group'}`}
+              </Text>
+              <Chip
+                label={showAllInScopedPicker ? 'Parent only' : 'Show all'}
+                compact
+                onPress={() => setShowAllInScopedPicker((cur) => !cur)}
+              />
+            </View>
+          ) : null}
           <ScrollView
             style={{ flex: 1, minHeight: 0 }}
             keyboardShouldPersistTaps="always"
@@ -574,14 +624,14 @@ export function PlanLinesSheet({
                   />
                 </Card>
               ) : null}
-              {groupedAccounts.length === 0 ? (
+              {scopedGroupedAccounts.length === 0 ? (
                 <Text variant="body" tone="muted" align="center" style={{ paddingVertical: space.lg }}>
                   {trimmedSearch
                     ? 'No matching expense categories yet. Tap above to create it.'
                     : 'No expense categories yet. Type a name above to create one.'}
                 </Text>
               ) : (
-                groupedAccounts.map((group) => (
+                scopedGroupedAccounts.map((group) => (
                   <View key={group.category} style={{ gap: space.xs }}>
                     <Text variant="eyebrow" tone="muted">
                       {group.category.toUpperCase()}
@@ -855,6 +905,7 @@ export function PlanLinesSheet({
                       Keyboard.dismiss();
                       setPickingKey(draft.key);
                       setSearch('');
+                      setShowAllInScopedPicker(false);
                       setStep('pickAccounts');
                     }}
                     style={({ pressed }) => [

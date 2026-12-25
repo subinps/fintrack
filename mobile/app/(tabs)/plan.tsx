@@ -129,6 +129,7 @@ function PlanScreenContent() {
     }
   };
   const [newPlanOpen, setNewPlanOpen] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
   const [weeklyPlan, setWeeklyPlan] = useState<PlanStatus | null>(null);
@@ -168,9 +169,6 @@ function PlanScreenContent() {
   const rules = useRecurringRules();
 
   const deletePlan = useDeletePlan();
-  const acknowledgeWarning = useAcknowledgeWarning(plansQuery.data?.[0]?.id ?? null);
-  const deleteGoal = useDeleteGoal();
-
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const transactions = useMemo(() => txFeed.data ?? [], [txFeed.data]);
   const liquidAccounts = useMemo(
@@ -181,7 +179,12 @@ function PlanScreenContent() {
     [accounts],
   );
   const plans = useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
-  const activePlan = plans[0] ?? null;
+  const activePlan = useMemo(
+    () => plans.find((entry) => entry.id === selectedPlanId) ?? plans[0] ?? null,
+    [plans, selectedPlanId],
+  );
+  const acknowledgeWarning = useAcknowledgeWarning(activePlan?.id ?? null);
+  const deleteGoal = useDeleteGoal();
   const envelopeBudgets = useMemo(() => budgets.data ?? [], [budgets.data]);
   const activeRules = useMemo(() => (rules.data?.data ?? []).filter((rule) => rule.isActive), [rules.data]);
   const unbudgeted = useMemo(
@@ -381,6 +384,22 @@ function PlanScreenContent() {
           ) : (
             <>
               {/* Monthly / Income Budget Plan (matches web BudgetsTab) */}
+              {plans.length > 1 ? (
+                <View style={{ flexDirection: 'row', gap: space.xs + 2, flexWrap: 'wrap' }}>
+                  {plans.map((entry) => (
+                    <Chip
+                      key={entry.id}
+                      label={entry.name}
+                      compact
+                      selected={entry.id === activePlan?.id}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setSelectedPlanId(entry.id);
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : null}
               {activePlan ? (
                 <View style={{ gap: space.lg }}>
                   {activePlan.warnings
@@ -872,7 +891,12 @@ function PlanScreenContent() {
         </Card>
       </Sheet>
 
-      <NewPlanSheet visible={newPlanOpen} monthKey={currentMonthKey} onClose={() => setNewPlanOpen(false)} />
+      <NewPlanSheet
+        visible={newPlanOpen}
+        monthKey={currentMonthKey}
+        onCreated={(id) => setSelectedPlanId(id)}
+        onClose={() => setNewPlanOpen(false)}
+      />
 
       <PlanLinesSheet
         visible={editingPlan !== null}
