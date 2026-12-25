@@ -8,10 +8,12 @@ import {
   Dialog,
   EmptyState,
   ErrorState,
+  IconButton,
   ListItem,
   Money,
   Screen,
   SectionHeader,
+  Sheet,
   SkeletonList,
   Text,
   useSnackbar,
@@ -54,6 +56,7 @@ export default function RecurringRuleDetailScreen() {
   const remove = useDeleteRecurringRule();
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const rule = useMemo(
@@ -136,13 +139,20 @@ export default function RecurringRuleDetailScreen() {
         void occurrencesQuery.refetch();
       }}
       right={
-        <Button
-          label="Edit"
-          variant="tonal"
-          size="sm"
-          icon="create-outline"
-          onPress={() => setEditorOpen(true)}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <Button
+            label="Edit"
+            variant="tonal"
+            size="sm"
+            icon="create-outline"
+            onPress={() => setEditorOpen(true)}
+          />
+          <IconButton
+            icon="ellipsis-vertical"
+            label="More actions"
+            onPress={() => setMoreOpen(true)}
+          />
+        </View>
       }
     >
       <Card padding={space.xl} style={{ gap: space.md }}>
@@ -226,7 +236,6 @@ export default function RecurringRuleDetailScreen() {
             subtitle="Change confirmation mode for future runs"
             icon="swap-horizontal-outline"
             iconTone={colors.info}
-            divider
             onPress={async () => {
               try {
                 await update.mutateAsync({
@@ -238,13 +247,6 @@ export default function RecurringRuleDetailScreen() {
                 notify(errorMessage(cause, 'Could not change mode'));
               }
             }}
-          />
-          <ListItem
-            title="Delete rule"
-            subtitle="Past posted transactions remain in your ledger"
-            icon="trash-outline"
-            iconTone={colors.expense}
-            onPress={() => setConfirmDelete(true)}
           />
         </Card>
       </View>
@@ -295,6 +297,33 @@ export default function RecurringRuleDetailScreen() {
         onClose={() => setEditorOpen(false)}
         accounts={accountsQuery.data ?? []}
       />
+
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="More actions">
+        <Card padding={0}>
+          <ListItem
+            title="Edit schedule"
+            subtitle="Change frequency, amount, or accounts"
+            icon="create-outline"
+            iconTone={colors.primaryStrong}
+            divider
+            onPress={() => {
+              setMoreOpen(false);
+              setEditorOpen(true);
+            }}
+          />
+          <ListItem
+            title="Delete rule"
+            subtitle="Past posted transactions remain in your ledger"
+            icon="trash-outline"
+            iconTone={colors.expense}
+            titleStyle={{ color: colors.expense }}
+            onPress={() => {
+              setMoreOpen(false);
+              setConfirmDelete(true);
+            }}
+          />
+        </Card>
+      </Sheet>
 
       <Dialog
         visible={confirmDelete}

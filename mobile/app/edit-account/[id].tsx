@@ -9,6 +9,7 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  IconButton,
   ListItem,
   Screen,
   SectionHeader,
@@ -70,6 +71,7 @@ export default function EditAccountScreen() {
   const [subType, setSubType] = useState('');
   const [categoryTerms, setCategoryTerms] = useState<CategoryAccountTerms>(EMPTY_CATEGORY_TERMS);
   const [showCategories, setShowCategories] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [customCategory, setCustomCategory] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -108,8 +110,31 @@ export default function EditAccountScreen() {
       editMode: true,
       openingBalance: balanceRef.current,
     });
+    const prev = account
+      ? {
+          name: account.name,
+          type: account.type,
+          subType: account.subType ?? '',
+          ...termsToAccountPayload(accountCategoryKind(account.type, account.subType ?? ''), termsFromAccount(account), {
+            editMode: true,
+            openingBalance: minorToDecimal(minor(account.balance)),
+          }),
+        }
+      : null;
     try {
       await editAccount.mutateAsync({ id: accountId, name: trimmedName, type, subType, ...categoryPayload });
+      snackbar.show({
+        message: `${trimmedName} saved`,
+        tone: 'income',
+        actionLabel: prev ? 'Undo' : undefined,
+        onAction: prev
+          ? () => {
+              void editAccount.mutateAsync({ id: accountId, ...prev }).then(() => {
+                snackbar.show({ message: 'Changes undone', tone: 'income' });
+              });
+            }
+          : undefined,
+      });
       router.back();
     } catch (submitError) {
       snackbar.show({ message: 'Could not save the account', tone: 'expense' });
@@ -159,7 +184,14 @@ export default function EditAccountScreen() {
         <Screen
           title={account.name}
           eyebrow="Chart of accounts"
-          right={<Button label="Cancel" variant="ghost" size="sm" onPress={() => router.back()} />}
+          right={
+            <IconButton
+              icon="ellipsis-vertical"
+              label="More actions"
+              disabled={editBlocked}
+              onPress={() => setMoreOpen(true)}
+            />
+          }
         >
       <Card key={seededValues.key} padding={space.lg} style={{ gap: space.md }}>
         <TextField
@@ -227,21 +259,36 @@ export default function EditAccountScreen() {
         editMode
       />
 
-      <View style={{ marginTop: space.lg, paddingTop: space.lg, borderTopWidth: 1, borderTopColor: colors.border, gap: space.sm }}>
-        <SectionHeader title="Danger zone" />
-        <Button
-          label="Delete account"
-          variant="outline"
-          icon="trash-outline"
-          accent={colors.expense}
-          fullWidth
-          disabled={editBlocked || editAccount.isPending}
-          onPress={confirmDelete}
-        />
-      </View>
       <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
         The balance above is the posted balance from the ledger, not an editable field for history.
       </Text>
+
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="More actions">
+        <Card padding={0}>
+          <ListItem
+            title="View transactions"
+            subtitle="Open the history for this account"
+            icon="book-outline"
+            iconTone={colors.primaryStrong}
+            divider
+            onPress={() => {
+              setMoreOpen(false);
+              router.push({ pathname: '/ledger/[id]', params: { id: account.id } });
+            }}
+          />
+          <ListItem
+            title="Delete account"
+            subtitle="Archive or permanently delete this account"
+            icon="trash-outline"
+            iconTone={colors.expense}
+            titleStyle={{ color: colors.expense }}
+            onPress={() => {
+              setMoreOpen(false);
+              confirmDelete();
+            }}
+          />
+        </Card>
+      </Sheet>
 
       <Sheet visible={showCategories} onClose={() => setShowCategories(false)} title="Ledger group" height="72%" scroll={false}>
         {showCategories ? (

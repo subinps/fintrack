@@ -150,7 +150,17 @@ export default function AiMemoriesScreen() {
       const next = await applyMobileMemoryMutations([{ action: 'save', text: clean }]);
       setMemories(next);
       if (!textOverride) setNewRule('');
-      snackbar.show({ message: 'Saved to AI memory', tone: 'income' });
+      snackbar.show({
+        message: 'Saved to AI memory',
+        tone: 'income',
+        actionLabel: 'Undo',
+        onAction: () => {
+          void applyMobileMemoryMutations([{ action: 'delete', text: clean }]).then((after) => {
+            setMemories(after);
+            snackbar.show({ message: 'Removed from memory' });
+          });
+        },
+      });
     } finally {
       setSaving(false);
     }
@@ -164,7 +174,16 @@ export default function AiMemoriesScreen() {
       setEditRuleDraft('');
       setEditRuleError(null);
     }
-    snackbar.show({ message: 'Removed from memory' });
+    snackbar.show({
+      message: 'Removed from memory',
+      actionLabel: 'Undo',
+      onAction: () => {
+        void applyMobileMemoryMutations([{ action: 'save', text }]).then((after) => {
+          setMemories(after);
+          snackbar.show({ message: 'Restored to memory', tone: 'income' });
+        });
+      },
+    });
   };
 
   const handleUpdateRule = async () => {
@@ -356,25 +375,17 @@ export default function AiMemoriesScreen() {
                   setEditRuleDraft(mem);
                 }}
                 trailing={
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                    <IconButton
-                      icon="create-outline"
-                      label={`Edit memory ${mem}`}
-                      size={36}
-                      color={colors.primaryStrong}
-                      onPress={() => {
-                        setEditingRule(mem);
-                        setEditRuleDraft(mem);
-                      }}
-                    />
-                    <IconButton
-                      icon="trash-outline"
-                      label={`Delete memory ${mem}`}
-                      size={36}
-                      color={colors.expense}
-                      onPress={() => void handleDeleteRule(mem)}
-                    />
-                  </View>
+                  <IconButton
+                    icon="create-outline"
+                    label={`Edit memory ${mem}`}
+                    size={36}
+                    color={colors.primaryStrong}
+                    onPress={() => {
+                      setEditingRule(mem);
+                      setEditRuleDraft(mem);
+                      setEditRuleError(null);
+                    }}
+                  />
                 }
               />
             ))}
@@ -394,17 +405,7 @@ export default function AiMemoriesScreen() {
         title="Memory Rule"
         description="View the full instruction or edit how fynd.money AI applies it."
         footer={
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Button
-              label="Delete"
-              variant="danger"
-              icon="trash-outline"
-              disabled={updating}
-              onPress={() => {
-                if (editingRule) void handleDeleteRule(editingRule);
-              }}
-              style={{ flex: 1 }}
-            />
+          <View style={{ gap: space.sm }}>
             <Button
               label="Save changes"
               variant="filled"
@@ -412,8 +413,21 @@ export default function AiMemoriesScreen() {
               loading={updating}
               disabled={updating}
               onPress={() => void handleUpdateRule()}
-              style={{ flex: 1 }}
+              fullWidth
             />
+            <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.xs }}>
+              <Button
+                label="Delete memory rule"
+                variant="ghost"
+                icon="trash-outline"
+                accent={colors.expense}
+                disabled={updating}
+                onPress={() => {
+                  if (editingRule) void handleDeleteRule(editingRule);
+                }}
+                fullWidth
+              />
+            </View>
           </View>
         }
       >

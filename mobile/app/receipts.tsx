@@ -7,9 +7,11 @@ import {
   Card,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   ErrorState,
   IconButton,
+  ListItem,
   ProgressBar,
   Screen,
   SegmentedControl,
@@ -65,6 +67,7 @@ export default function ReceiptsVaultScreen() {
   const updateAttachment = useUpdateAttachment();
   const deleteAttachment = useDeleteAttachment();
 
+  const [actionTarget, setActionTarget] = useState<TransactionAttachment | null>(null);
   const [renameTarget, setRenameTarget] = useState<TransactionAttachment | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<TransactionAttachment | null>(null);
@@ -314,20 +317,9 @@ export default function ReceiptsVaultScreen() {
                         </Text>
                       </View>
                       <IconButton
-                        icon="pencil-outline"
-                        label={`Rename ${att.filename}`}
-                        size={36}
-                        onPress={() => {
-                          setRenameTarget(att);
-                          setRenameDraft(att.filename);
-                        }}
-                      />
-                      <IconButton
-                        icon="trash-outline"
-                        label={`Delete ${att.filename}`}
-                        size={36}
-                        color={colors.expense}
-                        onPress={() => setDeleteTarget(att)}
+                        icon="ellipsis-vertical"
+                        label={`More actions for ${att.filename}`}
+                        onPress={() => setActionTarget(att)}
                       />
                     </Pressable>
 
@@ -426,6 +418,55 @@ export default function ReceiptsVaultScreen() {
             ))}
           </View>
         )}
+      </Sheet>
+
+      <Sheet
+        visible={actionTarget !== null}
+        onClose={() => setActionTarget(null)}
+        title={actionTarget?.filename ?? 'Receipt actions'}
+        description="Preview, rename or remove this receipt."
+      >
+        {actionTarget ? (
+          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+            <Card padding={0}>
+              <ListItem
+                title={isImageAttachment(actionTarget.mimeType, actionTarget.filename) ? 'Preview receipt' : 'Open PDF'}
+                icon={isImageAttachment(actionTarget.mimeType, actionTarget.filename) ? 'eye-outline' : 'open-outline'}
+                divider
+                chevron
+                onPress={() => {
+                  const target = actionTarget;
+                  setActionTarget(null);
+                  void handleOpen(target);
+                }}
+              />
+              <ListItem
+                title="Rename file"
+                icon="pencil-outline"
+                chevron
+                onPress={() => {
+                  const target = actionTarget;
+                  setActionTarget(null);
+                  setRenameTarget(target);
+                  setRenameDraft(target.filename);
+                }}
+              />
+            </Card>
+            <Divider />
+            <Button
+              label="Delete receipt"
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              fullWidth
+              onPress={() => {
+                const target = actionTarget;
+                setActionTarget(null);
+                setDeleteTarget(target);
+              }}
+            />
+          </View>
+        ) : null}
       </Sheet>
 
       <Dialog

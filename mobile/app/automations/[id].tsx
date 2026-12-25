@@ -7,9 +7,11 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  IconButton,
   ListItem,
   Screen,
   SectionHeader,
+  Sheet,
   SkeletonList,
   Text,
   useSnackbar,
@@ -43,6 +45,7 @@ export default function AutomationDetailScreen() {
   const archiveAutomation = useArchiveAutomation();
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [lastDryRun, setLastDryRun] = useState<AutomationRun | null>(null);
 
   const item = detail.data?.automation;
@@ -117,7 +120,14 @@ export default function AutomationDetailScreen() {
       eyebrow={item ? describeTrigger(item.triggerType, item.triggerConfig) : 'FinScript'}
       refreshing={detail.isRefetching}
       onRefresh={() => void detail.refetch()}
-      right={item ? <Button label="Edit" variant="tonal" size="sm" icon="create-outline" onPress={() => setEditorOpen(true)} /> : undefined}
+      right={
+        item ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+            <Button label="Edit" variant="tonal" size="sm" icon="create-outline" onPress={() => setEditorOpen(true)} />
+            <IconButton icon="ellipsis-vertical" label="More actions" onPress={() => setMoreOpen(true)} />
+          </View>
+        ) : undefined
+      }
     >
       {detail.isError ? (
         <ErrorState message="Could not load automation details." onRetry={() => void detail.refetch()} />
@@ -175,15 +185,6 @@ export default function AutomationDetailScreen() {
                 icon="play-outline"
                 loading={runAutomation.isPending}
                 onPress={() => trigger(false)}
-              />
-              <Button
-                label="Archive"
-                variant="ghost"
-                size="sm"
-                icon="trash-outline"
-                accent={colors.expense}
-                loading={archiveAutomation.isPending}
-                onPress={confirmArchive}
               />
             </View>
           </Card>
@@ -277,6 +278,33 @@ export default function AutomationDetailScreen() {
             onClose={() => setEditorOpen(false)}
             editing={item}
           />
+
+          <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title="More actions">
+            <Card padding={0}>
+              <ListItem
+                title="Edit automation"
+                subtitle="Change trigger, condition, or script"
+                icon="create-outline"
+                iconTone={colors.primaryStrong}
+                divider
+                onPress={() => {
+                  setMoreOpen(false);
+                  setEditorOpen(true);
+                }}
+              />
+              <ListItem
+                title="Archive automation"
+                subtitle="Stop running and move out of active list"
+                icon="trash-outline"
+                iconTone={colors.expense}
+                titleStyle={{ color: colors.expense }}
+                onPress={() => {
+                  setMoreOpen(false);
+                  confirmArchive();
+                }}
+              />
+            </Card>
+          </Sheet>
         </>
       )}
     </Screen>

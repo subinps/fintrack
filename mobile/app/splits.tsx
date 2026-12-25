@@ -7,6 +7,7 @@ import {
   Card,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   ErrorState,
   IconButton,
@@ -75,6 +76,7 @@ export default function SplitsScreen() {
   const [rows, setRows] = useState<MemberDraft[]>([emptyMember()]);
   const [pickRowIndex, setPickRowIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [actionGroup, setActionGroup] = useState<SplitGroupSummary | null>(null);
   const [toDelete, setToDelete] = useState<SplitGroupSummary | null>(null);
 
   useEffect(() => {
@@ -366,10 +368,10 @@ export default function SplitsScreen() {
                       selected
                       onPress={() => router.push(`/splits/${group.id}?add=1`)}
                     />
-                    <Chip
-                      label={group.isOwner ? 'Delete' : 'Remove'}
-                      compact
-                      onPress={() => setToDelete(group)}
+                    <IconButton
+                      icon="ellipsis-vertical"
+                      label={`More options for ${group.name}`}
+                      onPress={() => setActionGroup(group)}
                     />
                   </View>
                 </Card>
@@ -575,6 +577,54 @@ export default function SplitsScreen() {
             />
           ))}
         </Card>
+      </Sheet>
+
+      <Sheet
+        visible={actionGroup !== null}
+        onClose={() => setActionGroup(null)}
+        title={actionGroup?.name ?? 'Group options'}
+        description="Manage this split group."
+      >
+        {actionGroup ? (
+          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+            <Card padding={0}>
+              <ListItem
+                title="Open group"
+                icon="people-outline"
+                divider
+                chevron
+                onPress={() => {
+                  const target = actionGroup;
+                  setActionGroup(null);
+                  router.push(`/splits/${target.id}`);
+                }}
+              />
+              <ListItem
+                title="Add shared expense"
+                icon="add-circle-outline"
+                chevron
+                onPress={() => {
+                  const target = actionGroup;
+                  setActionGroup(null);
+                  router.push(`/splits/${target.id}?add=1`);
+                }}
+              />
+            </Card>
+            <Divider />
+            <Button
+              label={actionGroup.isOwner ? 'Delete group' : 'Remove group'}
+              variant="ghost"
+              icon="trash-outline"
+              accent={colors.expense}
+              fullWidth
+              onPress={() => {
+                const target = actionGroup;
+                setActionGroup(null);
+                setToDelete(target);
+              }}
+            />
+          </View>
+        ) : null}
       </Sheet>
 
       <Dialog

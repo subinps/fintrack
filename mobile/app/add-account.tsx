@@ -17,7 +17,7 @@ import {
   useTheme,
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
-import { useAddAccount, useGetCategories } from '../src/hooks/useQueries';
+import { useAddAccount, useDeleteAccount, useGetCategories } from '../src/hooks/useQueries';
 import { decimalToMinor, minorToDecimal } from '../src/lib/money';
 import { accountCategoryKind } from '../src/lib/categories';
 import {
@@ -82,6 +82,7 @@ export default function AddAccountScreen() {
     subType?: string;
   }>();
   const addAccount = useAddAccount();
+  const deleteAccount = useDeleteAccount();
   const { data: dynamicCategories } = useGetCategories();
   const snackbar = useSnackbar();
   const { colors } = useTheme();
@@ -122,13 +123,25 @@ export default function AddAccountScreen() {
       const opening = openingBalance.trim();
       const kind = accountCategoryKind(type, subType);
       const categoryPayload = termsToAccountPayload(kind, categoryTerms, { openingBalance: opening });
-      await addAccount.mutateAsync({
+      const created = (await addAccount.mutateAsync({
         name: trimmedName,
         type,
         subType,
         // POST /accounts expects openingBalance in major units (rupees), unlike transaction splits.
         openingBalance: opening ? minorToDecimal(decimalToMinor(opening)) : undefined,
         ...categoryPayload,
+      })) as { id?: number } | undefined;
+      snackbar.show({
+        message: `${trimmedName} created`,
+        tone: 'income',
+        actionLabel: created?.id ? 'Undo' : undefined,
+        onAction: created?.id
+          ? () => {
+              void deleteAccount.mutateAsync(created.id!).then(() => {
+                snackbar.show({ message: `${trimmedName} deleted` });
+              });
+            }
+          : undefined,
       });
       router.back();
     } catch (submitError) {

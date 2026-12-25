@@ -922,6 +922,18 @@ export function EntryScreen({
     setSaveStatus(approveAfterSave ? 'Posting…' : 'Saving…');
     try {
       if (mode === 'edit' && transactionId) {
+        const previousSnapshot = loaded.data
+          ? {
+              description: loaded.data.description,
+              date: loaded.data.date,
+              tags: loaded.data.tags,
+              splits: loaded.data.splits.map((s) => ({
+                accountId: s.accountId,
+                amount: String(s.amount),
+                ...(s.units !== undefined && s.units !== null ? { units: String(s.units) } : {}),
+              })),
+            }
+          : null;
         const edited = (await editTransaction.mutateAsync({ id: transactionId, ...body })) as
           | { queued?: boolean }
           | undefined;
@@ -930,12 +942,31 @@ export function EntryScreen({
           router.back();
           return;
         }
+        const restoreEdit = previousSnapshot
+          ? () => {
+              void editTransaction.mutateAsync({ id: transactionId, ...previousSnapshot }).then(() => {
+                snackbar.show({ message: 'Changes undone', tone: 'income' });
+              });
+            }
+          : undefined;
         if (approveAfterSave) {
           setSaveStatus('Posting…');
           await approveTransaction.mutateAsync(transactionId);
-          snackbar.show({ message: 'Saved and posted', tone: 'income', icon: 'checkmark-circle-outline' });
+          snackbar.show({
+            message: 'Saved and posted',
+            tone: 'income',
+            icon: 'checkmark-circle-outline',
+            actionLabel: restoreEdit ? 'Undo' : undefined,
+            onAction: restoreEdit,
+          });
         } else {
-          snackbar.show({ message: 'Changes saved', tone: 'income', icon: 'checkmark-circle-outline' });
+          snackbar.show({
+            message: 'Changes saved',
+            tone: 'income',
+            icon: 'checkmark-circle-outline',
+            actionLabel: restoreEdit ? 'Undo' : undefined,
+            onAction: restoreEdit,
+          });
         }
         router.back();
         return;
@@ -1004,7 +1035,20 @@ export function EntryScreen({
       }
 
       clearEntryDraft();
-      snackbar.show({ message: 'Entry saved', tone: 'income', icon: 'checkmark-circle-outline' });
+      const savedId = created?.id;
+      snackbar.show({
+        message: 'Entry saved',
+        tone: 'income',
+        icon: 'checkmark-circle-outline',
+        actionLabel: savedId ? 'Undo' : undefined,
+        onAction: savedId
+          ? () => {
+              void deleteTransaction.mutateAsync(savedId).then(() => {
+                snackbar.show({ message: 'Moved to trash', icon: 'trash-outline' });
+              });
+            }
+          : undefined,
+      });
       if (repeat) {
         setAttempted(false);
         commitAmountNow('');

@@ -77,8 +77,18 @@ export function Button({
       border: accent ? 'transparent' : `${colors.primary}59`,
       ripple: colors.primary,
     },
-    outline: { bg: 'transparent', fg: colors.foreground, border: colors.borderStrong, ripple: colors.borderStrong },
-    ghost: { bg: 'transparent', fg: colors.foreground, border: 'transparent', ripple: colors.borderStrong },
+    outline: {
+      bg: 'transparent',
+      fg: accent ?? colors.foreground,
+      border: accent ?? colors.borderStrong,
+      ripple: accent ?? colors.borderStrong,
+    },
+    ghost: {
+      bg: 'transparent',
+      fg: accent ?? colors.foreground,
+      border: 'transparent',
+      ripple: accent ?? colors.borderStrong,
+    },
     danger: { bg: colors.expense, fg: colors.onExpense, border: 'transparent', ripple: 'rgba(255,255,255,0.24)' },
   }[variant];
   const disabledFill = variant === 'filled' || variant === 'danger';

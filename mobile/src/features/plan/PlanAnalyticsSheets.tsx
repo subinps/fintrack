@@ -757,20 +757,23 @@ export function EditPlanLineSheet({
         footer={
           step === 'form' ? (
             <View style={{ gap: space.sm }}>
-              <View style={styles.footerRow}>
+              <Button
+                label={saveLines.isPending ? 'Saving…' : 'Save line'}
+                icon="checkmark"
+                loading={saveLines.isPending}
+                disabled={saveLines.isPending}
+                size="lg"
+                fullWidth
+                onPress={() => void handleSave()}
+              />
+              <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.xs }}>
                 <Button
-                  label="Remove"
-                  variant="outline"
+                  label="Remove line"
+                  variant="ghost"
                   icon="trash-outline"
+                  accent={colors.expense}
+                  fullWidth
                   onPress={() => setConfirmDelete(true)}
-                />
-                <Button
-                  label={saveLines.isPending ? 'Saving…' : 'Save line'}
-                  icon="checkmark"
-                  loading={saveLines.isPending}
-                  disabled={saveLines.isPending}
-                  style={styles.flex}
-                  onPress={() => void handleSave()}
                 />
               </View>
             </View>

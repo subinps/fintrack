@@ -8,6 +8,7 @@ import {
   Card,
   Chip,
   Dialog,
+  Divider,
   EmptyState,
   ErrorState,
   IconButton,
@@ -137,6 +138,7 @@ export default function SplitGroupScreen() {
   const [memberSheet, setMemberSheet] = useState(false);
   const [dateTarget, setDateTarget] = useState<null | 'expense' | 'postShare'>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState<SplitExpense | null>(null);
   const [postShareTarget, setPostShareTarget] = useState<SplitExpense | null>(null);
   const [postShareDesc, setPostShareDesc] = useState('');
@@ -1381,10 +1383,7 @@ export default function SplitGroupScreen() {
                       variant="outline"
                       size="sm"
                       accent={colors.expense}
-                      onPress={() => {
-                        if (!group.data) return;
-                        void deleteGroup.mutateAsync(group.data.id).then(() => router.back());
-                      }}
+                      onPress={() => setConfirmDeleteGroup(true)}
                     />
                   </Card>
                 )}
@@ -1968,10 +1967,48 @@ export default function SplitGroupScreen() {
         }
         footer={
           postShareTarget ? (
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <View style={{ gap: space.sm }}>
+              <Button
+                label={postShare.isPending ? 'Adding…' : 'Add to books'}
+                size="lg"
+                fullWidth
+                loading={postShare.isPending}
+                disabled={postShare.isPending}
+                onPress={async () => {
+                  if (!group.data || !postShareTarget) return;
+                  const iAmPayer = postShareTarget.paidById === me?.id;
+                  if (!postShareCategoryId) {
+                    notify('Choose which Expense, Asset, Liability, or Income account to book this into');
+                    return;
+                  }
+                  if (iAmPayer && !postShareAccountId) {
+                    notify('Pick which account you paid from');
+                    return;
+                  }
+                  try {
+                    await postShare.mutateAsync({
+                      groupId: group.data.id,
+                      expenseId: postShareTarget.id,
+                      ...(iAmPayer && postShareAccountId ? { accountId: postShareAccountId } : {}),
+                      ...(postShareCategoryId ? { categoryAccountId: postShareCategoryId } : {}),
+                      ...(!iAmPayer && postShareCounterId ? { counterAccountId: postShareCounterId } : {}),
+                      ...(postShareDesc.trim() ? { description: postShareDesc.trim() } : {}),
+                      ...(postShareDate ? { date: postShareDate } : {}),
+                    });
+                    setPostShareTarget(null);
+                    snackbar.show({ message: 'Added to your books', tone: 'income' });
+                  } catch (cause) {
+                    notify(errorMessage(cause, 'Could not add to books'));
+                  }
+                }}
+              />
+              <Divider />
               <Button
                 label="Remove"
-                variant="outline"
+                variant="ghost"
+                icon="trash-outline"
+                accent={colors.expense}
+                fullWidth
                 onPress={() => {
                   const exp = postShareTarget;
                   setPostShareTarget(null);
@@ -1982,42 +2019,6 @@ export default function SplitGroupScreen() {
                     .catch((cause) => notify(errorMessage(cause, 'Could not remove that expense')));
                 }}
               />
-              <View style={{ flex: 1 }}>
-                <Button
-                  label={postShare.isPending ? 'Adding…' : 'Add to books'}
-                  size="lg"
-                  fullWidth
-                  loading={postShare.isPending}
-                  disabled={postShare.isPending}
-                  onPress={async () => {
-                    if (!group.data || !postShareTarget) return;
-                    const iAmPayer = postShareTarget.paidById === me?.id;
-                    if (!postShareCategoryId) {
-                      notify('Choose which Expense, Asset, Liability, or Income account to book this into');
-                      return;
-                    }
-                    if (iAmPayer && !postShareAccountId) {
-                      notify('Pick which account you paid from');
-                      return;
-                    }
-                    try {
-                      await postShare.mutateAsync({
-                        groupId: group.data.id,
-                        expenseId: postShareTarget.id,
-                        ...(iAmPayer && postShareAccountId ? { accountId: postShareAccountId } : {}),
-                        ...(postShareCategoryId ? { categoryAccountId: postShareCategoryId } : {}),
-                        ...(!iAmPayer && postShareCounterId ? { counterAccountId: postShareCounterId } : {}),
-                        ...(postShareDesc.trim() ? { description: postShareDesc.trim() } : {}),
-                        ...(postShareDate ? { date: postShareDate } : {}),
-                      });
-                      setPostShareTarget(null);
-                      snackbar.show({ message: 'Added to your books', tone: 'income' });
-                    } catch (cause) {
-                      notify(errorMessage(cause, 'Could not add to books'));
-                    }
-                  }}
-                />
-              </View>
             </View>
           ) : undefined
         }
@@ -2235,15 +2236,17 @@ export default function SplitGroupScreen() {
                 }
               }}
             />
+            <Divider />
             <Button
               label="Delete group"
               variant="ghost"
-              size="sm"
+              icon="trash-outline"
               accent={colors.expense}
+              fullWidth
               onPress={() => {
                 if (!group.data) return;
                 setGroupSettingsSheet(false);
-                void deleteGroup.mutateAsync(group.data.id).then(() => router.back());
+                setConfirmDeleteGroup(true);
               }}
             />
           </View>
@@ -2651,11 +2654,16 @@ export default function SplitGroupScreen() {
                     }}
                   />
                 ) : null}
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  {liveExpense.status !== 'PENDING' ? (
+                <Button label="Close" variant="ghost" fullWidth onPress={() => setSelectedExpense(null)} />
+                {liveExpense.status !== 'PENDING' ? (
+                  <>
+                    <Divider />
                     <Button
                       label="Remove"
-                      variant="outline"
+                      variant="ghost"
+                      icon="trash-outline"
+                      accent={colors.expense}
+                      fullWidth
                       onPress={() => {
                         setSelectedExpense(null);
                         if (!group.data) return;
@@ -2665,11 +2673,8 @@ export default function SplitGroupScreen() {
                           .catch((cause) => notify(errorMessage(cause, 'Could not remove that entry')));
                       }}
                     />
-                  ) : null}
-                  <View style={{ flex: 1 }}>
-                    <Button label="Close" variant="ghost" fullWidth onPress={() => setSelectedExpense(null)} />
-                  </View>
-                </View>
+                  </>
+                ) : null}
               </View>
             }
           >
@@ -2798,6 +2803,7 @@ export default function SplitGroupScreen() {
                           {(att.uploadedByMe || isOwner) && group.data ? (
                             <IconButton
                               icon="trash-outline"
+                              color={colors.expense}
                               label={`Remove ${att.filename}`}
                               onPress={() =>
                                 void removeReceipt.mutateAsync({
@@ -2822,6 +2828,41 @@ export default function SplitGroupScreen() {
           </Sheet>
         );
       })()}
+
+      <Dialog
+        visible={confirmDeleteGroup}
+        onClose={() => setConfirmDeleteGroup(false)}
+        title={
+          isOwner
+            ? `Delete ${group.data?.name ?? 'this group'}?`
+            : `Remove ${group.data?.name ?? 'this group'}?`
+        }
+        message={
+          isOwner
+            ? 'Expenses, shares and settlements in this group are removed. Any transactions already posted to your ledger stay untouched in your books.'
+            : 'Removes this group from your list. Any transactions already posted to your ledger stay untouched in your books.'
+        }
+        actions={[
+          { label: 'Keep', onPress: () => setConfirmDeleteGroup(false) },
+          {
+            label: isOwner ? 'Delete' : 'Remove',
+            variant: 'danger',
+            onPress: async () => {
+              if (!group.data) return;
+              const name = group.data.name;
+              try {
+                await deleteGroup.mutateAsync(group.data.id);
+                setConfirmDeleteGroup(false);
+                snackbar.show({ message: `${name} removed`, tone: 'default' });
+                router.back();
+              } catch (cause) {
+                setConfirmDeleteGroup(false);
+                notify(errorMessage(cause, 'Could not remove that group'));
+              }
+            },
+          },
+        ]}
+      />
 
       <Dialog
         visible={toRemove !== null}
