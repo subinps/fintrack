@@ -481,10 +481,28 @@
   html {
     --radius-panel: 22px;
     --radius-control: 12px;
+    /* Fixed shell geometry: sticky top bar is h-14 at a 0.625rem offset,
+       the mobile bottom dock is 46px buttons plus 0.375rem padding each
+       side at a 0.75rem offset. Scroll clearance must cover both bars
+       plus a gap, so anchored or focused content (for example a Settings
+       section at 320px) is never sliced under either bar. */
+    --ft-topbar-height: 3.5rem;
+    --ft-topbar-offset: max(0.625rem, env(safe-area-inset-top));
+    --ft-dock-height: 3.625rem;
+    --ft-dock-offset: max(0.75rem, env(safe-area-inset-bottom));
     -webkit-text-size-adjust: 100%;
     scroll-behavior: smooth;
+    scroll-padding-top: calc(var(--ft-topbar-offset) + var(--ft-topbar-height) + 0.75rem);
+    scroll-padding-bottom: calc(var(--ft-dock-offset) + var(--ft-dock-height) + 0.75rem);
     color-scheme: light;
     overflow-x: clip;
+  }
+
+  /* The bottom dock only exists below the md breakpoint. */
+  @media (min-width: 768px) {
+    html {
+      scroll-padding-bottom: 1.5rem;
+    }
   }
 
   .dark {
