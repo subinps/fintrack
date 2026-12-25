@@ -16,7 +16,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
-import { alpha, space } from '../../src/design-system/tokens';
+import { alpha, floatingClearance, space } from '../../src/design-system/tokens';
 import { NotificationStore, type AppInfo } from '../../src/services/notificationStore';
 import {
   getAutoProcessNotificationsEnabled,
@@ -403,7 +403,7 @@ export default function AlertAppsSettingsScreen() {
         maxToRenderPerBatch={20}
         windowSize={7}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: space.giant }}
+        contentContainerStyle={{ paddingBottom: floatingClearance.stack }}
         renderItem={({ item: app, index }) => {
           const enabled = whitelistedSet.has(app.packageName);
           const baseSub = app.packageName === app.appName ? undefined : app.packageName;

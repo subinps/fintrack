@@ -415,21 +415,21 @@ function HomeScreenContent() {
             style={({ pressed }) => [
               styles.quickTile,
               {
-                backgroundColor: item.primary ? colors.primarySoft : colors.card,
+                backgroundColor: item.primary ? colors.primarySolid : colors.card,
                 borderColor: item.primary
-                  ? alpha(colors.primary, 0.32)
+                  ? colors.primarySolid
                   : alpha(colors.foreground, dark ? 0.08 : 0.05),
                 borderWidth: item.primary ? 1 : StyleSheet.hairlineWidth,
-                opacity: pressed ? 0.78 : 1,
+                opacity: pressed ? 0.84 : 1,
                 paddingVertical: compact ? space.sm + 2 : space.md,
               },
-              item.primary ? undefined : shadow(1),
+              shadow(1),
             ]}
           >
             <View
               style={[
                 styles.quickTileIcon,
-                { backgroundColor: item.primary ? colors.primarySolid : alpha(item.tone, 0.14) },
+                { backgroundColor: item.primary ? alpha('#FFFFFF', 0.2) : alpha(item.tone, 0.14) },
               ]}
             >
               <Ionicons
@@ -441,7 +441,7 @@ function HomeScreenContent() {
             <Text
               variant="caption"
               weight={item.primary ? '600' : '500'}
-              color={item.primary ? colors.primaryStrong : colors.foreground}
+              color={item.primary ? colors.onPrimary : colors.foreground}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.86}

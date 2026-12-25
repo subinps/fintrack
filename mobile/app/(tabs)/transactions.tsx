@@ -35,6 +35,7 @@ import {
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
+import { useSuppressFloatingActions } from '../../src/components/FloatingAiButton';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 import {
@@ -121,6 +122,7 @@ function ActivityScreenContent() {
   const tagsQuery = useTransactionTags();
   const sourcesQuery = useTransactionSources();
   const draftsQuery = useTransactionDrafts();
+  useSuppressFloatingActions(searchOpen);
   useNativeBackHandler(searchOpen, () => {
     setSearch('');
     setSearchOpen(false);
@@ -614,6 +616,7 @@ function ActivityScreenContent() {
 
       <Fab
         label="Add"
+        hidden={searchOpen}
         onPress={() => router.push('/add-transaction')}
         style={{ position: 'absolute', right: space.lg, bottom: space.lg }}
       />
