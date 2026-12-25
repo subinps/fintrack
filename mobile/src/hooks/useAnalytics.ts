@@ -25,12 +25,22 @@ export interface SearchResults {
   totals: { transactions: number; accounts: number };
 }
 
-/** Server-side search across descriptions, tags, amounts and account names. */
+/**
+ * Server-side search across descriptions, tags, amounts and account names.
+ * The backend mounts the insights router at /api with the search handler at
+ * /search, so the canonical path is /search (same as web global search).
+ * The old /insights/search path only existed in the local-mode router, so
+ * hosted search 404ed on every attempt.
+ */
+export async function fetchSearchResults(term: string): Promise<SearchResults> {
+  return (await api.get<SearchResults>('/search', { params: { q: term } })).data;
+}
+
 export function useSearch(query: string) {
   const term = query.trim();
   return useQuery<SearchResults>({
     queryKey: ['search', term],
-    queryFn: async () => (await api.get('/insights/search', { params: { q: term } })).data,
+    queryFn: () => fetchSearchResults(term),
     enabled: term.length >= 2,
     staleTime: 30_000,
   });
