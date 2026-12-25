@@ -480,10 +480,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   back: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     marginLeft: -space.sm - 2,
-    borderRadius: 22,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },

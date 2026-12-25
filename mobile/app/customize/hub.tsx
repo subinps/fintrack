@@ -68,6 +68,7 @@ export default function CustomizeHubScreen() {
                 }}
               />
               <Switch
+                accessibilityLabel={`Show ${HUB_GROUP_META[groupId].title}`}
                 value={groupVisible}
                 onValueChange={() => {
                   void selectionHaptic();

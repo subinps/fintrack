@@ -106,7 +106,7 @@ const styles = StyleSheet.create({
   },
   titleBlock: { flex: 1, paddingLeft: space.md, paddingRight: space.sm },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  action: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
   badge: {
     position: 'absolute',
     top: 2,

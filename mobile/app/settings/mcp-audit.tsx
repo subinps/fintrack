@@ -111,6 +111,7 @@ export default function McpAuditScreen() {
             iconTone={auditEnabled ? colors.primary : colors.mutedForeground}
             trailing={
               <Switch
+                accessibilityLabel="Log AI tool calls"
                 value={auditEnabled}
                 onValueChange={toggleLogging}
                 disabled={settings.isLoading || updateSettings.isPending}

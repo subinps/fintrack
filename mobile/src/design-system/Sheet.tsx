@@ -8,6 +8,7 @@ import {
   StyleSheet,
   View,
   ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,6 +60,8 @@ export function Sheet({
 }: SheetProps) {
   const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const statusBarCappedMaxHeight = Math.max(240, windowHeight - insets.top - space.lg);
   const [mounted, setMounted] = useState(visible);
   const activeForKeyboard = mounted && visible;
   const { keyboardTopY } = useKeyboardMetrics(activeForKeyboard);
@@ -250,7 +253,10 @@ export function Sheet({
         {
           backgroundColor: colors.card,
           borderColor: colors.border,
-          maxHeight: Platform.OS === 'android' && androidMaxHeight !== null ? androidMaxHeight : '92%',
+          maxHeight:
+            Platform.OS === 'android' && androidMaxHeight !== null
+              ? Math.min(androidMaxHeight, statusBarCappedMaxHeight)
+              : statusBarCappedMaxHeight,
           height,
           paddingBottom:
             androidKeyboardOpen ? space.lg : Math.max(insets.bottom, space.lg),

@@ -100,6 +100,7 @@ export default function CustomizeTabsScreen() {
                 }}
               />
               <Switch
+                accessibilityLabel={`Show ${meta.label} tab`}
                 value={visible}
                 disabled={locked || atLimit}
                 onValueChange={() => {

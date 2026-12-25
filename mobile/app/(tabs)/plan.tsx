@@ -423,7 +423,6 @@ function PlanScreenContent() {
                         </Text>
                         <Chip
                           label="Dismiss"
-                          compact
                           onPress={() => void acknowledgeWarning.mutateAsync(warning.id)}
                         />
                       </Card>

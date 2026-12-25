@@ -151,7 +151,7 @@ describe('UI rendering and native interaction components', () => {
       expect(flat.flexDirection).toBe('row');
       expect(flat.backgroundColor).toBe(COLORS.light.primarySoft);
       expect(flat.borderWidth).toBe(1);
-      expect(flat.minHeight).toBe(44);
+      expect(flat.minHeight).toBe(48);
     });
   });
 
@@ -1588,6 +1588,29 @@ describe('UI rendering and native interaction components', () => {
       expect(getByText('Modules')).toBeTruthy();
     } finally {
       pixelSpy.mockRestore();
+      themeSpy.mockRestore();
+    }
+  });
+
+  it('masks ChartLine accessibility label when hide balances privacy mode is enabled', () => {
+    const themeMod = require('./ThemeProvider') as typeof import('./ThemeProvider');
+    const origUseTheme = themeMod.useTheme;
+    const themeSpy = jest.spyOn(themeMod, 'useTheme').mockImplementation(() => ({
+      ...origUseTheme(),
+      privacy: true,
+    }));
+    try {
+      const { getByLabelText } = wrap(
+        <ChartLine
+          data={[
+            { label: 'Jan', value: 12000 },
+            { label: 'Feb', value: 15000 },
+          ]}
+          formatValue={(v) => `Rs ${v}`}
+        />,
+      );
+      expect(getByLabelText('Line chart, balances hidden')).toBeTruthy();
+    } finally {
       themeSpy.mockRestore();
     }
   });

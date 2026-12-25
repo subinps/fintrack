@@ -99,7 +99,7 @@ export const Chip = React.memo(function Chip({
             borderRadius: field ? radius.sm : radius.pill,
             backgroundColor: bg,
             borderColor: border,
-            minHeight: compact ? (isCompactPhone ? 32 : 36) : 44,
+            minHeight: compact ? (isCompactPhone ? 36 : 40) : 48,
             paddingHorizontal: compact ? (isCompactPhone ? space.sm + 2 : space.md) : (isCompactPhone ? space.md + 2 : space.lg),
             opacity: disabled ? 0.45 : pressed ? 0.86 : 1,
           },
