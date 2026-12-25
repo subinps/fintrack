@@ -1,29 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  Easing,
-  FadeIn,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import {
   ACCENT_PRESETS,
+  AccordionSection,
   Card,
   EmptyState,
   ListItem,
   Screen,
-  SegmentedControl,
-  SubTabScene,
   Text,
   TextField,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { alpha, motion, radius, space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import {
   useAttachmentUsage,
   useGetSessions,
@@ -53,12 +44,10 @@ import {
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 
-type HubSection = 'TOOLS' | 'SETTINGS';
-type SettingGroupId = 'app' | 'privacy' | 'data';
+type AccordionId = 'everyday' | 'wealth' | 'insights' | 'automation' | 'extras' | 'settings';
 
 interface SettingEntry {
   id: string;
-  group: SettingGroupId;
   title: string;
   subtitle: string;
   keywords: string;
@@ -70,62 +59,66 @@ interface SettingEntry {
   hidden?: boolean;
 }
 
-const EASE_OUT = Easing.out(Easing.cubic);
-
-const SETTING_GROUP_LABELS: Record<SettingGroupId, string> = {
-  app: 'App & layout',
-  privacy: 'AI, alerts & privacy',
-  data: 'Data & account',
-};
-
-// Primary features stay immediately visible in calm grouped lists.
-// Niche/setup tools fold neatly under "More tools" (and remain instantly searchable).
-const PRIMARY_SECTION_DEFS: readonly {
-  id: string;
-  groupId: HubGroupId;
+const HUB_ACCORDION_DEFS: readonly {
+  id: Exclude<AccordionId, 'settings'>;
+  groupId?: HubGroupId;
   title: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  toneKey: 'primary' | 'income' | 'investments' | 'warning' | 'info' | 'mutedForeground';
   itemIds: readonly string[];
 }[] = [
   {
     id: 'everyday',
     groupId: 'daily',
     title: 'Everyday',
-    itemIds: ['splits', 'recurring', 'receipts', 'reconcile'],
+    icon: 'calendar-outline',
+    toneKey: 'primary',
+    itemIds: ['splits', 'recurring', 'receipts', 'reconcile', 'globalSearch', 'notifications'],
   },
   {
     id: 'wealth',
     groupId: 'wealth',
     title: 'Money & wealth',
+    icon: 'wallet-outline',
+    toneKey: 'income',
     itemIds: ['accounts', 'investments', 'debts', 'chartOfAccounts', 'categories'],
   },
   {
     id: 'insights',
     groupId: 'insights',
     title: 'Reports & tax',
+    icon: 'bar-chart-outline',
+    toneKey: 'investments',
     itemIds: ['insights', 'analytics', 'reports', 'tax'],
   },
   {
     id: 'automation',
     groupId: 'automation',
-    title: 'AI & alerts',
-    itemIds: ['aiAgent', 'capturedQueue', 'monitoredApps', 'import'],
+    title: 'AI & automation',
+    icon: 'sparkles-outline',
+    toneKey: 'info',
+    itemIds: [
+      'aiAgent',
+      'capturedQueue',
+      'monitoredApps',
+      'shareHistory',
+      'aiMemories',
+      'notificationCapture',
+      'import',
+      'automations',
+      'connectAi',
+    ],
+  },
+  {
+    id: 'extras',
+    title: 'More tools',
+    icon: 'layers-outline',
+    toneKey: 'mutedForeground',
+    itemIds: ['widgets', 'guidedSetup', 'trash'],
   },
 ];
 
-const MORE_TOOL_IDS: readonly string[] = [
-  'shareHistory',
-  'aiMemories',
-  'notificationCapture',
-  'automations',
-  'connectAi',
-  'widgets',
-  'guidedSetup',
-  'notifications',
-  'globalSearch',
-  'trash',
-];
-
-function SettingValue({ label, dotColor }: { label?: string; dotColor?: string }) {
+function TrailingMeta({ label, dotColor }: { label?: string; dotColor?: string }) {
   const { colors } = useTheme();
   if (!label && !dotColor) return null;
   return (
@@ -142,80 +135,6 @@ function SettingValue({ label, dotColor }: { label?: string; dotColor?: string }
         </Text>
       ) : null}
     </View>
-  );
-}
-
-function SectionLabel({ title }: { title: string }) {
-  return (
-    <Text variant="eyebrow" tone="muted" style={styles.sectionLabel}>
-      {title.toUpperCase()}
-    </Text>
-  );
-}
-
-/**
- * Borderless quick-action circle sitting directly on the screen background
- * (Revolut / Wise style) — keeps the top of Explore airy instead of box-heavy.
- */
-function QuickActionCircle({
-  label,
-  icon,
-  tone,
-  onPress,
-}: {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  tone: string;
-  onPress: () => void;
-}) {
-  const { colors, dark, reduceMotion } = useTheme();
-  const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  return (
-    <Animated.View style={[styles.quickCircleCell, animatedStyle]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        unstable_pressDelay={0}
-        hitSlop={6}
-        onPressIn={() => {
-          if (!reduceMotion) scale.value = withSpring(0.92, motion.pressSpring);
-        }}
-        onPressOut={() => {
-          if (!reduceMotion) scale.value = withSpring(1, motion.pressSpring);
-        }}
-        onPress={() => {
-          void selectionHaptic();
-          onPress();
-        }}
-        style={styles.quickCirclePressable}
-      >
-        <View
-          style={[
-            styles.quickCircle,
-            {
-              backgroundColor: alpha(tone, dark ? 0.18 : 0.12),
-            },
-          ]}
-        >
-          <Ionicons name={icon} size={22} color={tone} />
-        </View>
-        <Text
-          variant="caption"
-          weight="500"
-          color={colors.foreground}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.86}
-          style={styles.quickCircleLabel}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    </Animated.View>
   );
 }
 
@@ -240,42 +159,33 @@ function SettingsScreenContent() {
     privacy,
     hubLayout,
     enabledModules,
-    reduceMotion,
   } = useTheme();
 
   const splitInvites = useSplitInvites(enabledModules.splits && !isLocalMode);
   const inviteCount = splitInvites.data?.length ?? 0;
   const pendingAlerts = captureStatus.pendingCount + captureStatus.proposalCount;
 
-  const [tab, setTab] = useState<HubSection>(() =>
-    section?.toLowerCase() === 'settings' ? 'SETTINGS' : 'TOOLS',
+  // Single-open accordion (adapted from Amie 1317709420): opening one group smoothly
+  // closes the previous so the screen stays compact and scannable at a glance.
+  const [openSection, setOpenSection] = useState<AccordionId | null>(() =>
+    section?.toLowerCase() === 'settings' ? 'settings' : null,
   );
-  const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
   const [search, setSearch] = useState('');
-  const [moreExpanded, setMoreExpanded] = useState(false);
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusNote, setUpdateStatusNote] = useState<string | null>(null);
   const [updateDownloaded, setUpdateDownloaded] = useState(false);
   const otaDiag = useMemo(() => getOtaDiagnostics(), []);
-  const hasInteractedTab = useRef(false);
-  const moreChevron = useSharedValue(0);
 
   useEffect(() => {
     const normalized = section?.toLowerCase();
-    if (normalized === 'settings') setTab('SETTINGS');
-    else if (normalized === 'tools' || normalized === 'explore') setTab('TOOLS');
+    if (normalized === 'settings') setOpenSection('settings');
+    else if (normalized === 'tools' || normalized === 'explore') setOpenSection('everyday');
   }, [section]);
 
-  useEffect(() => {
-    moreChevron.value = reduceMotion
-      ? moreExpanded ? 1 : 0
-      : withTiming(moreExpanded ? 1 : 0, { duration: 180, easing: EASE_OUT });
-  }, [moreChevron, moreExpanded, reduceMotion]);
-
-  const chevronStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${moreChevron.value * 90}deg` }],
-  }));
+  const toggleSection = useCallback((id: AccordionId) => {
+    setOpenSection((cur) => (cur === id ? null : id));
+  }, []);
 
   const handleCheckForUpdates = useCallback(async () => {
     if (updateDownloaded) {
@@ -341,33 +251,17 @@ function SettingsScreenContent() {
     setSearch('');
   }, []);
 
-  const switchSection = useCallback((next: HubSection) => {
-    setTab((current) => {
-      if (next === current) return current;
-      hasInteractedTab.current = true;
-      setTabDir(next === 'SETTINGS' ? 'next' : 'prev');
-      return next;
-    });
-  }, []);
-
-  useNativeBackHandler(
-    Boolean(search.trim()) || tab === 'SETTINGS' || moreExpanded,
-    () => {
-      if (search.trim()) {
-        closeSearch();
-        return true;
-      }
-      if (tab === 'SETTINGS') {
-        switchSection('TOOLS');
-        return true;
-      }
-      if (moreExpanded) {
-        setMoreExpanded(false);
-        return true;
-      }
-      return false;
-    },
-  );
+  useNativeBackHandler(Boolean(search.trim()) || openSection !== null, () => {
+    if (search.trim()) {
+      closeSearch();
+      return true;
+    }
+    if (openSection !== null) {
+      setOpenSection(null);
+      return true;
+    }
+    return false;
+  });
 
   const initials = (user?.name ?? 'F')
     .split(' ')
@@ -394,9 +288,11 @@ function SettingsScreenContent() {
     return map;
   }, []);
 
-  const primarySections = useMemo(
+  const hubSections = useMemo(
     () =>
-      PRIMARY_SECTION_DEFS.filter((def) => !hubLayout.hiddenGroups.includes(def.groupId))
+      HUB_ACCORDION_DEFS.filter(
+        (def) => !def.groupId || !hubLayout.hiddenGroups.includes(def.groupId),
+      )
         .map((def) => ({
           ...def,
           items: def.itemIds
@@ -410,20 +306,10 @@ function SettingsScreenContent() {
     [hubLayout.hiddenGroups, hubLayout.hiddenScreens, screenById],
   );
 
-  const moreTools = useMemo(
-    () =>
-      MORE_TOOL_IDS.map((id) => screenById.get(id)).filter(
-        (item): item is HubScreenDef =>
-          Boolean(item) && !hubLayout.hiddenScreens.includes(item!.id),
-      ),
-    [hubLayout.hiddenScreens, screenById],
-  );
-
   const settingEntries = useMemo<SettingEntry[]>(
     () => [
       {
         id: 'appearance',
-        group: 'app',
         title: 'Appearance',
         subtitle: 'Theme, accent, font & text size',
         keywords: 'theme dark light amoled color copper font text size density animations',
@@ -434,7 +320,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'preferences',
-        group: 'app',
         title: 'Preferences',
         subtitle: 'Currency, grouping & start screen',
         keywords: 'currency inr usd lakhs millions privacy mask haptics start tab home',
@@ -445,7 +330,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'modules',
-        group: 'app',
         title: 'Modules & layout',
         subtitle: 'Show or hide tabs and features',
         keywords: 'tabs navigation bottom bar modules budgets investments debts splits customize hub',
@@ -456,7 +340,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'automation',
-        group: 'privacy',
         title: 'AI & alert capture',
         subtitle: 'API keys, alert apps & filters',
         keywords: 'ai gemini openai openrouter claude key capture notifications alerts otp',
@@ -468,7 +351,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'notifications',
-        group: 'privacy',
         title: 'Alerts & app lock',
         subtitle: 'Biometrics & push reminders',
         keywords: 'biometric fingerprint face unlock push notifications reminder lock',
@@ -480,7 +362,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'mcp',
-        group: 'privacy',
         title: 'Connect AI apps',
         subtitle: 'Access keys for Claude, ChatGPT & Muse',
         keywords: 'mcp oauth token api claude desktop cursor chatgpt muse audit',
@@ -491,7 +372,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'storage',
-        group: 'data',
         title: 'Receipt storage',
         subtitle: isLocalMode ? 'Stored privately on device' : 'Quota, Drive or Telegram',
         keywords: 'storage drive google telegram quota receipts files backup',
@@ -506,7 +386,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'data-backup',
-        group: 'data',
         title: 'Backups & reset',
         subtitle: isLocalMode ? 'Export JSON or clear device' : 'Export JSON, reset or delete',
         keywords: 'export import json backup reset wipe delete account',
@@ -516,7 +395,6 @@ function SettingsScreenContent() {
       },
       {
         id: 'account',
-        group: 'data',
         title: 'Account & devices',
         subtitle: isLocalMode ? 'On-device SQLCipher vault' : 'Profile, password & sign-in',
         keywords: 'profile name password timezone google devices sessions sign out',
@@ -555,16 +433,17 @@ function SettingsScreenContent() {
   const normalizedQuery = search.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
 
+  const visibleSettings = useMemo(() => settingEntries.filter((e) => !e.hidden), [settingEntries]);
+
   const filteredSettings = useMemo(() => {
-    const visible = settingEntries.filter((e) => !e.hidden);
-    if (!isSearching) return visible;
-    return visible.filter(
+    if (!isSearching) return visibleSettings;
+    return visibleSettings.filter(
       (entry) =>
         entry.title.toLowerCase().includes(normalizedQuery) ||
         entry.subtitle.toLowerCase().includes(normalizedQuery) ||
         entry.keywords.toLowerCase().includes(normalizedQuery),
     );
-  }, [isSearching, normalizedQuery, settingEntries]);
+  }, [isSearching, normalizedQuery, visibleSettings]);
 
   const filteredHubItems = useMemo(() => {
     if (!isSearching) return [];
@@ -576,17 +455,6 @@ function SettingsScreenContent() {
           (item.keywords ?? '').toLowerCase().includes(normalizedQuery)),
     );
   }, [isSearching, normalizedQuery]);
-
-  const groupedSettings = useMemo(() => {
-    const order: SettingGroupId[] = ['app', 'privacy', 'data'];
-    return order
-      .map((groupId) => ({
-        groupId,
-        label: SETTING_GROUP_LABELS[groupId],
-        items: filteredSettings.filter((item) => item.group === groupId),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [filteredSettings]);
 
   const getItemSubtitle = useCallback(
     (item: HubScreenDef) => {
@@ -604,10 +472,10 @@ function SettingsScreenContent() {
   const getActionableBadge = useCallback(
     (item: HubScreenDef): { label?: string; dotColor?: string } => {
       if (item.id === 'capturedQueue' && pendingAlerts > 0) {
-        return { label: `${pendingAlerts} pending`, dotColor: colors.warning };
+        return { label: `${pendingAlerts}`, dotColor: colors.warning };
       }
       if (item.id === 'splits' && inviteCount > 0) {
-        return { label: `${inviteCount} new`, dotColor: colors.primary };
+        return { label: `${inviteCount}`, dotColor: colors.primary };
       }
       return {};
     },
@@ -620,22 +488,6 @@ function SettingsScreenContent() {
       else router.push(item.route as never);
     },
     [router],
-  );
-
-  const renderSettingRow = (item: SettingEntry, idx: number, total: number) => (
-    <ListItem
-      key={item.id}
-      title={item.title}
-      subtitle={item.subtitle}
-      subtitleNumberOfLines={1}
-      titleNumberOfLines={1}
-      icon={item.icon}
-      iconTone={item.iconTone}
-      trailing={<SettingValue label={item.value} dotColor={item.statusTone} />}
-      chevron
-      divider={idx < total - 1}
-      onPress={() => router.push(item.route as never)}
-    />
   );
 
   const renderHubRow = (item: HubScreenDef, idx: number, total: number) => {
@@ -651,7 +503,7 @@ function SettingsScreenContent() {
         iconTone={colors[item.toneKey]}
         trailing={
           actionable.label ? (
-            <SettingValue label={actionable.label} dotColor={actionable.dotColor} />
+            <TrailingMeta label={actionable.label} dotColor={actionable.dotColor} />
           ) : undefined
         }
         chevron
@@ -661,22 +513,31 @@ function SettingsScreenContent() {
     );
   };
 
+  const renderSettingRow = (item: SettingEntry, idx: number, total: number) => (
+    <ListItem
+      key={item.id}
+      title={item.title}
+      subtitle={item.subtitle}
+      subtitleNumberOfLines={1}
+      titleNumberOfLines={1}
+      icon={item.icon}
+      iconTone={item.iconTone}
+      trailing={<TrailingMeta label={item.value} dotColor={item.statusTone} />}
+      chevron
+      divider={idx < total - 1}
+      onPress={() => router.push(item.route as never)}
+    />
+  );
+
   return (
     <Screen
-      title={tab === 'TOOLS' ? 'Hub' : 'Settings'}
+      title="Hub"
       refreshing={userRefreshing}
       onRefresh={() => {
         if (!isLocalMode) void refetchUser();
         void captureStatus.reload();
       }}
-      onSwipeLeft={!isSearching && tab === 'TOOLS' ? () => switchSection('SETTINGS') : undefined}
-      onSwipeRight={
-        !isSearching
-          ? tab === 'SETTINGS'
-            ? () => switchSection('TOOLS')
-            : swipePrevTab
-          : undefined
-      }
+      onSwipeRight={!isSearching ? swipePrevTab : undefined}
       right={
         <Pressable
           accessibilityRole="button"
@@ -712,7 +573,7 @@ function SettingsScreenContent() {
         <View style={styles.headerExtra}>
           <TextField
             icon="search"
-            placeholder="Search features or settings…"
+            placeholder="Search any feature or setting…"
             value={search}
             onChangeText={setSearch}
             accessibilityLabel="Search settings and tools"
@@ -731,20 +592,6 @@ function SettingsScreenContent() {
               ) : undefined
             }
           />
-
-          {!isSearching ? (
-            <SegmentedControl<HubSection>
-              variant="segmented"
-              dense
-              value={tab}
-              onChange={switchSection}
-              accessibilityLabel="Explore or Settings"
-              options={[
-                { value: 'TOOLS', label: 'Explore', icon: 'grid-outline' },
-                { value: 'SETTINGS', label: 'Settings', icon: 'settings-outline' },
-              ]}
-            />
-          ) : null}
         </View>
       }
     >
@@ -758,10 +605,12 @@ function SettingsScreenContent() {
             onAction={closeSearch}
           />
         ) : (
-          <View style={styles.sectionStack}>
+          <View style={styles.stack}>
             {filteredHubItems.length > 0 ? (
-              <View style={styles.groupBlock}>
-                <SectionLabel title="Features" />
+              <View style={styles.resultGroup}>
+                <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
+                  FEATURES
+                </Text>
                 <Card padding={0}>
                   {filteredHubItems.map((item, idx) =>
                     renderHubRow(item, idx, filteredHubItems.length),
@@ -770,8 +619,10 @@ function SettingsScreenContent() {
               </View>
             ) : null}
             {filteredSettings.length > 0 ? (
-              <View style={styles.groupBlock}>
-                <SectionLabel title="Settings" />
+              <View style={styles.resultGroup}>
+                <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
+                  SETTINGS
+                </Text>
                 <Card padding={0}>
                   {filteredSettings.map((item, idx) =>
                     renderSettingRow(item, idx, filteredSettings.length),
@@ -781,46 +632,14 @@ function SettingsScreenContent() {
             ) : null}
           </View>
         )
-      ) : tab === 'TOOLS' ? (
-        <SubTabScene
-          tabKey="TOOLS"
-          direction={hasInteractedTab.current ? tabDir : 'none'}
-          style={styles.sectionStack}
-        >
-          {/* Borderless quick-action circles: calm visual entry without card clutter */}
-          <View style={styles.quickRow}>
-            <QuickActionCircle
-              label="AI Chat"
-              icon="sparkles-outline"
-              tone={colors.equity}
-              onPress={() => router.push('/ai-agent')}
-            />
-            <QuickActionCircle
-              label="Split bill"
-              icon="people-outline"
-              tone={colors.primary}
-              onPress={() => router.push('/splits?quickAdd=1')}
-            />
-            <QuickActionCircle
-              label="Bills"
-              icon="repeat-outline"
-              tone={colors.warning}
-              onPress={() => router.push('/recurring')}
-            />
-            <QuickActionCircle
-              label="Receipts"
-              icon="document-text-outline"
-              tone={colors.info}
-              onPress={() => router.push('/receipts')}
-            />
-          </View>
-
-          {/* Show a single quiet banner only when the user actually has items waiting */}
+      ) : (
+        <View style={styles.stack}>
+          {/* Actionable notice shown only when alerts or split invites need attention */}
           {pendingAlerts > 0 ? (
             <Card padding={0}>
               <ListItem
-                title={`${pendingAlerts} captured ${pendingAlerts === 1 ? 'alert' : 'alerts'} to review`}
-                subtitle="Tap to turn into draft entries"
+                title={`${pendingAlerts} captured ${pendingAlerts === 1 ? 'alert' : 'alerts'} waiting`}
+                subtitle="Tap to review draft entries"
                 subtitleNumberOfLines={1}
                 icon="notifications-outline"
                 iconTone={colors.warning}
@@ -842,117 +661,85 @@ function SettingsScreenContent() {
             </Card>
           ) : null}
 
-          {primarySections.map((group) => (
-            <View key={group.id} style={styles.groupBlock}>
-              <SectionLabel title={group.title} />
-              <Card padding={0}>
-                {group.items.map((item, idx) => renderHubRow(item, idx, group.items.length))}
-              </Card>
-            </View>
-          ))}
+          <View style={styles.accordionList}>
+            {hubSections.map((group) => {
+              const dotColor =
+                group.id === 'automation' && pendingAlerts > 0
+                  ? colors.warning
+                  : group.id === 'everyday' && inviteCount > 0
+                    ? colors.primary
+                    : undefined;
+              return (
+                <AccordionSection
+                  key={group.id}
+                  title={group.title}
+                  meta={`${group.items.length}`}
+                  icon={group.icon}
+                  iconTone={colors[group.toneKey]}
+                  badgeDotColor={dotColor}
+                  expanded={openSection === group.id}
+                  onToggle={() => toggleSection(group.id)}
+                >
+                  {group.items.map((item, idx) =>
+                    renderHubRow(item, idx, group.items.length),
+                  )}
+                  {group.id === 'extras' ? (
+                    <>
+                      <View
+                        style={[
+                          styles.inlineRule,
+                          { backgroundColor: alpha(colors.foreground, 0.08) },
+                        ]}
+                      />
+                      <ListItem
+                        title="Customize tabs & Hub"
+                        subtitle="Pin tabs, hide modules or reorder groups"
+                        subtitleNumberOfLines={1}
+                        titleNumberOfLines={1}
+                        icon="options-outline"
+                        iconTone={colors.primary}
+                        chevron
+                        onPress={() => router.push('/customize-navigation')}
+                      />
+                    </>
+                  ) : null}
+                </AccordionSection>
+              );
+            })}
 
-          {moreTools.length > 0 ? (
-            <View style={styles.groupBlock}>
-              <SectionLabel title="More" />
-              <Card padding={0}>
-                <ListItem
-                  title={moreExpanded ? 'Hide extra tools' : `More tools (${moreTools.length})`}
-                  subtitle="Smart rules, widgets, AI setup & trash"
-                  subtitleNumberOfLines={1}
-                  icon="ellipsis-horizontal-circle-outline"
-                  iconTone={colors.mutedForeground}
-                  divider={moreExpanded}
-                  trailing={
-                    <Animated.View style={chevronStyle}>
-                      <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                    </Animated.View>
-                  }
-                  onPress={() => setMoreExpanded((prev) => !prev)}
-                />
-                {moreExpanded ? (
-                  <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(160)}>
-                    {moreTools.map((item, idx) => renderHubRow(item, idx, moreTools.length))}
-                  </Animated.View>
-                ) : null}
-              </Card>
-            </View>
-          ) : null}
-        </SubTabScene>
-      ) : (
-        <SubTabScene
-          tabKey="SETTINGS"
-          direction={hasInteractedTab.current ? tabDir : 'none'}
-          style={styles.sectionStack}
-        >
-          <Card
-            padding={space.md}
-            onPress={() => router.push('/settings/account')}
-            accessibilityLabel="Account, profile and security"
-          >
-            <View style={styles.profileRow}>
-              <View
-                style={[
-                  styles.profileAvatar,
-                  {
-                    backgroundColor: colors.primarySoft,
-                    borderColor: alpha(colors.primary, 0.25),
-                  },
-                ]}
-              >
-                <Text variant="label" weight="700" tone="primary">
-                  {initials}
-                </Text>
-              </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                <Text variant="title" numberOfLines={1}>
-                  {user?.name ?? 'Your account'}
-                </Text>
-                <Text variant="caption" tone="muted" numberOfLines={1} selectable>
-                  {isLocalMode ? 'On-device encrypted vault' : (user?.email ?? 'Signed in')}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-            </View>
-          </Card>
-
-          {groupedSettings.map((group) => (
-            <View key={group.groupId} style={styles.groupBlock}>
-              <SectionLabel title={group.label} />
-              <Card padding={0}>
-                {group.items.map((item, idx) =>
-                  renderSettingRow(item, idx, group.items.length),
-                )}
-                {group.groupId === 'data' ? (
-                  <>
-                    <View style={[styles.inlineRule, { backgroundColor: alpha(colors.foreground, 0.08) }]} />
-                    <ListItem
-                      title={
-                        updateDownloaded
-                          ? 'Restart to apply update'
-                          : checkingUpdate
-                            ? 'Checking for updates…'
-                            : 'Check for updates'
-                      }
-                      subtitle={
-                        updateStatusNote ??
-                        `v${otaDiag.appVersion} · ${otaDiag.channel}`
-                      }
-                      subtitleNumberOfLines={1}
-                      icon={updateDownloaded ? 'sparkles-outline' : 'refresh-circle-outline'}
-                      iconTone={updateDownloaded ? colors.income : colors.mutedForeground}
-                      trailing={
-                        updateDownloaded ? (
-                          <SettingValue dotColor={colors.income} />
-                        ) : undefined
-                      }
-                      chevron
-                      onPress={() => void handleCheckForUpdates()}
-                    />
-                  </>
-                ) : null}
-              </Card>
-            </View>
-          ))}
+            <AccordionSection
+              title="Settings"
+              meta={`${visibleSettings.length + 1}`}
+              icon="settings-outline"
+              iconTone={colors.mutedForeground}
+              badgeDotColor={updateDownloaded ? colors.income : undefined}
+              expanded={openSection === 'settings'}
+              onToggle={() => toggleSection('settings')}
+            >
+              {visibleSettings.map((item, idx) =>
+                renderSettingRow(item, idx, visibleSettings.length + 1),
+              )}
+              <ListItem
+                title={
+                  updateDownloaded
+                    ? 'Restart to apply update'
+                    : checkingUpdate
+                      ? 'Checking for updates…'
+                      : 'Check for updates'
+                }
+                subtitle={updateStatusNote ?? `v${otaDiag.appVersion} · ${otaDiag.channel}`}
+                subtitleNumberOfLines={1}
+                titleNumberOfLines={1}
+                icon={updateDownloaded ? 'sparkles-outline' : 'refresh-circle-outline'}
+                iconTone={updateDownloaded ? colors.income : colors.mutedForeground}
+                trailing={
+                  updateDownloaded ? <TrailingMeta dotColor={colors.income} /> : undefined
+                }
+                chevron
+                onPress={() => void handleCheckForUpdates()}
+              />
+            </AccordionSection>
+          </View>
 
           <View style={styles.footer}>
             <Text variant="caption" tone="muted">
@@ -989,7 +776,7 @@ function SettingsScreenContent() {
               </Pressable>
             </View>
           </View>
-        </SubTabScene>
+        </View>
       )}
     </Screen>
   );
@@ -1005,7 +792,6 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   headerExtra: {
-    gap: space.sm + 2,
     paddingTop: 2,
   },
   avatarBtn: {
@@ -1026,19 +812,6 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     borderWidth: 1.5,
   },
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-  },
-  profileAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   trailingValue: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1049,39 +822,16 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 3.5,
   },
-  quickRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.xs,
-    gap: space.xs,
+  stack: {
+    gap: space.lg,
   },
-  quickCircleCell: {
-    flex: 1,
-    minWidth: 0,
+  accordionList: {
+    gap: space.sm,
   },
-  quickCirclePressable: {
-    alignItems: 'center',
-    gap: space.xs + 2,
-    paddingVertical: space.xs,
-  },
-  quickCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickCircleLabel: {
-    textAlign: 'center',
-  },
-  sectionStack: {
-    gap: space.xl - 2,
-  },
-  groupBlock: {
+  resultGroup: {
     gap: space.xs + 2,
   },
-  sectionLabel: {
+  resultLabel: {
     paddingHorizontal: space.sm,
     letterSpacing: 0.7,
   },
@@ -1091,7 +841,7 @@ const styles = StyleSheet.create({
   footer: {
     alignItems: 'center',
     gap: 6,
-    paddingVertical: space.sm,
+    paddingTop: space.sm,
   },
   footerLinks: {
     flexDirection: 'row',
