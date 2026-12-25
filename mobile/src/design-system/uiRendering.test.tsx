@@ -6,7 +6,8 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { ThemeProvider, LocalPrivacyScope } from './ThemeProvider';
+import { ThemeProvider, LocalPrivacyScope, detectDefaultCurrencyForLocale } from './ThemeProvider';
+import { getPrefItemAsync, setPrefItemAsync } from '../lib/secureStore';
 import { SnackbarProvider, useSnackbar } from './Snackbar';
 import { AppBar } from './AppBar';
 import { Button, IconButton } from './Button';
@@ -1921,5 +1922,60 @@ describe('UI rendering and native interaction components', () => {
     scanDir(path.join(mobileRoot, 'app'));
     scanDir(path.join(mobileRoot, 'src'));
     expect(emDashFiles).toEqual([]);
+  });
+
+  it('infers default currency and numbering system from device locale when unset and persists theme preferences', async () => {
+    expect(detectDefaultCurrencyForLocale('en-GB')).toEqual({ code: 'GBP', locale: 'en-GB', numberSystem: 'millions' });
+    expect(detectDefaultCurrencyForLocale('en-US')).toEqual({ code: 'USD', locale: 'en-US', numberSystem: 'millions' });
+    expect(detectDefaultCurrencyForLocale('de-DE')).toEqual({ code: 'EUR', locale: 'de-DE', numberSystem: 'millions' });
+    expect(detectDefaultCurrencyForLocale('hi-IN')).toEqual({ code: 'INR', locale: 'en-IN', numberSystem: 'indian' });
+    expect(detectDefaultCurrencyForLocale('en-IN')).toEqual({ code: 'INR', locale: 'en-IN', numberSystem: 'indian' });
+
+    const secureStoreMock = require('expo-secure-store') as {
+      setItemAsync: jest.Mock;
+      getItemAsync: jest.Mock;
+    };
+    secureStoreMock.setItemAsync.mockClear();
+    await setPrefItemAsync('theme_mode', 'dark');
+    expect(secureStoreMock.setItemAsync).toHaveBeenCalledWith('theme_mode', 'dark');
+    secureStoreMock.getItemAsync.mockResolvedValueOnce('dark');
+    expect(await getPrefItemAsync('theme_mode')).toBe('dark');
+  });
+
+  it('enables selectTextOnFocus for Note and Amount fields in EntryScreen edit mode', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') {
+        return {
+          data: [
+            { id: 1, name: 'Bank', type: 'ASSET', subType: 'bank', balance: '500000' },
+            { id: 2, name: 'Food', type: 'EXPENSE', subType: 'Food', balance: '0' },
+          ],
+        } as any;
+      }
+      if (url === '/transactions/88') {
+        return {
+          data: {
+            id: 88,
+            date: '2026-12-10T10:00:00.000Z',
+            description: 'Existing note',
+            tags: [],
+            source: 'MANUAL',
+            splits: [
+              { id: 1, accountId: 1, amount: '-50000', account: { id: 1, name: 'Bank', type: 'ASSET' } },
+              { id: 2, accountId: 2, amount: '50000', account: { id: 2, name: 'Food', type: 'EXPENSE' } },
+            ],
+          },
+        } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    try {
+      const { getByPlaceholderText } = wrap(<EntryScreen mode="edit" transactionId={88} />);
+      await waitFor(() => expect(getByPlaceholderText('Coffee, groceries, rent…').props.selectTextOnFocus).toBe(true));
+      expect(getByPlaceholderText('0.00').props.selectTextOnFocus).toBe(true);
+    } finally {
+      getSpy.mockRestore();
+    }
   });
 });

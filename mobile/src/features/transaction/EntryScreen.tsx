@@ -1771,6 +1771,7 @@ export function EntryScreen({
                             prefix={symbol}
                             placeholder="0.00"
                             value={row.debit}
+                            selectTextOnFocus={mode === 'edit'}
                             onChangeText={(text) => {
                               const clean = sanitizeAmountInput(text);
                               liveRowsRef.current = liveRowsRef.current.map((item) =>
@@ -1800,6 +1801,7 @@ export function EntryScreen({
                             prefix={symbol}
                             placeholder="0.00"
                             value={row.credit}
+                            selectTextOnFocus={mode === 'edit'}
                             onChangeText={(text) => {
                               const clean = sanitizeAmountInput(text);
                               liveRowsRef.current = liveRowsRef.current.map((item) =>
@@ -1910,6 +1912,7 @@ export function EntryScreen({
                 placeholder="Coffee, groceries, rent…"
                 value={description}
                 onChangeText={setDescription}
+                selectTextOnFocus={mode === 'edit'}
                 icon="create-outline"
                 returnKeyType="done"
               />

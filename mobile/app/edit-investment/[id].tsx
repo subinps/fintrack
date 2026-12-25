@@ -25,7 +25,7 @@ import { useEditInvestment, useGetInvestments } from '../../src/hooks/useQueries
 import { useAccountDeletion } from '../../src/features/account/AccountDeleteFlow';
 import { useLookupSymbol, useSearchTickers } from '../../src/hooks/useMarketData';
 import { useAlert } from '../../src/context/AlertContext';
-import { decimalToMinor, minor, minorToDecimal } from '../../src/lib/money';
+import { currencySymbol, decimalToMinor, minor, minorToDecimal } from '../../src/lib/money';
 
 const TYPES = ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'] as const;
 const label = (value: string) => value.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -37,7 +37,7 @@ export default function EditInvestmentScreen() {
   const investmentId = Number(id);
   const snackbar = useSnackbar();
 
-  const { colors, currency } = useTheme();
+  const { colors, currency, locale } = useTheme();
   const insets = useSafeAreaInsets();
   const editInvestment = useEditInvestment();
   const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
@@ -226,6 +226,7 @@ export default function EditInvestmentScreen() {
         <TextField
           label="Name"
           value={name}
+          selectTextOnFocus
           onChangeText={(text) => {
             setName(text);
             setError(null);
@@ -276,6 +277,7 @@ export default function EditInvestmentScreen() {
             <TextField
               label="Symbol"
               value={symbol}
+              selectTextOnFocus
               onChangeText={(text) => {
                 setSymbol(text.toUpperCase());
                 setLookupMeta(null);
@@ -296,10 +298,10 @@ export default function EditInvestmentScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <View style={{ flex: 1 }}>
-            <TextField label="Quantity (units)" value={units} onChangeText={setUnits} keyboardType="decimal-pad" />
+            <TextField label="Quantity (units)" value={units} selectTextOnFocus onChangeText={setUnits} keyboardType="decimal-pad" />
           </View>
           <View style={{ flex: 1 }}>
-            <TextField label="Invested amount" value={balance} onChangeText={setBalance} keyboardType="decimal-pad" amount />
+            <TextField label="Invested amount" value={balance} selectTextOnFocus onChangeText={setBalance} keyboardType="decimal-pad" amount />
           </View>
         </View>
         <TextField
@@ -313,7 +315,7 @@ export default function EditInvestmentScreen() {
             return investment?.averageBuyPrice ? (investment.averageBuyPrice / 100).toFixed(2) : '';
           })()}
           placeholder="Auto (Amount / Quantity)"
-          prefix="₹"
+          prefix={currencySymbol(currency, locale)}
           editable={false}
           hint="Computed cost basis divided by units; adding more units updates this weighted average."
         />

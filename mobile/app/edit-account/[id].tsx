@@ -183,7 +183,7 @@ export default function EditAccountScreen() {
       <View style={{ flex: 1 }}>
         <Screen
           title={account.name}
-          eyebrow="Chart of accounts"
+          eyebrow="Account settings"
           right={
             <IconButton
               icon="ellipsis-vertical"
@@ -197,6 +197,7 @@ export default function EditAccountScreen() {
         <TextField
           label="Account name"
           defaultValue={seededValues.name}
+          selectTextOnFocus
           onChangeText={(text) => {
             nameRef.current = text;
             if (error) setError(null);
@@ -206,6 +207,7 @@ export default function EditAccountScreen() {
         <TextField
           label="Opening balance"
           defaultValue={seededValues.balance}
+          selectTextOnFocus
           onChangeText={(text) => {
             balanceRef.current = text;
           }}
