@@ -1429,17 +1429,16 @@ export function EntryScreen({
                         }}
                       />
                     ))}
-                    {amount ? (
-                      <Chip
-                        label="Clear"
-                        icon="close"
-                        compact
-                        onPress={() => {
-                          setAttempted(false);
-                          commitAmountNow('');
-                        }}
-                      />
-                    ) : null}
+                    <Chip
+                      label="Clear"
+                      icon="close"
+                      compact
+                      disabled={!amount}
+                      onPress={() => {
+                        setAttempted(false);
+                        commitAmountNow('');
+                      }}
+                    />
                   </View>
 
                   <View style={styles.transferStack}>

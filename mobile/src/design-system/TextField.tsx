@@ -207,12 +207,12 @@ export const TextField = React.memo(
               accessibilityRole="button"
               accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
               accessibilityState={{ selected: revealed }}
-              hitSlop={8}
+              hitSlop={4}
               onPress={() => setRevealed((prev) => !prev)}
               style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                marginRight: -space.sm,
+                width: 48,
+                height: 48,
+                marginRight: -space.md,
                 alignItems: 'center',
                 justifyContent: 'center',
                 opacity: pressed ? 0.65 : 1,

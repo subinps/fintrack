@@ -150,6 +150,12 @@ export function useScaledTextMetrics(
   });
 }
 
+/** Combined OS + app font scale without dampening, used for layout stacking decisions. */
+export function effectiveFontScale(userScale = 1, allowFontScaling = true): number {
+  const os = allowFontScaling ? PixelRatio.getFontScale() : 1;
+  return Math.max(os * userScale, 0.88);
+}
+
 /** The same clamped accessibility scale factor applied safely across inputs and chrome. */
 export function fontScaleFactor(maxFontSizeMultiplier = 1.28): number {
   return Math.min(Math.max(PixelRatio.getFontScale(), 0.92), maxFontSizeMultiplier);

@@ -127,6 +127,7 @@ export default function AppearanceSettingsScreen() {
   const fontOptions = FONT_PRESETS.map((entry) => ({
     value: entry.id,
     label: entry.label,
+    labelFontFamily: entry.set.semibold,
     subtitle:
       entry.id === 'poppins'
         ? 'Default rounded geometric'
