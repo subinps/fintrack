@@ -5,6 +5,13 @@ export type GuideLink = {
   id: string;
 };
 
+export type GuideSetupSection = {
+  title: string;
+  intro?: string;
+  steps: string[];
+  after?: string;
+};
+
 export type GuideStep = {
   title: string;
   detail?: string;
@@ -58,6 +65,26 @@ export type GuideFigure = {
   alt?: string;
 };
 
+export type GuideReferenceField = {
+  name: string;
+  text: string;
+};
+
+export type GuideReferenceItem = {
+  name: string;
+  signature?: string;
+  description: string;
+  returns?: string;
+  fields?: GuideReferenceField[];
+  example?: string;
+};
+
+export type GuideReferenceSection = {
+  title: string;
+  intro?: string;
+  items: GuideReferenceItem[];
+};
+
 export type GuideDeveloper = {
   summary?: string;
   endpoints?: string[];
@@ -79,6 +106,9 @@ export type GuideFeature = {
   facts?: GuideFact[];
   platforms?: Partial<Record<GuidePlatform, GuidePlatformGuide>>;
   setupHeading?: string;
+  setupSections?: GuideSetupSection[];
+  referenceHeading?: string;
+  reference?: GuideReferenceSection[];
   diagram?: GuideDiagram;
   figure?: GuideFigure;
   troubleshooting?: GuideIssue[];

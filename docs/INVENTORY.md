@@ -114,6 +114,8 @@ Each inventory feature now has a section in `/guide` (`frontend/src/components/e
 | Insights and global search | `insights-search` |
 | Tax estimator, regimes, deductions, capital gains | `tax` |
 | FinScript automations, templates, triggers, safety limits | `automations` |
+| FinScript for beginners: 10-step course plus language basics reference | `finscript-learn` |
+| FinScript reference: 11 globals, all fields, every command/function/argument, limits | `finscript-reference` |
 | Built-in AI assistant, BYOK providers, receipts | `ai-assistant` |
 | MCP server, OAuth 2.1, tokens, tool packs, draft/direct, audit | `mcp` |
 | Notifications, push, email, background jobs | `notifications` |

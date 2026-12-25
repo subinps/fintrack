@@ -116,6 +116,7 @@ export function GuideShell({
   const deferredQuery = useDeferredValue(query);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeId, setActiveId] = useState(features[0]?.id ?? '');
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   const haystacks = useMemo(() => new Map(features.map((feature) => [feature.id, searchText(feature)])), [features]);
@@ -128,6 +129,25 @@ export function GuideShell({
     setActiveId(id);
     setDrawerOpen(false);
   };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const id = window.location.hash.slice(1);
+      if (!id || !features.some((feature) => feature.id === id)) return;
+      setQuery('');
+      setPendingScrollId(id);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [features]);
+
+  useEffect(() => {
+    if (!pendingScrollId) return;
+    const target = document.getElementById(pendingScrollId);
+    if (!target) return;
+    target.scrollIntoView({ block: 'start' });
+    setPendingScrollId(null);
+  }, [pendingScrollId, filtered]);
 
   useEffect(() => {
     let frame = 0;
@@ -206,7 +226,7 @@ export function GuideShell({
           </aside>
 
           <div className="min-w-0 max-w-[780px] w-full">
-            <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mx-4 mb-5 flex items-center gap-2 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.94)] px-4 py-2.5 backdrop-blur-xl sm:top-[calc(4.5rem+env(safe-area-inset-top))] lg:hidden">
+            <div className="sticky top-[calc(4rem+1px+env(safe-area-inset-top))] z-30 -mx-4 mb-5 flex items-center gap-2 border-b border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper)/0.94)] px-4 py-2.5 backdrop-blur-xl sm:top-[calc(4.5rem+1px+env(safe-area-inset-top))] lg:hidden">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}

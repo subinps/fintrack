@@ -17,6 +17,7 @@ import {
 import { CodeBlock } from '@/components/editorial/CodeBlock';
 import { cn } from '@/lib/utils';
 import type { GuideFeature, GuidePlatform, GuideStep } from './types';
+import { GuideText } from './terms';
 
 const PLATFORMS: { id: GuidePlatform; label: string; icon: typeof Monitor }[] = [
   { id: 'web', label: 'Web', icon: Monitor },
@@ -90,13 +91,17 @@ function StepList({ steps }: { steps: GuideStep[] }) {
           </span>
           <div className="min-w-0 flex-1 pb-1">
             <p className="text-[14.5px] font-semibold leading-6 text-foreground">{step.title}</p>
-            {step.detail ? <p className="mt-1 text-[13.5px] leading-6 text-muted-foreground">{step.detail}</p> : null}
+            {step.detail ? (
+              <p className="mt-1 text-[13.5px] leading-6 text-muted-foreground">
+                <GuideText text={step.detail} />
+              </p>
+            ) : null}
             {step.see ? (
               <p className="mt-2 flex items-start gap-1.5 text-[12.5px] leading-5 text-muted-foreground">
                 <Eye className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
-                <span>
-                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[hsl(var(--ed-accent))]">You’ll see </span>
-                  {step.see}
+                <span className="flex flex-wrap items-baseline gap-x-1">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[hsl(var(--ed-accent))]">You’ll see</span>
+                  <span><GuideText text={step.see} /></span>
                 </span>
               </p>
             ) : null}
@@ -118,6 +123,136 @@ function StepList({ steps }: { steps: GuideStep[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+function SetupSections({ feature }: { feature: GuideFeature }) {
+  if (!feature.setupSections?.length) return null;
+  return (
+    <section className="mt-8" aria-labelledby={`${feature.id}-setup-sections`}>
+      <p className="ed-label">Step by step</p>
+      <h3 id={`${feature.id}-setup-sections`} className="ed-h3 mt-1">
+        {feature.setupHeading ?? 'Step by step'}
+      </h3>
+      <div className="mt-5 space-y-3">
+        {feature.setupSections.map((section) => (
+          <details
+            key={section.title}
+            className="group rounded-[14px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] open:border-[hsl(var(--ed-rule-strong))]"
+          >
+            <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 sm:px-5 [&::-webkit-details-marker]:hidden">
+              <span className="text-[14px] font-medium text-foreground">{section.title}</span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="text-[11.5px] text-muted-foreground">{section.steps.length} steps</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+              </span>
+            </summary>
+            <div className="border-t border-[hsl(var(--ed-rule))] px-4 py-4 sm:px-5">
+              {section.intro ? (
+                <p className="mb-4 rounded-[10px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] px-3 py-2 text-[13px] leading-6 text-muted-foreground">
+                  <GuideText text={section.intro} />
+                </p>
+              ) : null}
+              <ol className="space-y-3">
+                {section.steps.map((step, index) => (
+                  <li key={step} className="flex gap-3">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--ed-rule-strong))] text-[11px] font-medium text-muted-foreground" aria-hidden="true">
+                      {index + 1}
+                    </span>
+                    <p className="text-[13.5px] leading-6 text-foreground">
+                      <GuideText text={step} />
+                    </p>
+                  </li>
+                ))}
+              </ol>
+              {section.after ? (
+                <p className="mt-4 rounded-[10px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] px-3 py-2 text-[13px] leading-6 text-muted-foreground">
+                  <GuideText text={section.after} />
+                </p>
+              ) : null}
+            </div>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ReferenceSections({ feature }: { feature: GuideFeature }) {
+  if (!feature.reference?.length) return null;
+  const headingId = `${feature.id}-reference`;
+  return (
+    <section className="mt-8" aria-labelledby={headingId}>
+      <p className="ed-label">Reference</p>
+      <h3 id={headingId} className="ed-h3 mt-1">
+        {feature.referenceHeading ?? 'Every item explained'}
+      </h3>
+      <div className="mt-5 space-y-3">
+        {feature.reference.map((section) => (
+          <details
+            key={section.title}
+            className="group rounded-[14px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] open:border-[hsl(var(--ed-rule-strong))]"
+          >
+            <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 sm:px-5 [&::-webkit-details-marker]:hidden">
+              <span className="text-[14px] font-medium text-foreground">{section.title}</span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="text-[11.5px] text-muted-foreground">{section.items.length} entries</span>
+                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+              </span>
+            </summary>
+            <div className="border-t border-[hsl(var(--ed-rule))] px-4 py-4 sm:px-5">
+              {section.intro ? (
+                <p className="mb-4 rounded-[10px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] px-3 py-2 text-[13px] leading-6 text-muted-foreground">
+                  <GuideText text={section.intro} />
+                </p>
+              ) : null}
+              <dl className="space-y-5">
+                {section.items.map((item) => (
+                  <div key={item.name} className="border-l-2 border-[hsl(var(--ed-rule-strong))] pl-3">
+                    <dt className="text-[13.5px] leading-6 text-foreground">
+                      <span className="font-semibold">{item.name}</span>
+                      {item.signature ? (
+                        <code className="mt-1 block overflow-x-auto whitespace-pre font-mono text-[12px] leading-5 text-[hsl(var(--ed-accent))]">
+                          {item.signature}
+                        </code>
+                      ) : null}
+                    </dt>
+                    <dd className="mt-1 space-y-2 text-[13px] leading-6 text-muted-foreground">
+                      <p>
+                        <GuideText text={item.description} />
+                      </p>
+                      {item.returns ? (
+                        <p>
+                          <span className="font-medium text-foreground">Returns: </span>
+                          <GuideText text={item.returns} />
+                        </p>
+                      ) : null}
+                      {item.fields?.length ? (
+                        <ul className="space-y-1.5">
+                          {item.fields.map((field) => (
+                            <li key={field.name} className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+                              <code className="shrink-0 font-mono text-[12px] leading-6 text-foreground">{field.name}</code>
+                              <span>
+                                <GuideText text={field.text} />
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {item.example ? (
+                        <pre className="overflow-x-auto rounded-[8px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] px-3 py-2 font-mono text-[12px] leading-5 text-foreground">
+                          <code>{item.example}</code>
+                        </pre>
+                      ) : null}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </details>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -155,7 +290,7 @@ function SetupBlock({ feature }: { feature: GuideFeature }) {
             <div>
               <p className="text-[13.5px] font-medium text-foreground">This part lives on the web</p>
               <p className="mt-1 text-[13px] leading-6 text-muted-foreground">
-                {guide.unavailable ?? 'Use Fynd.Money in a browser for this screen. The mobile app still reads the same data.'}
+                <GuideText text={guide.unavailable ?? 'Use Fynd.Money in a browser for this screen. The mobile app still reads the same data.'} />
               </p>
               <button
                 type="button"
@@ -172,7 +307,7 @@ function SetupBlock({ feature }: { feature: GuideFeature }) {
             {guide.steps?.length ? <StepList steps={guide.steps} /> : null}
             {guide.after ? (
               <p className="mt-5 rounded-[10px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] px-4 py-3 text-[13px] leading-6 text-muted-foreground">
-                {guide.after}
+                <GuideText text={guide.after} />
               </p>
             ) : null}
           </>
@@ -189,7 +324,11 @@ function Diagram({ feature }: { feature: GuideFeature }) {
     <figure className="mt-6 rounded-[14px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-recessed))] p-4 sm:p-5">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="ed-label text-foreground">{diagram.title}</span>
-        {diagram.caption ? <span className="text-[12px] leading-5 text-muted-foreground">{diagram.caption}</span> : null}
+        {diagram.caption ? (
+          <span className="text-[12px] leading-5 text-muted-foreground">
+            <GuideText text={diagram.caption} />
+          </span>
+        ) : null}
       </figcaption>
       <ol className="mt-4 grid gap-2 md:grid-cols-[repeat(auto-fit,minmax(0,1fr))] md:gap-0">
         {diagram.nodes.map((node, index) => (
@@ -197,7 +336,11 @@ function Diagram({ feature }: { feature: GuideFeature }) {
             <div className="flex min-w-0 flex-1 flex-col rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] px-3 py-2.5">
               <span className="ed-num text-[10px] font-medium text-[hsl(var(--ed-accent))]">{String(index + 1).padStart(2, '0')}</span>
               <span className="mt-1 text-[12.5px] font-semibold leading-5 text-foreground">{node.label}</span>
-              {node.detail ? <span className="mt-1 text-[11.5px] leading-[1.55] text-muted-foreground">{node.detail}</span> : null}
+              {node.detail ? (
+                <span className="mt-1 text-[11.5px] leading-[1.55] text-muted-foreground">
+                  <GuideText text={node.detail} />
+                </span>
+              ) : null}
             </div>
             {index < diagram.nodes.length - 1 ? (
               <span aria-hidden="true" className="flex w-4 shrink-0 items-center justify-center text-[hsl(var(--ed-accent))] md:h-5 md:w-full">
@@ -320,7 +463,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
 
       <div className="ed-prose mt-5 max-w-none">
         {feature.intro.map((paragraph) => (
-          <p key={paragraph}>{paragraph}</p>
+          <p key={paragraph}>
+            <GuideText text={paragraph} />
+          </p>
         ))}
       </div>
 
@@ -329,7 +474,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
       {feature.example ? (
         <blockquote className="mt-6 border-l-2 border-[hsl(var(--ed-accent))] pl-4 sm:pl-5">
           <p className="ed-label text-[hsl(var(--ed-accent))]">A real month</p>
-          <p className="mt-1.5 text-[14.5px] leading-7 text-foreground">{feature.example}</p>
+          <p className="mt-1.5 max-w-[68ch] text-[14.5px] leading-7 text-foreground">
+            <GuideText text={feature.example} />
+          </p>
         </blockquote>
       ) : null}
 
@@ -338,7 +485,7 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
           <p className="text-[12.5px] leading-6 text-muted-foreground">
             <span className="font-medium text-foreground">Before you start: </span>
-            {feature.requirement}
+            <GuideText text={feature.requirement} />
           </p>
         </div>
       ) : null}
@@ -360,7 +507,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
           </div>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-[13px] leading-6 text-muted-foreground">
             {feature.risks.map((risk) => (
-              <li key={risk}>{risk}</li>
+              <li key={risk}>
+                <GuideText text={risk} />
+              </li>
             ))}
           </ul>
         </div>
@@ -373,13 +522,17 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
           {feature.facts.map((fact) => (
             <div key={fact.label} className="rounded-[12px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] p-4">
               <dt className="ed-label">{fact.label}</dt>
-              <dd className="mt-1.5 text-[13px] leading-6 text-muted-foreground">{fact.value}</dd>
+              <dd className="mt-1.5 text-[13px] leading-6 text-muted-foreground">
+                <GuideText text={fact.value} />
+              </dd>
             </div>
           ))}
         </dl>
       ) : null}
 
       <SetupBlock feature={feature} />
+      <SetupSections feature={feature} />
+      <ReferenceSections feature={feature} />
 
       {hasExtra ? (
         <div className="mt-8 overflow-hidden rounded-[14px] border border-[hsl(var(--ed-rule))] bg-[hsl(var(--ed-paper-raised))] px-4 sm:px-5">
@@ -389,7 +542,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
                 {feature.troubleshooting.map((issue) => (
                   <div key={issue.problem}>
                     <dt className="font-mono text-[12px] leading-5 text-foreground">{issue.problem}</dt>
-                    <dd className="mt-1 text-[13px] leading-6 text-muted-foreground">{issue.fix}</dd>
+                    <dd className="mt-1 text-[13px] leading-6 text-muted-foreground">
+                      <GuideText text={issue.fix} />
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -402,7 +557,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
                 {feature.faq.map((item) => (
                   <div key={item.question}>
                     <dt className="text-[13.5px] font-medium leading-6 text-foreground">{item.question}</dt>
-                    <dd className="mt-1 text-[13px] leading-6 text-muted-foreground">{item.answer}</dd>
+                    <dd className="mt-1 text-[13px] leading-6 text-muted-foreground">
+                      <GuideText text={item.answer} />
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -412,7 +569,11 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
           {feature.developer ? (
             <Collapsible icon={Code2} title="For developers">
               <div className="space-y-4 text-[13px] leading-6 text-muted-foreground">
-                {feature.developer.summary ? <p>{feature.developer.summary}</p> : null}
+                {feature.developer.summary ? (
+                  <p>
+                    <GuideText text={feature.developer.summary} />
+                  </p>
+                ) : null}
 
                 {feature.developer.endpoints?.length ? (
                   <div>
@@ -443,7 +604,9 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
                 {feature.developer.notes?.length ? (
                   <ul className="list-disc space-y-1.5 pl-5">
                     {feature.developer.notes.map((note) => (
-                      <li key={note}>{note}</li>
+                      <li key={note}>
+                        <GuideText text={note} />
+                      </li>
                     ))}
                   </ul>
                 ) : null}
