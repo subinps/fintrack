@@ -393,17 +393,34 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
               onPress={() => switchModeWithWave('register')}
             />
             <View style={styles.chipRow}>
-              <Chip
-                label="Server settings"
-                icon="settings-outline"
-                compact
-                onPress={() => setShowSettings(true)}
-              />
+              {googleEnabled ? (
+                <Chip
+                  label={googleLoading ? 'Connecting…' : 'Google sign in'}
+                  icon="logo-google"
+                  compact
+                  disabled={loading || googleLoading}
+                  onPress={() => void handleGoogleAuth()}
+                />
+              ) : null}
+              {smtpConfigured ? (
+                <Chip
+                  label="Forgot password"
+                  icon="help-circle-outline"
+                  compact
+                  onPress={() => router.push('/auth/forgot-password')}
+                />
+              ) : null}
               <Chip
                 label="Use offline"
                 icon="phone-portrait-outline"
                 compact
                 onPress={() => router.replace('/auth/local-setup')}
+              />
+              <Chip
+                label="Server settings"
+                icon="settings-outline"
+                compact
+                onPress={() => setShowSettings(true)}
               />
             </View>
           </>
@@ -633,38 +650,22 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
           </Animated.View>
         ) : null}
 
-        {googleEnabled || (isLogin && smtpConfigured) ? (
+        {!isLogin && googleEnabled ? (
           <Animated.View
             key={`field-actions-${mode}`}
-            entering={reduceMotion ? undefined : FadeInDown.delay(isLogin ? 110 : 180).duration(220)}
+            entering={reduceMotion ? undefined : FadeInDown.delay(180).duration(220)}
             style={styles.actionsStack}
           >
-            {googleEnabled ? (
-              <Button
-                label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
-                variant="outline"
-                size="lg"
-                fullWidth
-                icon="logo-google"
-                loading={googleLoading}
-                disabled={loading || googleLoading}
-                onPress={() => void handleGoogleAuth()}
-              />
-            ) : null}
-
-            {isLogin && smtpConfigured ? (
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="Forgot password"
-                onPress={() => router.push('/auth/forgot-password')}
-                style={({ pressed }) => [styles.forgotLink, { minHeight: 48, justifyContent: 'center', opacity: pressed ? 0.6 : 1 }]}
-                android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-              >
-                <Text variant="label" color={colors.primaryStrong}>
-                  Forgot password?
-                </Text>
-              </Pressable>
-            ) : null}
+            <Button
+              label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+              variant="outline"
+              size="lg"
+              fullWidth
+              icon="logo-google"
+              loading={googleLoading}
+              disabled={loading || googleLoading}
+              onPress={() => void handleGoogleAuth()}
+            />
           </Animated.View>
         ) : null}
       </View>

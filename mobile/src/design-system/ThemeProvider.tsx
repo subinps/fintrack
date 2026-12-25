@@ -182,11 +182,51 @@ const isCurrency = (value: string | null): value is CurrencyCode =>
 const isNumberSystem = (value: string | null): value is NumberSystem =>
   value === 'indian' || value === 'millions';
 
+const EURO_COUNTRIES = new Set(['AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK']);
+
+export function detectDefaultCurrencyForLocale(tag?: string): {
+  code: CurrencyCode;
+  locale: string;
+  numberSystem: NumberSystem;
+} {
+  let resolved = tag;
+  if (!resolved) {
+    try {
+      resolved = Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {
+      resolved = 'en-IN';
+    }
+  }
+  const clean = (resolved || 'en-IN').replace(/_/g, '-');
+  const parts = clean.split('-');
+  const region = (parts.find((p) => p.length === 2 && /^[A-Za-z]{2}$/.test(p) && p !== parts[0]) ?? '').toUpperCase();
+
+  if (region === 'GB') return { code: 'GBP', locale: 'en-GB', numberSystem: 'millions' };
+  if (region === 'US') return { code: 'USD', locale: 'en-US', numberSystem: 'millions' };
+  if (region === 'AE') return { code: 'AED', locale: 'en-AE', numberSystem: 'millions' };
+  if (EURO_COUNTRIES.has(region)) return { code: 'EUR', locale: 'de-DE', numberSystem: 'millions' };
+  if (region === 'IN' || clean.toLowerCase().startsWith('hi')) {
+    return { code: 'INR', locale: 'en-IN', numberSystem: 'indian' };
+  }
+  return { code: 'INR', locale: 'en-IN', numberSystem: 'indian' };
+}
+
+const readPref = (key: string): Promise<string | null> =>
+  typeof storage.getPrefItemAsync === 'function'
+    ? storage.getPrefItemAsync(key)
+    : storage.getItemAsync(key);
+
+const writePref = (key: string, value: string): Promise<void> =>
+  typeof storage.setPrefItemAsync === 'function'
+    ? storage.setPrefItemAsync(key, value)
+    : storage.setItemAsync(key, value);
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useSystemColorScheme();
   const { width: windowWidth } = useWindowDimensions();
   const screenWidth = windowWidth > 0 ? windowWidth : 390;
   const wide = screenWidth >= 768;
+  const [detectedDefault] = useState(() => detectDefaultCurrencyForLocale());
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [accent, setAccentState] = useState<AccentId>('copper');
   const [fontPreset, setFontPresetState] = useState<FontPreset>('poppins');
@@ -198,9 +238,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>('system');
   const [privacy, setPrivacy] = useState(false);
   const [systemReduceMotion, setSystemReduceMotion] = useState(false);
-  const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
-  const [locale, setLocale] = useState('en-IN');
-  const [numberSystem, setNumberSystemState] = useState<NumberSystem>('indian');
+  const [currency, setCurrencyState] = useState<CurrencyCode>(detectedDefault.code);
+  const [locale, setLocale] = useState(detectedDefault.locale);
+  const [numberSystem, setNumberSystemState] = useState<NumberSystem>(detectedDefault.numberSystem);
   const [overviewRange, setOverviewRangeState] = useState<OverviewRange>('3M');
   const [overviewLayout, setOverviewLayoutState] = useState<OverviewLayout>(() => defaultOverviewLayout());
   const [overviewCustomiseOpen, setOverviewCustomiseOpen] = useState(false);
@@ -240,24 +280,24 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         storedModules,
         storedModulesOnboarded,
       ] = await Promise.all([
-        storage.getItemAsync(MODE_KEY),
-        storage.getItemAsync(ACCENT_KEY),
-        storage.getItemAsync(FONT_KEY),
-        storage.getItemAsync(TEXT_SIZE_KEY),
-        storage.getItemAsync(DENSITY_KEY),
-        storage.getItemAsync(HAPTICS_KEY),
-        storage.getItemAsync(START_TAB_KEY),
-        storage.getItemAsync(MOTION_KEY),
-        storage.getItemAsync(PRIVACY_KEY),
-        storage.getItemAsync(CURRENCY_KEY),
-        storage.getItemAsync(LOCALE_KEY),
-        storage.getItemAsync(NUMBER_SYSTEM_KEY),
-        storage.getItemAsync(OVERVIEW_RANGE_KEY),
-        storage.getItemAsync(OVERVIEW_LAYOUT_KEY),
-        storage.getItemAsync(TAB_LAYOUT_KEY),
-        storage.getItemAsync(HUB_LAYOUT_KEY),
-        storage.getItemAsync(ENABLED_MODULES_KEY),
-        storage.getItemAsync(MODULES_ONBOARDED_KEY),
+        readPref(MODE_KEY),
+        readPref(ACCENT_KEY),
+        readPref(FONT_KEY),
+        readPref(TEXT_SIZE_KEY),
+        readPref(DENSITY_KEY),
+        readPref(HAPTICS_KEY),
+        readPref(START_TAB_KEY),
+        readPref(MOTION_KEY),
+        readPref(PRIVACY_KEY),
+        readPref(CURRENCY_KEY),
+        readPref(LOCALE_KEY),
+        readPref(NUMBER_SYSTEM_KEY),
+        readPref(OVERVIEW_RANGE_KEY),
+        readPref(OVERVIEW_LAYOUT_KEY),
+        readPref(TAB_LAYOUT_KEY),
+        readPref(HUB_LAYOUT_KEY),
+        readPref(ENABLED_MODULES_KEY),
+        readPref(MODULES_ONBOARDED_KEY),
       ]);
       if (!alive) return;
       if (isMode(storedMode)) setModeState(storedMode);
@@ -279,14 +319,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (isStartTab(storedStartTab)) setStartTabState(storedStartTab);
       if (isMotionPref(storedMotion)) setMotionPreferenceState(storedMotion);
       if (storedPrivacy === '1') setPrivacy(true);
-      let resolvedLocale = 'en-IN';
+      let resolvedLocale = detectedDefault.locale;
       if (isCurrency(storedCurrency)) {
         setCurrencyState(storedCurrency);
-        resolvedLocale = CURRENCIES.find((entry) => entry.code === storedCurrency)?.locale ?? 'en-IN';
+        resolvedLocale = CURRENCIES.find((entry) => entry.code === storedCurrency)?.locale ?? detectedDefault.locale;
         setLocale(resolvedLocale);
       } else if (storedLocale) {
         resolvedLocale = storedLocale;
         setLocale(storedLocale);
+      } else {
+        setCurrencyState(detectedDefault.code);
+        setLocale(detectedDefault.locale);
       }
       if (isNumberSystem(storedNumberSystem)) {
         setNumberSystemState(storedNumberSystem);
@@ -321,16 +364,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
-    void storage.setItemAsync(MODE_KEY, next);
+    void writePref(MODE_KEY, next);
   }, []);
 
   const setAccent = useCallback((next: AccentId) => {
     setAccentState(next);
-    void storage.setItemAsync(ACCENT_KEY, next);
+    void writePref(ACCENT_KEY, next);
   }, []);
 
   const setFontPreset = useCallback((next: FontPreset) => {
-    void storage.setItemAsync(FONT_KEY, next);
+    void writePref(FONT_KEY, next);
     void ensureFontPresetLoaded(next)
       .then(() => {
         setFontPresetState(next);
@@ -343,33 +386,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTextSize = useCallback((next: TextSizePreset) => {
     setTextSizeState(next);
-    void storage.setItemAsync(TEXT_SIZE_KEY, next);
+    void writePref(TEXT_SIZE_KEY, next);
   }, []);
 
   const setDensity = useCallback((next: DensityMode) => {
     setDensityState(next);
-    void storage.setItemAsync(DENSITY_KEY, next);
+    void writePref(DENSITY_KEY, next);
   }, []);
 
   const setHapticsEnabled = useCallback((next: boolean) => {
     setHapticsEnabledState(next);
     syncHapticsFlag(next);
-    void storage.setItemAsync(HAPTICS_KEY, next ? '1' : '0');
+    void writePref(HAPTICS_KEY, next ? '1' : '0');
   }, []);
 
   const setStartTab = useCallback((next: StartTab) => {
     setStartTabState(next);
-    void storage.setItemAsync(START_TAB_KEY, next);
+    void writePref(START_TAB_KEY, next);
   }, []);
 
   const setMotionPreference = useCallback((next: MotionPreference) => {
     setMotionPreferenceState(next);
-    void storage.setItemAsync(MOTION_KEY, next);
+    void writePref(MOTION_KEY, next);
   }, []);
 
   const togglePrivacy = useCallback(() => {
     setPrivacy((previous) => {
-      void storage.setItemAsync(PRIVACY_KEY, previous ? '0' : '1');
+      void writePref(PRIVACY_KEY, previous ? '0' : '1');
       return !previous;
     });
   }, []);
@@ -378,26 +421,26 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const entry = CURRENCIES.find((candidate) => candidate.code === code);
     setCurrencyState(code);
     setLocale(entry?.locale ?? 'en-IN');
-    void storage.setItemAsync(CURRENCY_KEY, code);
-    if (entry) void storage.setItemAsync(LOCALE_KEY, entry.locale);
+    void writePref(CURRENCY_KEY, code);
+    if (entry) void writePref(LOCALE_KEY, entry.locale);
   }, []);
 
   const setNumberSystem = useCallback((next: NumberSystem) => {
     setNumberSystemState(next);
     setDefaultNumberSystem(next);
-    void storage.setItemAsync(NUMBER_SYSTEM_KEY, next);
+    void writePref(NUMBER_SYSTEM_KEY, next);
   }, []);
 
   const setOverviewRange = useCallback((next: OverviewRange) => {
     setOverviewRangeState(next);
-    void storage.setItemAsync(OVERVIEW_RANGE_KEY, next);
+    void writePref(OVERVIEW_RANGE_KEY, next);
   }, []);
 
   const setOverviewLayout = useCallback(
     (next: OverviewLayout | ((prev: OverviewLayout) => OverviewLayout)) => {
       setOverviewLayoutState((prev) => {
         const resolved = typeof next === 'function' ? next(prev) : next;
-        void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(resolved));
+        void writePref(OVERVIEW_LAYOUT_KEY, JSON.stringify(resolved));
         return resolved;
       });
     },
@@ -407,13 +450,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resetOverviewLayout = useCallback(() => {
     const fresh = defaultOverviewLayout();
     setOverviewLayoutState(fresh);
-    void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(fresh));
+    void writePref(OVERVIEW_LAYOUT_KEY, JSON.stringify(fresh));
   }, []);
 
   const setTabLayout = useCallback((next: TabLayout | ((prev: TabLayout) => TabLayout)) => {
     setTabLayoutState((prev) => {
       const resolved = typeof next === 'function' ? next(prev) : next;
-      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(resolved));
+      void writePref(TAB_LAYOUT_KEY, JSON.stringify(resolved));
       return resolved;
     });
   }, []);
@@ -421,13 +464,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resetTabLayout = useCallback(() => {
     const fresh = defaultTabLayout();
     setTabLayoutState(fresh);
-    void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(fresh));
+    void writePref(TAB_LAYOUT_KEY, JSON.stringify(fresh));
   }, []);
 
   const setHubLayout = useCallback((next: HubLayout | ((prev: HubLayout) => HubLayout)) => {
     setHubLayoutState((prev) => {
       const resolved = typeof next === 'function' ? next(prev) : next;
-      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(resolved));
+      void writePref(HUB_LAYOUT_KEY, JSON.stringify(resolved));
       return resolved;
     });
   }, []);
@@ -435,28 +478,28 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resetHubLayout = useCallback(() => {
     const fresh = defaultHubLayout();
     setHubLayoutState(fresh);
-    void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(fresh));
+    void writePref(HUB_LAYOUT_KEY, JSON.stringify(fresh));
   }, []);
 
   const applyModulesSelection = useCallback(
     (next: EnabledModules, markOnboarded = false) => {
       setEnabledModulesState(next);
-      void storage.setItemAsync(ENABLED_MODULES_KEY, JSON.stringify(next));
+      void writePref(ENABLED_MODULES_KEY, JSON.stringify(next));
       if (markOnboarded) {
         setModulesOnboardedState(true);
-        void storage.setItemAsync(MODULES_ONBOARDED_KEY, '1');
+        void writePref(MODULES_ONBOARDED_KEY, '1');
       }
       if (!next.budgets && startTab === 'plan') {
         setStartTabState('index');
-        void storage.setItemAsync(START_TAB_KEY, 'index');
+        void writePref(START_TAB_KEY, 'index');
       }
       const synced = applyModulesToLayouts(next, tabLayout, hubLayout, overviewLayout);
       setTabLayoutState(synced.tabs);
       setHubLayoutState(synced.hub);
       setOverviewLayoutState(synced.overview);
-      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
-      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
-      void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
+      void writePref(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
+      void writePref(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
+      void writePref(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
     },
     [tabLayout, hubLayout, overviewLayout, startTab],
   );
@@ -465,18 +508,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (id: ModuleId, enabled: boolean) => {
       const next = { ...enabledModules, [id]: enabled };
       setEnabledModulesState(next);
-      void storage.setItemAsync(ENABLED_MODULES_KEY, JSON.stringify(next));
+      void writePref(ENABLED_MODULES_KEY, JSON.stringify(next));
       if (id === 'budgets' && !enabled && startTab === 'plan') {
         setStartTabState('index');
-        void storage.setItemAsync(START_TAB_KEY, 'index');
+        void writePref(START_TAB_KEY, 'index');
       }
       const synced = applyModulesToLayouts(next, tabLayout, hubLayout, overviewLayout, id);
       setTabLayoutState(synced.tabs);
       setHubLayoutState(synced.hub);
       setOverviewLayoutState(synced.overview);
-      void storage.setItemAsync(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
-      void storage.setItemAsync(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
-      void storage.setItemAsync(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
+      void writePref(TAB_LAYOUT_KEY, JSON.stringify(synced.tabs));
+      void writePref(HUB_LAYOUT_KEY, JSON.stringify(synced.hub));
+      void writePref(OVERVIEW_LAYOUT_KEY, JSON.stringify(synced.overview));
     },
     [enabledModules, tabLayout, hubLayout, overviewLayout, startTab],
   );

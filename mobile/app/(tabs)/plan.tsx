@@ -134,6 +134,7 @@ function PlanScreenContent() {
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
+  const [dismissedWarningIds, setDismissedWarningIds] = useState<Set<string>>(() => new Set());
   const [weeklyPlan, setWeeklyPlan] = useState<PlanStatus | null>(null);
   const [planMoreOpen, setPlanMoreOpen] = useState(false);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
@@ -408,7 +409,7 @@ function PlanScreenContent() {
               {activePlan ? (
                 <View style={{ gap: space.lg }}>
                   {activePlan.warnings
-                    .filter((w) => !w.acknowledgedAt)
+                    .filter((w) => !w.acknowledgedAt && !dismissedWarningIds.has(w.id))
                     .map((warning) => (
                       <Card
                         key={warning.id}
@@ -428,7 +429,18 @@ function PlanScreenContent() {
                         </Text>
                         <Chip
                           label="Dismiss"
-                          onPress={() => void acknowledgeWarning.mutateAsync(warning.id)}
+                          accessibilityLabel={`Dismiss warning for ${warning.lineLabel ?? activePlan.name}`}
+                          onPress={() => {
+                            setDismissedWarningIds((prev) => new Set(prev).add(warning.id));
+                            void acknowledgeWarning.mutateAsync(warning.id).catch((cause) => {
+                              setDismissedWarningIds((prev) => {
+                                const next = new Set(prev);
+                                next.delete(warning.id);
+                                return next;
+                              });
+                              notifyError(errorMessage(cause, 'Could not dismiss warning'));
+                            });
+                          }}
                         />
                       </Card>
                     ))}
