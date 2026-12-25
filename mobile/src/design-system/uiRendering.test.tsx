@@ -7,6 +7,7 @@ import * as babel from '@babel/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './ThemeProvider';
+import { SnackbarProvider } from './Snackbar';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
@@ -106,7 +107,9 @@ function wrap(ui: React.ReactElement) {
     <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
       <QueryClientProvider client={client}>
         <ThemeProvider>
-          <AlertProvider>{ui}</AlertProvider>
+          <SnackbarProvider>
+            <AlertProvider>{ui}</AlertProvider>
+          </SnackbarProvider>
         </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>,
@@ -290,10 +293,10 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(getByRole('button', { name: 'Record entry' })).toBeTruthy());
     // Zero amount is reported first, not masked by the ledger error (m16).
     fireEvent.press(getByRole('button', { name: 'Record entry' }));
-    await waitFor(() => expect(getByText('Enter an amount above zero')).toBeTruthy());
+    await waitFor(() => expect(getAllByText('Enter an amount above zero').length).toBeGreaterThan(0));
     fireEvent.changeText(getByPlaceholderText('0.00'), '250');
     fireEvent.press(getByRole('button', { name: 'Record entry' }));
-    await waitFor(() => expect(getByText('Pick which account paid')).toBeTruthy());
+    await waitFor(() => expect(getAllByText('Pick which account paid').length).toBeGreaterThan(0));
     expect(getAllByText('Required. Tap to pick or create a ledger.').length).toBeGreaterThan(0);
     getSpy.mockRestore();
   });
@@ -1364,9 +1367,11 @@ describe('UI rendering and native interaction components', () => {
     });
 
     const { getByLabelText, getByText } = wrap(<EntryScreen mode="edit" transactionId={77} />);
-    await waitFor(() => expect(getByLabelText('Edit history')).toBeTruthy());
+    await waitFor(() => expect(getByLabelText('More actions')).toBeTruthy());
 
-    fireEvent.press(getByLabelText('Edit history'));
+    fireEvent.press(getByLabelText('More actions'));
+    await waitFor(() => expect(getByText('Edit history')).toBeTruthy());
+    fireEvent.press(getByText('Edit history'));
     await waitFor(() => expect(getByText('Edited')).toBeTruthy());
     expect(getByText('Lunch')).toBeTruthy();
     expect(getByText('Team dinner')).toBeTruthy();
