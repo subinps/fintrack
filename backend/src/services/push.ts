@@ -207,27 +207,37 @@ export class PushTokenOwnershipError extends Error {
     }
 }
 
+interface RegisterPushTokenDb {
+    pushToken: Pick<typeof prisma.pushToken, 'findUnique' | 'upsert'>;
+    notification: Pick<typeof prisma.notification, 'create'>;
+}
+
 export async function registerPushToken(
     userId: string,
-    input: { token: string; platform?: string; deviceName?: string | null }
+    input: { token: string; platform?: string; deviceName?: string | null },
+    db: RegisterPushTokenDb = prisma
 ) {
     const token = input.token.trim();
     if (!isExpoPushToken(token)) {
         throw new Error('Invalid Expo push token format');
     }
 
-    // Possession of the token string is not ownership proof: a token
-    // already registered to a different user is never silently reassigned.
-    // The previous owner is notified of the attempt instead.
-    const existing = await prisma.pushToken.findUnique({ where: { token }, select: { userId: true } });
-    if (existing && existing.userId !== userId) {
-        await prisma.notification
+    // Possession of the token string is not ownership proof: a token that is
+    // still actively enabled on another account is never silently reassigned.
+    // Once the previous account logs out or turns push off (enabled: false),
+    // the next account on that same device can safely claim the token.
+    const existing = await db.pushToken.findUnique({
+        where: { token },
+        select: { userId: true, enabled: true },
+    });
+    if (existing && existing.userId !== userId && existing.enabled) {
+        await db.notification
             .create({
                 data: {
                     userId: existing.userId,
                     type: 'security',
                     title: 'Push token reassignment blocked',
-                    body: 'Another account tried to register your device push token. Your notifications were not moved. If you signed in on a new device, sign in again there to move them.',
+                    body: 'Another account tried to claim a push token that is still active on this device. Your notifications were not moved. Using multiple phones on your own account works normally.',
                     href: '/settings',
                 },
             })
@@ -235,7 +245,7 @@ export async function registerPushToken(
         throw new PushTokenOwnershipError();
     }
 
-    return prisma.pushToken.upsert({
+    return db.pushToken.upsert({
         where: { token },
         create: {
             userId,
@@ -246,6 +256,7 @@ export async function registerPushToken(
             lastError: null,
         },
         update: {
+            userId,
             platform: (input.platform || 'unknown').slice(0, 32),
             deviceName: input.deviceName?.slice(0, 120) ?? null,
             enabled: true,

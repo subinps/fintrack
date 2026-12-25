@@ -6,6 +6,8 @@ import {
     isExpoPushToken,
     normalizePushPreferences,
     preferenceKeyForNotificationType,
+    PushTokenOwnershipError,
+    registerPushToken,
     routeForNotification,
     sendExpoPushMessages,
 } from '../src/services/push';
@@ -125,5 +127,94 @@ describe('push notification service helpers', () => {
             failed: 1,
             errors: ['InvalidCredentials: FCM server key missing'],
         });
+    });
+
+    it('blocks reassigning an actively enabled token owned by another user and alerts them', async () => {
+        const notifications: unknown[] = [];
+        let upserted = false;
+        const fakeDb = {
+            pushToken: {
+                findUnique: async () => ({ userId: 'user-a', enabled: true }),
+                upsert: async () => {
+                    upserted = true;
+                    return { id: 1, platform: 'android', deviceName: 'Phone', enabled: true, updatedAt: new Date() };
+                },
+            },
+            notification: {
+                create: async (args: unknown) => {
+                    notifications.push(args);
+                    return args;
+                },
+            },
+        };
+
+        await assert.rejects(
+            () =>
+                registerPushToken(
+                    'user-b',
+                    { token: 'ExponentPushToken[shared_device_12345]', platform: 'android', deviceName: 'Pixel' },
+                    fakeDb as never
+                ),
+            PushTokenOwnershipError
+        );
+        assert.equal(upserted, false);
+        assert.equal(notifications.length, 1);
+    });
+
+    it('reassigns a disabled token after logout without alerting the previous account', async () => {
+        const notifications: unknown[] = [];
+        let upsertArgs: { update?: { userId?: string; enabled?: boolean } } | null = null;
+        const fakeDb = {
+            pushToken: {
+                findUnique: async () => ({ userId: 'user-a', enabled: false }),
+                upsert: async (args: { update?: { userId?: string; enabled?: boolean } }) => {
+                    upsertArgs = args;
+                    return { id: 2, platform: 'android', deviceName: 'Pixel', enabled: true, updatedAt: new Date() };
+                },
+            },
+            notification: {
+                create: async (args: unknown) => {
+                    notifications.push(args);
+                    return args;
+                },
+            },
+        };
+
+        await registerPushToken(
+            'user-b',
+            { token: 'ExponentPushToken[shared_device_12345]', platform: 'android', deviceName: 'Pixel' },
+            fakeDb as never
+        );
+        assert.equal(notifications.length, 0);
+        assert.equal(upsertArgs?.update?.userId, 'user-b');
+        assert.equal(upsertArgs?.update?.enabled, true);
+    });
+
+    it('registers distinct tokens for multiple phones on the same account', async () => {
+        const rows = new Map<string, { userId: string; enabled: boolean }>();
+        const fakeDb = {
+            pushToken: {
+                findUnique: async ({ where }: { where: { token: string } }) => rows.get(where.token) ?? null,
+                upsert: async ({
+                    where,
+                    create,
+                }: {
+                    where: { token: string };
+                    create: { userId: string; enabled: boolean };
+                }) => {
+                    rows.set(where.token, { userId: create.userId, enabled: create.enabled });
+                    return { id: rows.size, platform: 'android', deviceName: null, enabled: true, updatedAt: new Date() };
+                },
+            },
+            notification: {
+                create: async () => {
+                    throw new Error('Should not notify for distinct device tokens');
+                },
+            },
+        };
+
+        await registerPushToken('user-a', { token: 'ExponentPushToken[phone_one_12345678]', platform: 'android' }, fakeDb as never);
+        await registerPushToken('user-a', { token: 'ExponentPushToken[phone_two_12345678]', platform: 'android' }, fakeDb as never);
+        assert.equal(rows.size, 2);
     });
 });

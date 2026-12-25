@@ -34,15 +34,17 @@ type Entry = {
 };
 
 export default function LedgerScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const router = useRouter();
   const { colors, locale } = useTheme();
-  const accountId = Number(id);
+  const rawId = Array.isArray(id) ? id[0] : id;
+  const parsedId = rawId ? Number(rawId) : NaN;
+  const accountId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : 0;
 
   const { data: accounts, isLoading: accountsLoading } = useGetAccounts();
-  const account = accounts?.find((entry) => entry.id === accountId);
-  // Deleted or archived elsewhere: do not strand the user on an empty ledger.
-  const accountMissing = !accountsLoading && accounts !== undefined && !account;
+  const account = accountId > 0 ? accounts?.find((entry) => entry.id === accountId) : undefined;
+  // Deleted or archived elsewhere, or malformed link: do not strand the user on an empty ledger.
+  const accountMissing = accountId <= 0 || (!accountsLoading && accounts !== undefined && !account);
   const { data: ledger, isLoading, error, isRefetching, refetch } = useGetLedger(accountId);
 
   const isCreditNormal = account?.type === 'LIABILITY' || account?.type === 'INCOME';
@@ -55,22 +57,24 @@ export default function LedgerScreen() {
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
       right={
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button
-            label="History"
-            variant="ghost"
-            size="sm"
-            icon="time-outline"
-            onPress={() => router.push({ pathname: '/account-history/[id]', params: { id: accountId } })}
-          />
-          <Button
-            label="Edit"
-            variant="outline"
-            size="sm"
-            icon="create-outline"
-            onPress={() => router.push({ pathname: '/edit-account/[id]', params: { id: accountId } })}
-          />
-        </View>
+        accountId > 0 && !accountMissing ? (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Button
+              label="History"
+              variant="ghost"
+              size="sm"
+              icon="time-outline"
+              onPress={() => router.push(`/account-history/${accountId}`)}
+            />
+            <Button
+              label="Edit"
+              variant="outline"
+              size="sm"
+              icon="create-outline"
+              onPress={() => router.push(`/edit-account/${accountId}`)}
+            />
+          </View>
+        ) : undefined
       }
       headerExtra={
         <Card padding={space.xl} style={{ gap: space.xs }}>

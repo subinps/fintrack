@@ -138,6 +138,18 @@ function DebtsScreenContent() {
     void Promise.all([debts.refetch(), receivables.refetch(), people.refetch()]);
   }, [debts, receivables, people]);
 
+  const openLedger = useCallback(
+    (rawId: unknown) => {
+      const parsed = Number(rawId);
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        notify('This account link is no longer valid.');
+        return;
+      }
+      router.push(`/ledger/${parsed}`);
+    },
+    [router],
+  );
+
   const isDebt = mode === 'DEBT';
   const isPeople = mode === 'PEOPLE';
   const tone = isDebt ? colors.expense : colors.income;
@@ -273,7 +285,7 @@ function DebtsScreenContent() {
                             label="Ledger"
                             size="sm"
                             variant="outline"
-                            onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: person.accountId } })}
+                            onPress={() => openLedger(person.accountId)}
                           />
                           {person.nature !== 'SETTLED' && person.myMemberId ? (
                             <Button
@@ -286,7 +298,7 @@ function DebtsScreenContent() {
                         </View>
                       }
                       divider={index < peopleList.length - 1}
-                      onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: person.accountId } })}
+                      onPress={() => openLedger(person.accountId)}
                     />
                   </View>
                 );
@@ -333,7 +345,7 @@ function DebtsScreenContent() {
                   trailing={<Money value={isDebt ? -balance : balance} size="body" tone={isDebt ? 'expense' : 'income'} />}
                   chevron
                   divider={index < rows.length - 1}
-                  onPress={() => router.push({ pathname: '/ledger/[id]', params: { id: row.id } })}
+                  onPress={() => openLedger(row.id)}
                 />
               );
             })}

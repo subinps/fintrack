@@ -386,10 +386,11 @@ router.get('/drafts', authenticateToken, async (req: AuthRequest, res) => {
 // Get single transaction
 router.get('/:id', authenticateToken, async (req: AuthRequest, res) => {
     try {
-        const { id } = req.params;
+        const id = txId(req, res);
+        if (id === null) return;
         const transaction = await prisma.transaction.findFirst({
             where: {
-                id: parseInt(id),
+                id,
                 userId: req.user?.id
             },
             include: {

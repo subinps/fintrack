@@ -2204,14 +2204,19 @@ async function targetAccountFor(
 export async function personBalances(userId: string): Promise<PersonBalance[]> {
     const [counterRows, ownedMembers, joinedMembers] = await Promise.all([
         prisma.splitCounterAccount.findMany({
-            where: { userId, group: { deletedAt: null } },
+            where: { userId, group: { deletedAt: null }, account: { deletedAt: null } },
             include: {
                 group: { select: { id: true, name: true } },
                 member: { select: { id: true, name: true, email: true, status: true } },
             },
         }),
         prisma.splitMember.findMany({
-            where: { group: { userId, deletedAt: null }, accountId: { not: null }, status: { not: 'DECLINED' } },
+            where: {
+                group: { userId, deletedAt: null },
+                accountId: { not: null },
+                account: { deletedAt: null },
+                status: { not: 'DECLINED' },
+            },
             include: { group: { select: { id: true, name: true } } },
         }),
         prisma.splitMember.findMany({
@@ -2226,7 +2231,12 @@ export async function personBalances(userId: string): Promise<PersonBalance[]> {
 
     const joinedAccounts = joinedMembers.length
         ? await prisma.account.findMany({
-              where: { userId, type: { in: ['ASSET', 'LIABILITY'] }, subType: { equals: 'receivable', mode: 'insensitive' } },
+              where: {
+                  userId,
+                  deletedAt: null,
+                  type: { in: ['ASSET', 'LIABILITY'] },
+                  subType: { equals: 'receivable', mode: 'insensitive' },
+              },
               select: { id: true, name: true },
           })
         : [];
