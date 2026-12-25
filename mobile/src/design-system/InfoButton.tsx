@@ -35,23 +35,30 @@ export function InfoButton({ topic, size = 'sm', label }: InfoButtonProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label ?? `About ${help.title}`}
-        hitSlop={size === 'xs' ? 13 : 11}
+        hitSlop={0}
         onPress={() => {
           void selectionHaptic();
           setOpen(true);
         }}
         style={({ pressed }) => [
-          styles.trigger,
-          {
-            width: dim,
-            height: dim,
-            borderRadius: dim / 2,
-            backgroundColor: pressed ? colors.primarySoft : colors.surfaceStrong,
-            borderColor: pressed ? colors.primary : colors.border,
-          },
+          styles.touchWrap,
+          { opacity: pressed ? 0.72 : 1 },
         ]}
       >
-        <Ionicons name="information" size={iconSize} color={colors.primaryStrong} />
+        <View
+          style={[
+            styles.trigger,
+            {
+              width: dim,
+              height: dim,
+              borderRadius: dim / 2,
+              backgroundColor: colors.surfaceStrong,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Ionicons name="information" size={iconSize} color={colors.primaryStrong} />
+        </View>
       </Pressable>
 
       <Sheet
@@ -134,6 +141,14 @@ export function InfoButton({ topic, size = 'sm', label }: InfoButtonProps) {
 }
 
 const styles = StyleSheet.create({
+  touchWrap: {
+    minWidth: 48,
+    minHeight: 48,
+    marginHorizontal: -10,
+    marginVertical: -11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   trigger: {
     alignItems: 'center',
     justifyContent: 'center',

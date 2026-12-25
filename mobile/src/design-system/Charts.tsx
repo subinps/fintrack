@@ -75,7 +75,7 @@ export function ChartLine({
   style?: StylePropCompat;
   emptyLabel?: string;
 }) {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, privacy } = useTheme();
   const uid = useId().replace(/[:]/g, '');
   const gradId = `lineFill_${uid}`;
   const [width, setWidth] = useState(0);
@@ -192,9 +192,11 @@ export function ChartLine({
       }}
       accessibilityRole="image"
       accessibilityLabel={
-        data.length === 1
-          ? `Line chart showing ${data[0].label}: ${formatValue?.(data[0].value) ?? data[0].value}`
-          : `Line chart with ${data.length} points, from ${formatValue?.(data[0].value) ?? data[0].value} to ${formatValue?.(data[data.length - 1].value) ?? data[data.length - 1].value}`
+        privacy
+          ? 'Line chart, balances hidden'
+          : data.length === 1
+            ? `Line chart showing ${data[0].label}: ${formatValue?.(data[0].value) ?? data[0].value}`
+            : `Line chart with ${data.length} points, from ${formatValue?.(data[0].value) ?? data[0].value} to ${formatValue?.(data[data.length - 1].value) ?? data[data.length - 1].value}`
       }
     >
       {geometry ? (
@@ -309,7 +311,7 @@ export function ChartLine({
 
 /** Axis hints under a chart: first / middle / last label. */
 export function ChartAxis({ labels }: { labels: string[] }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   if (labels.length === 0) return null;
   return (
     <View style={styles.axis}>
@@ -338,7 +340,7 @@ export function Sparkline({
   height?: number;
   width?: number;
 }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   const uid = useId().replace(/[:]/g, '');
   if (data.length < 2) return <View style={{ height, width }} />;
   const stroke = color ?? colors.primary;
@@ -383,7 +385,7 @@ export function ChartDonut({
   centerLabel?: string;
   centerValue?: string;
 }) {
-  const { colors, reduceMotion } = useTheme();
+  const { colors, reduceMotion, privacy } = useTheme();
   const total = segments.reduce((sum, segment) => sum + Math.max(0, segment.value), 0) || 1;
   const radiusValue = (size - thickness) / 2;
   const circumference = 2 * Math.PI * radiusValue;
@@ -455,7 +457,7 @@ export function ChartBars({
   formatValue?: (value: number) => string;
   onPressIndex?: (index: number) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   const uid = useId().replace(/[:]/g, '');
   const incGrad = `barInc_${uid}`;
   const expGrad = `barExp_${uid}`;
@@ -691,7 +693,7 @@ export function ChartPillHistogram({
   showLabels?: boolean;
   onSelect?: (point: Point, index: number) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   const [width, setWidth] = useState(0);
   const [tapped, setTapped] = useState<number | null>(null);
   const accent = color ?? colors.primary;
@@ -798,7 +800,7 @@ export function ChartRing({
   valueLabel?: string;
   onPress?: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
   const ringColor = color ?? colors.primary;
   const r = (size - thickness) / 2;
@@ -829,7 +831,7 @@ export function ChartRing({
           <Ionicons name={icon} size={Math.round(size * 0.34)} color={ringColor} />
         ) : (
           <Text variant="caption" tabular style={{ color: colors.foreground }}>
-            {Math.round(clamped * 100)}%
+            {privacy ? '••%' : `${Math.round(clamped * 100)}%`}
           </Text>
         )}
       </View>
@@ -840,7 +842,7 @@ export function ChartRing({
       ) : null}
       {valueLabel ? (
         <Text variant="caption" tone="muted" tabular numberOfLines={1} style={{ maxWidth: size + 30, textAlign: 'center' }}>
-          {valueLabel}
+          {privacy ? '••••' : valueLabel}
         </Text>
       ) : null}
     </View>
@@ -854,7 +856,13 @@ export function ChartRing({
         onPress();
       }}
       accessibilityRole="button"
-      accessibilityLabel={label ? `${label} ${valueLabel ?? ''}` : undefined}
+      accessibilityLabel={
+        label
+          ? privacy
+            ? `${label}, hidden`
+            : `${label} ${valueLabel ?? ''}`
+          : undefined
+      }
       style={({ pressed }) => [{ opacity: pressed ? 0.72 : 1 }]}
     >
       {content}
@@ -903,7 +911,7 @@ export function ChartLegend({
 }: {
   items: { label: string; color: string; value?: string; onPress?: () => void }[];
 }) {
-  const { colors } = useTheme();
+  const { colors, privacy } = useTheme();
   return (
     <View style={{ gap: space.xs }}>
       {items.map((item) =>

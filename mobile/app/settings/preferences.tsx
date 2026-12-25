@@ -128,6 +128,7 @@ export default function PreferencesSettingsScreen() {
             iconTone={colors.primary}
             trailing={
               <Switch
+                accessibilityLabel="Haptic feedback"
                 value={hapticsEnabled}
                 onValueChange={(next) => {
                   setHapticsEnabled(next);
@@ -146,6 +147,7 @@ export default function PreferencesSettingsScreen() {
             iconTone={colors.warning}
             trailing={
               <Switch
+                accessibilityLabel="Hide balances"
                 value={privacy}
                 onValueChange={() => {
                   void selectionHaptic();

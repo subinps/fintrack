@@ -64,6 +64,7 @@ export default function CustomizeHomeScreen() {
                     }}
                   />
                   <Switch
+                    accessibilityLabel={`Show ${OVERVIEW_CARD_META[cardId].title}`}
                     value={visible}
                     onValueChange={() => {
                       void selectionHaptic();

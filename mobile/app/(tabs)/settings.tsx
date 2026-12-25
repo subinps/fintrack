@@ -747,7 +747,13 @@ function SettingsScreenContent() {
               {isLocalMode ? 'On-device vault' : 'Cloud synced'}
             </Text>
             <View style={styles.footerLinks}>
-              <Pressable hitSlop={8} onPress={() => void openDocsGuide()}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="User guide"
+                hitSlop={4}
+                style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: space.xs }}
+                onPress={() => void openDocsGuide()}
+              >
                 <Text variant="caption" tone="primary">
                   User guide
                 </Text>
@@ -756,7 +762,10 @@ function SettingsScreenContent() {
                 ·
               </Text>
               <Pressable
-                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Privacy policy"
+                hitSlop={4}
+                style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: space.xs }}
                 onPress={() => void Linking.openURL('https://fynd.money/privacy')}
               >
                 <Text variant="caption" tone="primary">
@@ -767,7 +776,10 @@ function SettingsScreenContent() {
                 ·
               </Text>
               <Pressable
-                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Terms of service"
+                hitSlop={4}
+                style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: space.xs }}
                 onPress={() => void Linking.openURL('https://fynd.money/terms')}
               >
                 <Text variant="caption" tone="primary">
@@ -795,9 +807,9 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   avatarBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

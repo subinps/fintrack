@@ -322,6 +322,7 @@ export default function AppearanceSettingsScreen() {
             iconTone={colors.mutedForeground}
             trailing={
               <Switch
+                accessibilityLabel="Reduce animations"
                 value={motionPreference === 'reduce'}
                 onValueChange={(next) => {
                   void selectionHaptic();
