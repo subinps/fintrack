@@ -318,31 +318,46 @@ export function PlanLineAnalyticsSheet({
         {/* Sub-lines inside this group */}
         {hasChildren ? (
           <Card padding={space.lg} style={{ gap: space.sm }}>
-            <Text variant="title">Sub-lines in this group</Text>
+            <View style={styles.rowBetween}>
+              <Text variant="title">Sub-lines in this group</Text>
+              <Text variant="caption" tone="muted">
+                {line.baseTargetPaise === '0' ? 'Auto-summed' : 'Rolls up'}
+              </Text>
+            </View>
             <Text variant="caption" tone="muted">
-              This group&apos;s spent total sums all sub-lines below plus any direct ledgers or categories on the group itself.
+              {line.baseTargetPaise === '0'
+                ? 'This group has no fixed limit of its own, so its cap is the sum of the sub-lines below. Spending never double-counts.'
+                : 'This group adds up all sub-lines below plus any direct ledgers on the group itself. Spending never double-counts.'}
             </Text>
             <View style={{ gap: space.xs }}>
               {line.children.map((child) => {
                 const cSpent = minor(child.spentPaise);
                 const cTarget = minor(child.effectiveTargetPaise) + minor(child.rolloverCarryPaise);
+                const cRatio = cTarget > 0n ? Math.min(1, Number(cSpent) / Number(cTarget)) : 0;
                 const cTone = paceColor(colors, child.pace);
                 return (
                   <View
                     key={child.id}
                     style={[
                       styles.breakdownRow,
-                      { backgroundColor: colors.surface, borderColor: colors.border },
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                        borderLeftWidth: 3,
+                        borderLeftColor: alpha(cTone, 0.7),
+                      },
                     ]}
                   >
-                    <View style={[styles.dot, { backgroundColor: cTone }]} />
-                    <View style={styles.flex}>
-                      <Text variant="label" numberOfLines={1}>
-                        {planLineTitle(child)}
-                      </Text>
-                      <Text variant="caption" tone="muted" tabular>
-                        {fmt(cSpent)} of {fmt(cTarget)} · {Math.round(child.percentUsed)}%
-                      </Text>
+                    <View style={[styles.flex, { gap: 6 }]}>
+                      <View style={styles.rowBetween}>
+                        <Text variant="label" numberOfLines={1} style={styles.flex}>
+                          {planLineTitle(child)}
+                        </Text>
+                        <Text variant="caption" tone="muted" tabular>
+                          {fmt(cSpent)} / {fmt(cTarget)}
+                        </Text>
+                      </View>
+                      <ProgressBar value={cRatio} tone={cTone} height={5} />
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -550,6 +565,7 @@ export function EditPlanLineSheet({
   const saveLines = useSavePlanLines(plan?.id ?? null);
 
   const [label, setLabel] = useState('');
+  const [parentId, setParentId] = useState<string | null>(null);
   const [percent, setPercent] = useState('');
   const [target, setTarget] = useState('');
   const [rollover, setRollover] = useState(false);
@@ -584,6 +600,7 @@ export function EditPlanLineSheet({
     setSearch('');
     setConfirmDelete(false);
     setLabel(line.label ?? '');
+    setParentId(line.parentId ?? null);
     setPercent(line.percent != null ? String(line.percent) : '');
     setTarget(cleanDecimal(line.targetPaise || line.baseTargetPaise, currency));
     setRollover(line.rollover);
@@ -621,7 +638,7 @@ export function EditPlanLineSheet({
     const updatedLine: EditableBudgetLine = {
       key: line.id,
       id: line.id,
-      parentId: line.parentId,
+      parentId: (line.children?.length ?? 0) > 0 ? null : parentId,
       accountIds: trackMode === 'ACCOUNTS' ? accountIds : [],
       categoryKeys: trackMode === 'CATEGORIES' ? categoryKeys : [],
       label: label.trim(),
@@ -672,7 +689,17 @@ export function EditPlanLineSheet({
   };
 
   const childCount = line.children?.length ?? 0;
-  const parentLine = line.parentId ? flattenPlanLines(plan.lines).find((entry) => entry.id === line.parentId) ?? null : null;
+  const availableGroups = useMemo(
+    () => (plan.lines ?? []).filter((entry) => entry.id !== line.id),
+    [plan.lines, line.id],
+  );
+  const parentLine = parentId
+    ? flattenPlanLines(plan.lines).find((entry) => entry.id === parentId) ?? null
+    : null;
+  const subLineSumPaise = (line.children ?? []).reduce(
+    (sum, child) => sum + minor(child.effectiveTargetPaise),
+    0n,
+  );
 
   const filteredCats = expenseCategories.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const filteredAccounts = expenseAccounts.filter((a) =>
@@ -800,9 +827,12 @@ export function EditPlanLineSheet({
         ) : (
           <View style={styles.sheetGap}>
             {childCount > 0 ? (
-              <Card padding={space.md} style={{ backgroundColor: colors.primarySoft, borderColor: alpha(colors.primary, 0.3) }}>
-                <Text variant="caption" color={colors.foreground}>
-                  Group with {childCount} {childCount === 1 ? 'sub-line' : 'sub-lines'}. Its spent total rolls up all sub-lines plus any direct ledgers or categories selected below.
+              <Card padding={space.md} style={{ backgroundColor: colors.primarySoft, borderColor: alpha(colors.primary, 0.3), gap: 4 }}>
+                <Text variant="caption" weight="600" color={colors.foreground}>
+                  Group · {childCount} {childCount === 1 ? 'sub-line' : 'sub-lines'}
+                </Text>
+                <Text variant="caption" color={colors.mutedForeground}>
+                  Sub-lines total {formatPaise(subLineSumPaise, { currency, locale, decimals: 0 })}. Spending rolls up automatically with no double-counting. Leave the limit at 0 to auto-sum from sub-lines.
                 </Text>
               </Card>
             ) : parentLine ? (
@@ -813,6 +843,36 @@ export function EditPlanLineSheet({
               </Card>
             ) : null}
             <TextField label="Line name" placeholder="e.g. Food & Dining" value={label} onChangeText={setLabel} />
+
+            {childCount === 0 && availableGroups.length > 0 ? (
+              <View style={styles.fieldGap}>
+                <Text variant="eyebrow" tone="muted">
+                  GROUP (OPTIONAL)
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+                  <Chip
+                    label="Top level"
+                    compact
+                    selected={parentId === null}
+                    onPress={() => setParentId(null)}
+                  />
+                  {availableGroups.map((group) => (
+                    <Chip
+                      key={group.id}
+                      label={planLineTitle(group)}
+                      compact
+                      selected={parentId === group.id}
+                      onPress={() => setParentId(group.id)}
+                    />
+                  ))}
+                </ScrollView>
+                <Text variant="caption" tone="muted">
+                  {parentId === null
+                    ? 'Standalone budget line counted directly in your plan total.'
+                    : 'Nests this line inside the chosen group — spends its share without double-counting.'}
+                </Text>
+              </View>
+            ) : null}
 
             <View style={styles.fieldGap}>
               <Text variant="eyebrow" tone="muted">

@@ -138,6 +138,14 @@ function PlanScreenContent() {
   const [editingLine, setEditingLine] = useState<PlanLineStatus | null>(null);
   const [planInsightMode, setPlanInsightMode] = useState<'overview' | 'income' | 'allocation' | null>(null);
   const [unbudgetedSheetOpen, setUnbudgetedSheetOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroupCollapsed = (lineId: string) =>
+    setCollapsedGroups((cur) => {
+      const next = new Set(cur);
+      if (next.has(lineId)) next.delete(lineId);
+      else next.add(lineId);
+      return next;
+    });
   const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
 
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
@@ -597,21 +605,26 @@ function PlanScreenContent() {
                       />
                       <Card entering padding={space.lg} style={{ gap: space.md + 2 }}>
                         {activePlan.lines.map((line, idx) => {
+                          const hasSubs = (line.children?.length ?? 0) > 0;
+                          const isExpanded = !collapsedGroups.has(line.id);
                           const renderLineRow = (entry: (typeof activePlan.lines)[number], isChild: boolean) => {
                             const target = minor(entry.effectiveTargetPaise) + minor(entry.rolloverCarryPaise);
                             const spent = minor(entry.spentPaise);
                             const categoryNames = entry.categoryNames ?? [];
                             const isDynamic = (entry.categoryKeys?.length ?? 0) > 0;
                             const hasChildren = !isChild && (entry.children?.length ?? 0) > 0;
+                            const isAutoSummed = hasChildren && entry.baseTargetPaise === '0';
                             const matchedCount = entry.matchedAccountCount ?? entry.accountNames.length;
                             const baseTitle =
                               entry.label ??
                               (categoryNames.length > 0 ? categoryNames.join(', ') : entry.accountNames.join(', ') || 'Line');
                             const tag = hasChildren
                               ? ` · Group (${entry.children.length})`
-                              : isDynamic
-                                ? ` · Dynamic (${matchedCount})`
-                                : '';
+                              : isChild
+                                ? ''
+                                : isDynamic
+                                  ? ` · Dynamic (${matchedCount})`
+                                  : '';
                             const label =
                               !isChild && activePlan.mode !== 'FIXED' && entry.percent != null
                                 ? `${baseTitle}${tag} · ${entry.percent}%`
@@ -623,14 +636,26 @@ function PlanScreenContent() {
                                   { flexDirection: 'row', alignItems: 'center', gap: space.xs },
                                   isChild
                                     ? {
-                                        marginLeft: space.md,
-                                        paddingLeft: space.sm,
+                                        marginLeft: space.lg,
+                                        paddingLeft: space.sm + 2,
                                         borderLeftWidth: 2,
-                                        borderLeftColor: alpha(colors.primary, 0.3),
+                                        borderLeftColor: alpha(colors.primary, 0.35),
                                       }
                                     : null,
                                 ]}
                               >
+                                {hasChildren ? (
+                                  <IconButton
+                                    icon={isExpanded ? 'chevron-down' : 'chevron-forward'}
+                                    label={isExpanded ? `Collapse ${baseTitle}` : `Expand ${baseTitle}`}
+                                    variant="ghost"
+                                    size={30}
+                                    onPress={() => {
+                                      void selectionHaptic();
+                                      toggleGroupCollapsed(entry.id);
+                                    }}
+                                  />
+                                ) : null}
                                 <Pressable
                                   accessibilityRole="button"
                                   accessibilityLabel={`View ${baseTitle} analytics and transactions`}
@@ -642,7 +667,7 @@ function PlanScreenContent() {
                                 >
                                   <MeterRow
                                     label={label}
-                                    valueLabel={`${fmt(spent)} / ${fmt(target)}`}
+                                    valueLabel={`${fmt(spent)} / ${fmt(target)}${isAutoSummed ? ' · auto' : ''}`}
                                     value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
                                     tone={paceColor(colors, entry.pace)}
                                   />
@@ -661,7 +686,9 @@ function PlanScreenContent() {
                             <React.Fragment key={line.id}>
                               <View style={{ gap: space.sm }}>
                                 {renderLineRow(line, false)}
-                                {(line.children ?? []).map((child) => renderLineRow(child, true))}
+                                {hasSubs && isExpanded
+                                  ? (line.children ?? []).map((child) => renderLineRow(child, true))
+                                  : null}
                               </View>
                               {idx < activePlan.lines.length - 1 ? <Divider /> : null}
                             </React.Fragment>

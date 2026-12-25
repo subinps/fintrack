@@ -123,11 +123,15 @@ function LineRow({
   line,
   depth,
   mode,
+  expanded,
+  onToggleExpand,
   onEdit,
 }: {
   line: PlanLineStatus;
   depth: number;
   mode: PlanStatus['mode'];
+  expanded?: boolean;
+  onToggleExpand?: () => void;
   onEdit: (line: PlanLineStatus) => void;
 }) {
   const level = warningCopy[line.warningLevel];
@@ -138,24 +142,44 @@ function LineRow({
   const grouped = line.label ? line.accountNames : [];
   const matchedCount = line.matchedAccountCount ?? line.accountNames.length;
   const childCount = line.children?.length ?? 0;
+  const isAutoSummed = childCount > 0 && line.baseTargetPaise === '0';
   return (
     <div
       className={cn(
         'group rounded-sm border border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-recessed',
-        depth > 0 && 'ml-4 border-l-2 border-l-primary/30 pl-3 sm:ml-6',
+        depth > 0 && 'relative ml-6 border-l-2 border-l-primary/35 pl-3 sm:ml-8',
       )}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 sm:gap-3">
+        {depth === 0 && childCount > 0 && onToggleExpand ? (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            aria-expanded={expanded}
+            aria-label={expanded ? `Collapse ${title} sub-lines` : `Expand ${title} sub-lines`}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {expanded ? (
+              <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="truncate text-[13px] font-medium text-foreground">{title}</p>
             {childCount > 0 ? (
               <span
-                className="mono hidden shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:inline-flex"
+                className="mono hidden shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-primary-strong sm:inline-flex"
                 title={`Rolls up ${childCount} sub-line${childCount === 1 ? '' : 's'} plus any direct ledgers or categories assigned to this group`}
               >
                 <Layers className="h-2.5 w-2.5" aria-hidden="true" />
                 Group · {childCount}
+              </span>
+            ) : depth > 0 ? (
+              <span className="mono hidden shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:inline-flex">
+                Sub-line
               </span>
             ) : hasCategories ? (
               <span
@@ -186,14 +210,15 @@ function LineRow({
             ) : null}
           </div>
           <p className="mono mt-0.5 text-[11px] tabular-nums text-muted-foreground">
-            {mode !== 'FIXED' && line.percent != null ? `${line.percent}% · ` : ''}
+            {depth === 0 && mode !== 'FIXED' && line.percent != null ? `${line.percent}% · ` : ''}
             {rupees(line.spentPaise)} of {rupees(line.effectiveTargetPaise)} · {rupees(line.remainingPaise)} left
+            {isAutoSummed ? ' · auto-summed' : ''}
           </p>
         </div>
         <div className="hidden h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted sm:block sm:w-28" aria-hidden="true">
           <div
             className={cn(
-              'h-full rounded-full',
+              'h-full rounded-full transition-[width] duration-300',
               line.percentUsed > 100 ? 'bg-rose-400' : line.percentUsed > 80 ? 'bg-orange-400' : 'bg-primary'
             )}
             style={{ width: `${Math.min(100, percentUsed)}%` }}
@@ -806,7 +831,17 @@ interface LineDraft {
 }
 
 let draftSeq = 0;
-const draftFromLine = (line?: PlanLineStatus): LineDraft => {
+function makeLineUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+const draftFromLine = (line?: PlanLineStatus, parentId: string | null = null): LineDraft => {
   const categoryKeys = line?.categoryKeys ?? [];
   const accountIds = line?.accountIds ?? [];
   return {
@@ -820,7 +855,7 @@ const draftFromLine = (line?: PlanLineStatus): LineDraft => {
     target: line && line.baseTargetPaise !== '0' ? String(Number(line.baseTargetPaise) / 100) : '',
     rollover: line?.rollover ?? false,
     cap: line && (line as unknown as { rolloverCapPaise?: string }).rolloverCapPaise ? String(Number((line as unknown as { rolloverCapPaise: string }).rolloverCapPaise) / 100) : '',
-    parentId: line?.parentId ?? null,
+    parentId: line?.parentId ?? parentId,
   };
 };
 
@@ -1085,6 +1120,30 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
   const update = (key: string, patch: Partial<LineDraft>) =>
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
 
+  const addSubLine = (parentKey: string) => {
+    setDrafts((current) => {
+      const parentIdx = current.findIndex((d) => d.key === parentKey);
+      if (parentIdx === -1) return current;
+      const parent = current[parentIdx];
+      const ensuredParentId = parent.id ?? makeLineUuid();
+      const updated = parent.id
+        ? [...current]
+        : current.map((d) => (d.key === parentKey ? { ...d, id: ensuredParentId } : d));
+      let insertAt = parentIdx + 1;
+      while (insertAt < updated.length && updated[insertAt].parentId === ensuredParentId) {
+        insertAt += 1;
+      }
+      const child: LineDraft = { ...draftFromLine(undefined, ensuredParentId), id: makeLineUuid(), rollover: parent.rollover };
+      updated.splice(insertAt, 0, child);
+      return updated;
+    });
+  };
+
+  const promoteToRoot = (key: string) => {
+    update(key, { parentId: null });
+  };
+
+  const [showGroupGuide, setShowGroupGuide] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const issues = planLineIssues(drafts);
   const issueFor = (index: number, field: 'percent' | 'target' | 'cap') =>
@@ -1140,21 +1199,88 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
         </div>
       }
     >
-      <form id="budget-plan-form" onSubmit={(event) => void submit(event)} noValidate className="space-y-2">
+      <form id="budget-plan-form" onSubmit={(event) => void submit(event)} noValidate className="space-y-2.5">
+        <div className="rounded-sm border border-border bg-surface/60">
+          <button
+            type="button"
+            onClick={() => setShowGroupGuide((cur) => !cur)}
+            aria-expanded={showGroupGuide}
+            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] font-medium text-foreground transition-colors hover:bg-recessed"
+          >
+            <span className="flex items-center gap-2">
+              <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              How groups &amp; sub-lines work
+            </span>
+            <ChevronDown
+              className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform duration-200', showGroupGuide && 'rotate-180')}
+              aria-hidden="true"
+            />
+          </button>
+          {showGroupGuide ? (
+            <div className="space-y-2 border-t border-border px-3 py-2.5 text-[12px] text-muted-foreground">
+              <p>
+                Use a <span className="font-medium text-foreground">sub-line</span> to split one big budget into smaller caps without double-counting:
+              </p>
+              <div className="rounded-sm border border-border bg-background/70 px-3 py-2 font-mono text-[11.5px] leading-relaxed text-foreground">
+                <div>Food &amp; Dining <span className="text-muted-foreground">— ₹15,000 (or ₹0 to auto-sum)</span></div>
+                <div className="ml-4 border-l-2 border-primary/35 pl-2.5 text-muted-foreground">
+                  <div><span className="text-foreground">Groceries</span> — ₹9,000</div>
+                  <div><span className="text-foreground">Dining Out</span> — ₹6,000</div>
+                </div>
+              </div>
+              <p className="text-[11px]">
+                Spending rolls up automatically into the group total. Only top-level lines count toward 100% of your income.
+              </p>
+            </div>
+          ) : null}
+        </div>
         {formError && <p role="alert" className="text-xs text-destructive">{formError}</p>}
         {drafts.map((draft, draftIndex) => {
           const parent = draft.parentId ? draftById.get(draft.parentId) : undefined;
-          const childCount = draft.id ? drafts.filter((entry) => entry.parentId === draft.id).length : 0;
+          const childDrafts = draft.id ? drafts.filter((entry) => entry.parentId === draft.id) : [];
+          const childCount = childDrafts.length;
+          const childTargetSum = childDrafts.reduce((sum, entry) => {
+            const parsed = Number.parseFloat(entry.target);
+            return sum + (Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
+          }, 0);
+          const ownTarget = Number.parseFloat(draft.target);
+          const hasOwnTarget = Number.isFinite(ownTarget) && ownTarget > 0;
+          const subLinesExceed = hasOwnTarget && childTargetSum > ownTarget;
           return (
-          <div key={draft.key} className={cn('space-y-2 rounded-sm border border-border p-2.5', parent && 'ml-4 border-dashed')}>
+          <div
+            key={draft.key}
+            className={cn(
+              'space-y-2 rounded-sm border border-border p-2.5 transition-colors',
+              parent && 'ml-5 border-l-2 border-l-primary/45 bg-surface/40',
+              childCount > 0 && 'border-primary/30 bg-primary/[0.03]',
+            )}
+          >
             {parent ? (
-              <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">
-                Sub-line of {parent.label.trim() || 'group'} · counts inside the group budget (not separately toward 100%)
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-muted-foreground">
+                  Sub-line of <span className="text-foreground">{parent.label.trim() || 'group'}</span> · uses parent&apos;s share
+                </p>
+                <button
+                  type="button"
+                  onClick={() => promoteToRoot(draft.key)}
+                  className="text-[11px] font-medium text-primary-strong hover:underline"
+                >
+                  Move to top level
+                </button>
+              </div>
             ) : childCount > 0 ? (
-              <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-primary-strong">
-                Group with {childCount} sub-line{childCount === 1 ? '' : 's'} · rolls up sub-lines + any direct accounts or categories below
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="mono text-[9.5px] uppercase tracking-[0.1em] text-primary-strong">
+                  Group · {childCount} sub-line{childCount === 1 ? '' : 's'}
+                </p>
+                <span className={cn('mono text-[10.5px] tabular-nums', subLinesExceed ? 'text-amber-400' : 'text-muted-foreground')}>
+                  {hasOwnTarget
+                    ? `Sub-lines: ₹${childTargetSum.toLocaleString('en-IN')} / ₹${ownTarget.toLocaleString('en-IN')}${subLinesExceed ? ' (exceeds limit)' : ''}`
+                    : childTargetSum > 0
+                      ? `Auto-sums to ₹${childTargetSum.toLocaleString('en-IN')}`
+                      : 'Leave ₹0 to auto-sum sub-lines'}
+                </span>
+              </div>
             ) : null}
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1 space-y-1">
@@ -1238,7 +1364,7 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {plan.mode !== 'FIXED' ? (
+              {plan.mode !== 'FIXED' && !parent ? (
                 <Input
                   id={`plan-line-${draftIndex}-percent`}
                   inputMode="decimal"
@@ -1254,7 +1380,7 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
               <Input
                 id={`plan-line-${draftIndex}-target`}
                 inputMode="decimal"
-                placeholder="₹ fixed"
+                placeholder={parent ? '₹ sub-limit' : childCount > 0 ? '₹ group cap' : '₹ fixed'}
                 value={draft.target}
                 onChange={(event) => update(draft.key, { target: event.target.value })}
                 className="h-9 w-28 text-right text-[12.5px] tabular-nums"
@@ -1272,6 +1398,16 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
                 />
                 Roll over
               </label>
+              {!parent && drafts.length < 100 ? (
+                <button
+                  type="button"
+                  onClick={() => addSubLine(draft.key)}
+                  className="ml-auto inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[11px] font-medium text-primary-strong transition-colors hover:bg-primary/10"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  Add sub-line
+                </button>
+              ) : null}
               {draft.trackMode === 'CATEGORIES' && draft.categoryKeys.length > 0 ? (
                 <span className="mono inline-flex items-center gap-1 text-[10.5px] tabular-nums text-primary-strong">
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -1280,6 +1416,10 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
               ) : draft.accountIds.length > 1 ? (
                 <span className="mono text-[10.5px] tabular-nums text-muted-foreground">
                   {draft.accountIds.length} ledgers share one budget
+                </span>
+              ) : childCount > 0 && draft.accountIds.length === 0 && draft.categoryKeys.length === 0 ? (
+                <span className="text-[10.5px] text-muted-foreground">
+                  Folder only (tracks its sub-lines)
                 </span>
               ) : null}
             </div>
@@ -1429,6 +1569,14 @@ export function BudgetsTab() {
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [addingUnbudgeted, setAddingUnbudgeted] = useState<{ accountId: number; name: string; spentPaise: string } | null>(null);
   const [showAllUnbudgeted, setShowAllUnbudgeted] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroupCollapsed = (lineId: string) =>
+    setCollapsedGroups((cur) => {
+      const next = new Set(cur);
+      if (next.has(lineId)) next.delete(lineId);
+      else next.add(lineId);
+      return next;
+    });
 
   const plans = plansQuery.data ?? [];
   const plan = plans[0];
@@ -1513,14 +1661,26 @@ export function BudgetsTab() {
                     No lines yet. Add categories in the editor - percentages follow this month's income automatically.
                   </p>
                 ) : (
-                  plan.lines.map((line) => (
-                    <div key={line.id}>
-                      <LineRow line={line} depth={0} mode={plan.mode} onEdit={() => setEditing(plan)} />
-                      {line.children.map((child) => (
-                        <LineRow key={child.id} line={child} depth={1} mode={plan.mode} onEdit={() => setEditing(plan)} />
-                      ))}
-                    </div>
-                  ))
+                  plan.lines.map((line) => {
+                    const isExpanded = !collapsedGroups.has(line.id);
+                    return (
+                      <div key={line.id}>
+                        <LineRow
+                          line={line}
+                          depth={0}
+                          mode={plan.mode}
+                          expanded={isExpanded}
+                          onToggleExpand={() => toggleGroupCollapsed(line.id)}
+                          onEdit={() => setEditing(plan)}
+                        />
+                        {isExpanded
+                          ? line.children.map((child) => (
+                              <LineRow key={child.id} line={child} depth={1} mode={plan.mode} onEdit={() => setEditing(plan)} />
+                            ))
+                          : null}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </section>

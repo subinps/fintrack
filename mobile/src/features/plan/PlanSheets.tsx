@@ -17,7 +17,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../../design-system';
-import { radius, space } from '../../design-system/tokens';
+import { alpha, radius, space } from '../../design-system/tokens';
 import { useAddAccount, type Account } from '../../hooks/useQueries';
 import { useOptionalAuth } from '../../context/AuthContext';
 import {
@@ -220,6 +220,7 @@ export function PlanLinesSheet({
   const [drafts, setDrafts] = useState<EditableBudgetLine[]>([]);
   const [trackModes, setTrackModes] = useState<Record<string, 'ACCOUNTS' | 'CATEGORIES'>>({});
   const [step, setStep] = useState<'lines' | 'pickAccounts' | 'pickCategories'>('lines');
+  const [showGroupGuide, setShowGroupGuide] = useState(false);
   const [pickingKey, setPickingKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [createdAccounts, setCreatedAccounts] = useState<Account[]>([]);
@@ -352,6 +353,45 @@ export function PlanLinesSheet({
   }, [allActiveAccounts, search]);
 
   const activeDraft = drafts.find((d) => d.key === pickingKey) ?? null;
+
+  const makeLineUuid = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  };
+
+  const addSubLineToDraft = (parentKey: string) => {
+    let newKey = '';
+    setDrafts((cur) => {
+      const parentIdx = cur.findIndex((d) => d.key === parentKey);
+      if (parentIdx === -1) return cur;
+      const parent = cur[parentIdx];
+      const ensuredParentId = parent.id ?? makeLineUuid();
+      const updated = parent.id
+        ? [...cur]
+        : cur.map((d) => (d.key === parentKey ? { ...d, id: ensuredParentId } : d));
+      let insertAt = parentIdx + 1;
+      while (insertAt < updated.length && updated[insertAt].parentId === ensuredParentId) {
+        insertAt += 1;
+      }
+      const nextDraft: EditableBudgetLine = {
+        ...newLineDraft(),
+        id: makeLineUuid(),
+        parentId: ensuredParentId,
+        rollover: parent.rollover,
+      };
+      newKey = nextDraft.key;
+      updated.splice(insertAt, 0, nextDraft);
+      return updated;
+    });
+    if (newKey) {
+      setTrackModes((cur) => ({ ...cur, [newKey]: 'ACCOUNTS' }));
+    }
+  };
 
   const updateDraft = (key: string, patch: Partial<EditableBudgetLine>) => {
     setDrafts((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
@@ -569,6 +609,83 @@ export function PlanLinesSheet({
         </View>
       ) : (
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
+          {/* Collapsible visual guide explaining groups & sub-lines clearly */}
+          <Card padding={0}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showGroupGuide }}
+              onPress={() => setShowGroupGuide((cur) => !cur)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: space.md,
+                paddingVertical: space.sm + 2,
+                gap: space.sm,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2, flex: 1 }}>
+                <Ionicons name="layers-outline" size={16} color={colors.primary} />
+                <Text variant="label">How groups &amp; sub-lines work</Text>
+              </View>
+              <Ionicons
+                name={showGroupGuide ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={colors.mutedForeground}
+              />
+            </Pressable>
+            {showGroupGuide ? (
+              <View
+                style={{
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                  padding: space.md,
+                  gap: space.sm,
+                }}
+              >
+                <Text variant="caption" tone="muted">
+                  Split one big budget into smaller caps without double-counting:
+                </Text>
+                <View
+                  style={{
+                    backgroundColor: colors.surface,
+                    borderRadius: radius.sm,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.border,
+                    padding: space.sm + 2,
+                    gap: 4,
+                  }}
+                >
+                  <Text variant="caption" weight="600">
+                    Food &amp; Dining · {symbol}15,000{' '}
+                    <Text variant="caption" tone="muted">
+                      (or {symbol}0 to auto-sum)
+                    </Text>
+                  </Text>
+                  <View
+                    style={{
+                      marginLeft: space.md,
+                      paddingLeft: space.sm,
+                      borderLeftWidth: 2,
+                      borderLeftColor: alpha(colors.primary, 0.4),
+                      gap: 2,
+                    }}
+                  >
+                    <Text variant="caption" tone="muted">
+                      Groceries · {symbol}9,000
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      Dining Out · {symbol}6,000
+                    </Text>
+                  </View>
+                </View>
+                <Text variant="caption" tone="muted">
+                  Spending rolls up automatically. Only top-level lines count toward 100% of income.
+                </Text>
+              </View>
+            ) : null}
+          </Card>
+
           {overHundred ? (
             <Text variant="caption" tone="expense">
               Total percentage exceeds 100% ({Math.round(percentTotal * 10) / 10}%). Reduce a line before saving.
@@ -584,7 +701,15 @@ export function PlanLinesSheet({
               catKeys.length > 0
                 ? allActiveAccounts.filter((acc) => catKeys.includes(subTypeKeyOf(acc))).length
                 : 0;
-            const childCount = draft.id ? drafts.filter((d) => d.parentId === draft.id).length : 0;
+            const childDrafts = draft.id ? drafts.filter((d) => d.parentId === draft.id) : [];
+            const childCount = childDrafts.length;
+            const childTargetSum = childDrafts.reduce((sum, entry) => {
+              const parsed = Number.parseFloat(entry.target);
+              return sum + (Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
+            }, 0);
+            const ownTarget = Number.parseFloat(draft.target);
+            const hasOwnTarget = Number.isFinite(ownTarget) && ownTarget > 0;
+            const subLinesExceed = hasOwnTarget && childTargetSum > ownTarget;
             const parentDraft = draft.parentId ? drafts.find((d) => d.id === draft.parentId) ?? null : null;
             const parentName = parentDraft
               ? parentDraft.label.trim() ||
@@ -618,17 +743,34 @@ export function PlanLinesSheet({
                         borderLeftWidth: 3,
                         borderLeftColor: colors.primary,
                       }
-                    : null,
+                    : childCount > 0
+                      ? {
+                          borderColor: alpha(colors.primary, 0.35),
+                        }
+                      : null,
                 ]}
               >
                 <View style={styles.lineTopRow}>
-                  <Text variant="eyebrow" tone="muted" style={{ flex: 1 }}>
+                  <Text variant="eyebrow" tone={childCount > 0 ? 'primary' : 'muted'} style={{ flex: 1 }}>
                     {parentName
                       ? `SUB-LINE OF ${parentName.toUpperCase()}`
                       : childCount > 0
                         ? `GROUP ${idx + 1} · ${childCount} ${childCount === 1 ? 'SUB-LINE' : 'SUB-LINES'}`
                         : `LINE ${idx + 1}`}
                   </Text>
+                  {parentDraft ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Move line ${idx + 1} to top level`}
+                      onPress={() => updateDraft(draft.key, { parentId: null })}
+                      hitSlop={8}
+                      style={{ marginRight: space.sm }}
+                    >
+                      <Text variant="caption" color={colors.primaryStrong}>
+                        Top level
+                      </Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Remove line ${idx + 1}`}
@@ -639,9 +781,22 @@ export function PlanLinesSheet({
                   </Pressable>
                 </View>
                 {childCount > 0 ? (
-                  <Text variant="caption" tone="muted">
-                    Total rolls up its {childCount} {childCount === 1 ? 'sub-line' : 'sub-lines'} plus any direct ledgers or categories picked below. Leave empty to act as a group folder only.
-                  </Text>
+                  <View
+                    style={{
+                      paddingHorizontal: space.sm,
+                      paddingVertical: space.xs + 2,
+                      borderRadius: radius.xs,
+                      backgroundColor: subLinesExceed ? alpha(colors.warning, 0.14) : alpha(colors.primary, 0.08),
+                    }}
+                  >
+                    <Text variant="caption" color={subLinesExceed ? colors.warning : colors.foreground}>
+                      {hasOwnTarget
+                        ? `Sub-lines sum to ${symbol}${childTargetSum.toLocaleString(locale)} of ${symbol}${ownTarget.toLocaleString(locale)}${subLinesExceed ? ' (exceeds limit)' : ''}`
+                        : childTargetSum > 0
+                          ? `Group limit auto-sums from sub-lines: ${symbol}${childTargetSum.toLocaleString(locale)}`
+                          : 'Leave limit at 0 to auto-sum from sub-lines. Direct ledgers below are optional.'}
+                    </Text>
+                  </View>
                 ) : parentName ? (
                   <Text variant="caption" tone="muted">
                     Counts inside {parentName}&apos;s budget (does not add separately to 100%).
@@ -767,6 +922,31 @@ export function PlanLinesSheet({
                     thumbColor={colors.onPrimary}
                   />
                 </View>
+
+                {!parentDraft ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add sub-line under ${draft.label.trim() || `line ${idx + 1}`}`}
+                    onPress={() => addSubLineToDraft(draft.key)}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: space.xs,
+                      paddingVertical: space.xs + 2,
+                      borderRadius: radius.sm,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: alpha(colors.primary, 0.35),
+                      backgroundColor: alpha(colors.primary, 0.06),
+                      opacity: pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <Ionicons name="add-circle-outline" size={15} color={colors.primaryStrong} />
+                    <Text variant="caption" weight="600" color={colors.primaryStrong}>
+                      Add sub-line
+                    </Text>
+                  </Pressable>
+                ) : null}
               </Card>
             );
           })}
