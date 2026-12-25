@@ -10,6 +10,7 @@ import {
   ChartLegend,
   ChartPillHistogram,
   Chip,
+  ChipRow,
   Dialog,
   EmptyState,
   ListItem,
@@ -19,6 +20,7 @@ import {
   Sheet,
   Text,
   TextField,
+  effectiveFontScale,
   paceColor,
   useSnackbar,
   useTheme,
@@ -159,7 +161,8 @@ export function PlanLineAnalyticsSheet({
   onEditLine: (line: PlanLineStatus) => void;
 }) {
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -559,7 +562,8 @@ export function EditPlanLineSheet({
   accounts: Account[];
   onClose: () => void;
 }) {
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
   const saveLines = useSavePlanLines(plan?.id ?? null);
@@ -881,7 +885,7 @@ export function EditPlanLineSheet({
                 <Text variant="eyebrow" tone="muted">
                   GROUP (OPTIONAL)
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+                <ChipRow fadeColor={colors.popover} contentContainerStyle={{ gap: space.xs }}>
                   <Chip
                     label="Top level"
                     compact
@@ -897,7 +901,7 @@ export function EditPlanLineSheet({
                       onPress={() => setParentId(group.id)}
                     />
                   ))}
-                </ScrollView>
+                </ChipRow>
                 <Text variant="caption" tone="muted">
                   {parentId === null
                     ? 'Standalone budget line counted directly in your plan total.'
@@ -1067,7 +1071,8 @@ export function PlanOverviewAnalyticsSheet({
   onSelectLine: (line: PlanLineStatus) => void;
 }) {
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
 
   const relevantTx = useMemo(() => {
     if (!plan) return [];
@@ -1157,7 +1162,7 @@ export function PlanOverviewAnalyticsSheet({
         ) : (
           <>
             <Card padding={space.lg} style={{ gap: space.sm }}>
-              <View style={styles.metricRow}>
+              <View style={[styles.metricRow, largeFont ? { flexDirection: 'column' } : null]}>
                 <View style={[styles.metricTile, { backgroundColor: colors.surfaceStrong }]}>
                   <Text variant="caption" tone="muted">
                     Spent
@@ -1282,7 +1287,8 @@ export function UnbudgetedAccountsSheet({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
   const saveLines = useSavePlanLines(plan?.id ?? null);

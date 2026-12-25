@@ -21,6 +21,7 @@ import {
   CalendarSheet,
   Card,
   Chip,
+  ChipRow,
   Dialog,
   ErrorState,
   IconButton,
@@ -1819,7 +1820,7 @@ export function EntryScreen({
                 <Text variant="eyebrow" tone="muted">
                   DATE
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                <ChipRow fadeColor={colors.card} contentContainerStyle={styles.chipRow}>
                   <Chip
                     label="Today"
                     compact
@@ -1839,7 +1840,7 @@ export function EntryScreen({
                     selected={date !== todayIso() && date !== yesterdayIso()}
                     onPress={openDatePicker}
                   />
-                </ScrollView>
+                </ChipRow>
               </View>
 
               <TextField
@@ -1851,7 +1852,7 @@ export function EntryScreen({
                 returnKeyType="done"
               />
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              <ChipRow fadeColor={colors.card} contentContainerStyle={styles.chipRow}>
                 <Chip
                   label={tagList.length > 0 ? `Tags (${tagList.length})` : '+ Tags'}
                   icon="pricetags-outline"
@@ -1868,7 +1869,7 @@ export function EntryScreen({
                     onPress={() => setShowJournal((v) => !v)}
                   />
                 ) : null}
-              </ScrollView>
+              </ChipRow>
 
               {showTags || tagList.length > 0 ? (
                 <View style={styles.tagSection}>
@@ -1916,7 +1917,7 @@ export function EntryScreen({
                   ) : null}
 
                   {suggestedTags.length > 0 ? (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                    <ChipRow fadeColor={colors.card} contentContainerStyle={styles.chipRow}>
                       {suggestedTags.map((tag) => (
                         <Chip
                           key={`sug-${tag}`}
@@ -1925,7 +1926,7 @@ export function EntryScreen({
                           onPress={() => setTagList((list) => (list.includes(tag) ? list : [...list, tag]))}
                         />
                       ))}
-                    </ScrollView>
+                    </ChipRow>
                   ) : null}
                 </View>
               ) : null}

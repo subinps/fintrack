@@ -14,6 +14,7 @@ import {
   SegmentedControl,
   SkeletonList,
   Text,
+  effectiveFontScale,
   useTheme,
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
@@ -150,7 +151,8 @@ function groupReportLines(
 
 export default function ReportsScreen() {
   const router = useRouter();
-  const { colors, locale, currency } = useTheme();
+  const { colors, locale, currency, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const [kind, setKind] = useState<Kind>('PNL');
   const [period, setPeriod] = useState<Period>('MONTH');
   const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
@@ -325,7 +327,7 @@ export default function ReportsScreen() {
               {new Date(pnl.data.to).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}
               {pnl.data.marginPercent !== null ? ` · ${formatPercent(pnl.data.marginPercent)} margin` : ''}
             </Text>
-            <View style={styles.summaryRow}>
+            <View style={[styles.summaryRow, largeFont ? { flexDirection: 'column' } : null]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Inspect income transactions"
@@ -418,7 +420,7 @@ export default function ReportsScreen() {
               value={decimalToMinor(balance.data.totalAssets) - decimalToMinor(balance.data.totalLiabilities)}
               size="display"
             />
-            <View style={styles.summaryRow}>
+            <View style={[styles.summaryRow, largeFont ? { flexDirection: 'column' } : null]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Inspect asset accounts"
@@ -529,7 +531,7 @@ export default function ReportsScreen() {
                 color={decimalToMinor(cash.data.net) >= 0n ? colors.income : colors.expense}
               />
             </Pressable>
-            <View style={styles.summaryRow}>
+            <View style={[styles.summaryRow, largeFont ? { flexDirection: 'column' } : null]}>
               <View style={[styles.summaryTile, { backgroundColor: colors.surfaceStrong }]}>
                 <Text variant="caption" tone="muted">
                   Opened

@@ -32,6 +32,7 @@ import {
   SkeletonList,
   StaggerView,
   Text,
+  effectiveFontScale,
   paceColor,
   useSnackbar,
   useTheme,
@@ -97,6 +98,7 @@ function HomeScreenContent() {
     locale,
     reduceMotion,
     screenWidth,
+    textScale,
     overviewRange: range,
     setOverviewRange: setRange,
     overviewLayout,
@@ -195,6 +197,7 @@ function HomeScreenContent() {
     };
   }, [accounts.isFetched, accounts.error, hasAccounts, router]);
   const compact = screenWidth < 360;
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   const hiddenSet = useMemo(() => new Set(overviewLayout.hidden), [overviewLayout.hidden]);
   const visibleOrder = useMemo(
     () => overviewLayout.order.filter((id) => !hiddenSet.has(id) && isOverviewCardAllowedByModules(id, enabledModules)),
@@ -291,7 +294,7 @@ function HomeScreenContent() {
           </Pressable>
         </View>
 
-        <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null]}>
+        <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null, largeFont ? { flexDirection: 'column' } : null]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="View asset accounts"
@@ -444,7 +447,7 @@ function HomeScreenContent() {
 
   const actionAndOnboarding = (
     <>
-      <View style={styles.quickActionRow}>
+      <View style={[styles.quickActionRow, largeFont ? { flexWrap: 'wrap' } : null]}>
         {quickActions.map((item) => (
           <Pressable
             key={item.id}
@@ -459,6 +462,7 @@ function HomeScreenContent() {
             }}
             style={({ pressed }) => [
               styles.quickTile,
+              largeFont ? { flexBasis: '47%', minWidth: '47%' } : null,
               {
                 backgroundColor: item.primary ? colors.primarySolid : colors.card,
                 borderColor: item.primary
@@ -487,9 +491,10 @@ function HomeScreenContent() {
               variant="caption"
               weight={item.primary ? '600' : '500'}
               color={item.primary ? colors.onPrimary : colors.foreground}
-              numberOfLines={1}
-              adjustsFontSizeToFit
+              numberOfLines={largeFont ? 2 : 1}
+              adjustsFontSizeToFit={!largeFont}
               minimumFontScale={0.86}
+              style={{ textAlign: 'center' }}
             >
               {item.label}
             </Text>
@@ -647,7 +652,7 @@ function HomeScreenContent() {
         }
       />
       <Card entering style={{ gap: space.md }}>
-        <View style={[styles.splitRow, compact ? { gap: space.sm } : null]}>
+        <View style={[styles.splitRow, compact ? { gap: space.sm } : null, largeFont ? { flexDirection: 'column' } : null]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Inspect this month income transactions"
@@ -672,7 +677,7 @@ function HomeScreenContent() {
             </Text>
             <Money value={flow.income} size="title" tone="income" compact />
           </Pressable>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          {!largeFont ? <View style={[styles.rule, { backgroundColor: colors.border }]} /> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Inspect this month expense transactions"
@@ -697,7 +702,7 @@ function HomeScreenContent() {
             </Text>
             <Money value={flow.expense} size="title" tone="expense" compact />
           </Pressable>
-          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          {!largeFont ? <View style={[styles.rule, { backgroundColor: colors.border }]} /> : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Inspect all transactions this month"

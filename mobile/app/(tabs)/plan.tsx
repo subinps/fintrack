@@ -24,6 +24,7 @@ import {
   SkeletonList,
   SubTabScene,
   Text,
+  effectiveFontScale,
   paceColor,
   useSnackbar,
   useTheme,
@@ -99,6 +100,7 @@ function PlanScreenContent() {
   const { isLocalMode } = useAuth();
   const { colors, currency, locale, privacy, reduceMotion, screenWidth, textScale } = useTheme();
   const compact = screenWidth < 360;
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   const snackbar = useSnackbar();
 
   const [tab, setTab] = useState<Tab>('BUDGETS');
@@ -298,7 +300,7 @@ function PlanScreenContent() {
               : `About ${fmt(safePerDay)} a day once budgets and bills are set aside`}
           </Text>
         </View>
-        <View style={styles.statGrid}>
+        <View style={[styles.statGrid, largeFont ? { flexDirection: 'column' } : null]}>
           {[
             {
               label: 'Liquid',
@@ -343,7 +345,7 @@ function PlanScreenContent() {
               }}
               style={({ pressed }) => [
                 styles.statTile,
-                textScale >= 1.3 ? { minWidth: 150 } : null,
+                largeFont ? { width: '100%' } : null,
                 {
                   backgroundColor: alpha(cell.tone, 0.08),
                   borderColor: alpha(cell.tone, 0.18),
@@ -524,7 +526,7 @@ function PlanScreenContent() {
                       />
                     </Pressable>
 
-                    <View style={styles.statGrid}>
+                    <View style={[styles.statGrid, largeFont ? { flexDirection: 'column' } : null]}>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Inspect plan income transactions"
@@ -534,7 +536,7 @@ function PlanScreenContent() {
                         }}
                         style={({ pressed }) => [
                           styles.statTile,
-                          textScale >= 1.3 ? { minWidth: 150 } : null,
+                          largeFont ? { width: '100%' } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
@@ -557,7 +559,7 @@ function PlanScreenContent() {
                         }}
                         style={({ pressed }) => [
                           styles.statTile,
-                          textScale >= 1.3 ? { minWidth: 150 } : null,
+                          largeFont ? { width: '100%' } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
@@ -584,7 +586,7 @@ function PlanScreenContent() {
                         }}
                         style={({ pressed }) => [
                           styles.statTile,
-                          textScale >= 1.3 ? { minWidth: 150 } : null,
+                          largeFont ? { width: '100%' } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),

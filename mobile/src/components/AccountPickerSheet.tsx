@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Chip,
+  ChipRow,
   KeyboardScrollProvider,
   ListItem,
   Sheet,
@@ -492,10 +493,8 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
             autoCorrect={false}
           />
           {!types || types.length > 1 ? (
-            <ScrollView
-              horizontal
-              keyboardShouldPersistTaps="always"
-              showsHorizontalScrollIndicator={false}
+            <ChipRow
+              fadeColor={colors.popover}
               contentContainerStyle={styles.filterRow}
               style={styles.filterScroll}
             >
@@ -509,7 +508,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
                   onPress={() => setTypeFilter(typeFilter === t ? 'ALL' : t)}
                 />
               ))}
-            </ScrollView>
+            </ChipRow>
           ) : null}
 
           <ScrollView

@@ -8,8 +8,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './ThemeProvider';
 import { SnackbarProvider } from './Snackbar';
+import { AppBar } from './AppBar';
 import { Button } from './Button';
-import { Chip } from './Chip';
+import { Chip, ChipRow, shouldWrapChips } from './Chip';
 import { Dialog } from './Dialog';
 import { Fab, FabMenu } from './Fab';
 import { ListItem } from './ListItem';
@@ -964,6 +965,36 @@ describe('UI rendering and native interaction components', () => {
 
     expect(floatingClearance.stack).toBeGreaterThanOrEqual(96);
     expect(floatingClearance.tab).toBeGreaterThanOrEqual(96);
+  });
+
+  it('wraps ChipRow at 360px or 200% font scale and allows 2-line AppBar titles', async () => {
+    const scaleSpy = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    try {
+      expect(shouldWrapChips(1, 412)).toBe(false);
+      expect(shouldWrapChips(1, 360)).toBe(true);
+      expect(shouldWrapChips(2.0, 412)).toBe(true);
+
+      scaleSpy.mockReturnValue(2.0);
+      expect(shouldWrapChips(1, 412)).toBe(true);
+      const { getByText } = wrap(
+        <>
+          <AppBar title="Very Long Account Management Heading That Must Wrap" />
+          <ChipRow>
+            <Chip label="All" compact />
+            <Chip label="Income" compact />
+            <Chip label="Expense" compact />
+          </ChipRow>
+          <Money value={123456789n} size="title" />
+        </>,
+      );
+
+      await waitFor(() => {
+        const heading = getByText('Very Long Account Management Heading That Must Wrap');
+        expect(heading.props.numberOfLines).toBe(2);
+      });
+    } finally {
+      scaleSpy.mockRestore();
+    }
   });
 
   it('renders SwipeableRow with rowKey recycling and Sheet with modal accessibility', async () => {

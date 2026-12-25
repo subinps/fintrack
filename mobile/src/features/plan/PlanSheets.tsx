@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Chip,
+  ChipRow,
   Dialog,
   ListItem,
   SegmentedControl,
@@ -1821,13 +1822,13 @@ export function GoalFormSheet({
             <Text variant="eyebrow" tone="muted">
               TARGET DATE (OPTIONAL)
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <ChipRow fadeColor={colors.popover} contentContainerStyle={styles.chipRow}>
               <Chip label="3 months" compact onPress={() => setMonthsOut(3)} />
               <Chip label="6 months" compact onPress={() => setMonthsOut(6)} />
               <Chip label="1 year" compact onPress={() => setMonthsOut(12)} />
               <Chip label="3 years" compact onPress={() => setMonthsOut(36)} />
               {targetDate ? <Chip label="Clear" icon="close" compact onPress={() => setTargetDate('')} /> : null}
-            </ScrollView>
+            </ChipRow>
             <TextField
               placeholder="YYYY-MM-DD"
               value={targetDate}

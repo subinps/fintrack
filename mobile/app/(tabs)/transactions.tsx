@@ -11,6 +11,7 @@ import {
   CalendarSheet,
   Card,
   Chip,
+  ChipRow,
   EmptyState,
   ErrorState,
   Fab,
@@ -25,6 +26,7 @@ import {
   SwipeableRow,
   Text,
   TextField,
+  effectiveFontScale,
   groupPosition,
   lockParentSwipe,
   parseLocalIsoDate,
@@ -88,10 +90,11 @@ function shortIso(iso: string, locale: string) {
 function ActivityScreenContent() {
   const router = useRouter();
   const params = useLocalSearchParams<{ view?: string }>();
-  const { colors, dark, shadow, currency, locale, screenWidth } = useTheme();
+  const { colors, dark, shadow, currency, locale, screenWidth, textScale } = useTheme();
   const { swipeNextTab, swipePrevTab } = useTabNavigation('transactions');
   const { height: windowHeight } = useWindowDimensions();
   const compact = screenWidth < 360;
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   const symbol = currencySymbol(currency, locale);
   const snackbar = useSnackbar();
 
@@ -419,10 +422,7 @@ function ActivityScreenContent() {
         />
       ) : null}
 
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="always"
-        showsHorizontalScrollIndicator={false}
+      <ChipRow
         onScrollBeginDrag={() => lockParentSwipe(500)}
         style={styles.filterStripScroll}
         contentContainerStyle={styles.chipRow}
@@ -520,11 +520,12 @@ function ActivityScreenContent() {
         {activeFilterCount > 0 || search ? (
           <Chip label="Clear" icon="close" compact onPress={resetAllFilters} />
         ) : null}
-      </ScrollView>
+      </ChipRow>
 
       <View
         style={[
           styles.summary,
+          largeFont ? { flexDirection: 'column', alignItems: 'stretch', gap: space.sm, paddingVertical: space.md } : null,
           {
             backgroundColor: colors.card,
             borderColor: alpha(colors.foreground, dark ? 0.1 : 0.06),
@@ -545,11 +546,11 @@ function ActivityScreenContent() {
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
         />
-        <Stat label="IN" value={flow.income} tone={colors.income} />
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <Stat label="OUT" value={flow.expense} tone={colors.expense} />
-        <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <Stat label="NET" value={flow.net} tone={flow.net >= 0n ? colors.income : colors.expense} signed />
+        <Stat label="IN" value={flow.income} tone={colors.income} stacked={largeFont} />
+        {!largeFont ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
+        <Stat label="OUT" value={flow.expense} tone={colors.expense} stacked={largeFont} />
+        {!largeFont ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
+        <Stat label="NET" value={flow.net} tone={flow.net >= 0n ? colors.income : colors.expense} signed stacked={largeFont} />
       </View>
 
       {feed.isLoading ? (
@@ -776,7 +777,8 @@ const DayHeaderRow = React.memo(function DayHeaderRow({
   count: number;
   total: bigint;
 }) {
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   return (
     <View style={styles.dayHeader}>
       <View style={styles.dayLeft}>
@@ -815,7 +817,8 @@ const TransactionRow = React.memo(function TransactionRow({
   onRecurring: (id: number) => void;
   onDelete: (entry: Transaction) => void;
 }) {
-  const { colors, currency, locale } = useTheme();
+  const { colors, currency, locale, textScale } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   const entryKind = transactionKind(entry);
   const amount = transactionAmount(entry);
   const debits = entry.splits.filter((split) => split.account && BigInt(split.amount) > 0n);
@@ -891,7 +894,7 @@ const TransactionRow = React.memo(function TransactionRow({
               />
             </View>
             <View style={styles.rowMain}>
-              <Text variant="title" numberOfLines={1}>
+              <Text variant="title" numberOfLines={largeFont ? 2 : 1}>
                 {entry.description ||
                   (entryKind === 'EXPENSE'
                     ? debits[0]?.account?.name || 'Expense'
@@ -900,33 +903,58 @@ const TransactionRow = React.memo(function TransactionRow({
                       : debits[0]?.account?.name || credits[0]?.account?.name || 'Transaction')}
               </Text>
               <View style={styles.rowMetaLine}>
-                <Text variant="caption" tone="muted" numberOfLines={1} style={styles.rowFlow}>
+                <Text variant="caption" tone="muted" numberOfLines={largeFont ? 2 : 1} style={styles.rowFlow}>
                   {flowLabel}
                 </Text>
                 <SourceBadge source={entry.source} />
               </View>
-            </View>
-            <View style={styles.rowRight}>
-              <Text
-                variant="title"
-                tabular
-                color={entryKind === 'INCOME' ? colors.income : colors.foreground}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-              >
-                {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
-                  currency,
-                  locale,
-                  signed: true,
-                })}
-              </Text>
-              {entry.date.includes('T') ? (
-                <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.2 }}>
-                  {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
-                </Text>
+              {largeFont ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap', marginTop: 2 }}>
+                  <Text
+                    variant="title"
+                    tabular
+                    color={entryKind === 'INCOME' ? colors.income : colors.foreground}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                  >
+                    {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
+                      currency,
+                      locale,
+                      signed: true,
+                    })}
+                  </Text>
+                  {entry.date.includes('T') ? (
+                    <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.2 }}>
+                      {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
             </View>
+            {!largeFont ? (
+              <View style={styles.rowRight}>
+                <Text
+                  variant="title"
+                  tabular
+                  color={entryKind === 'INCOME' ? colors.income : colors.foreground}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.62}
+                >
+                  {formatPaise(entryKind === 'EXPENSE' ? -amount : amount, {
+                    currency,
+                    locale,
+                    signed: true,
+                  })}
+                </Text>
+                {entry.date.includes('T') ? (
+                  <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.2 }}>
+                    {new Date(entry.date).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
           </Pressable>
         </View>
@@ -935,10 +963,22 @@ const TransactionRow = React.memo(function TransactionRow({
   );
 });
 
-function Stat({ label, value, tone, signed }: { label: string; value: bigint; tone: string; signed?: boolean }) {
+function Stat({
+  label,
+  value,
+  tone,
+  signed,
+  stacked = false,
+}: {
+  label: string;
+  value: bigint;
+  tone: string;
+  signed?: boolean;
+  stacked?: boolean;
+}) {
   const { currency, locale, screenWidth } = useTheme();
   return (
-    <View style={[styles.stat, screenWidth < 360 ? { paddingHorizontal: space.sm } : null]}>
+    <View style={[stacked ? styles.statStacked : styles.stat, !stacked && screenWidth < 360 ? { paddingHorizontal: space.sm } : null]}>
       <View style={styles.statLabelRow}>
         <View style={[styles.statDot, { backgroundColor: tone }]} />
         <Text variant="eyebrow" tone="muted">
@@ -951,7 +991,7 @@ function Stat({ label, value, tone, signed }: { label: string; value: bigint; to
         color={tone}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        minimumFontScale={0.62}
       >
         {formatPaise(value, { currency, locale, signed, compact: true })}
       </Text>
@@ -976,6 +1016,14 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
   },
   stat: { flex: 1, minWidth: 0, paddingHorizontal: space.md, gap: 3 },
+  statStacked: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.lg,
+    gap: space.sm,
+  },
   statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   statDot: { width: 6, height: 6, borderRadius: 3 },
   divider: { width: 1, height: 28 },

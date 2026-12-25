@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, effectiveFontScale } from './Text';
 import { alpha, motion, radius, resolveSelectedIcon, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
@@ -170,4 +171,124 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   trailingText: { letterSpacing: 0 },
+  chipRowScrollWrap: {
+    position: 'relative',
+    flexGrow: 0,
+  },
+  chipRowContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    paddingRight: space.xl,
+  },
+  chipRowWrapped: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.xs + 2,
+  },
+  edgeFadeLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 18,
+  },
+  edgeFadeRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 24,
+  },
 });
+
+export function shouldWrapChips(
+  textScale: number,
+  screenWidth: number,
+  wrapBelowWidth = 380,
+): boolean {
+  return effectiveFontScale(textScale) >= 1.5 || screenWidth < wrapBelowWidth;
+}
+
+/**
+ * Chip strip that wraps into multiple lines at large font scales (>= 1.5x) or narrow widths
+ * so options never clip off-screen, and renders left/right scroll edge fades when scrolled
+ * horizontally on wider screens.
+ */
+export function ChipRow({
+  children,
+  style,
+  contentContainerStyle,
+  fadeColor,
+  forceWrap = false,
+  wrapBelowWidth = 380,
+  onScrollBeginDrag,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  fadeColor?: string;
+  forceWrap?: boolean;
+  wrapBelowWidth?: number;
+  onScrollBeginDrag?: () => void;
+}) {
+  const { colors, textScale, screenWidth } = useTheme();
+  const wrap = forceWrap || shouldWrapChips(textScale, screenWidth, wrapBelowWidth);
+  const [viewportW, setViewportW] = useState(0);
+  const [contentW, setContentW] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
+
+  if (wrap) {
+    return (
+      <View style={[styles.chipRowWrapped, style, contentContainerStyle]}>
+        {children}
+      </View>
+    );
+  }
+
+  const base = fadeColor ?? colors.background;
+  const showLeftFade = scrollX > 4;
+  const showRightFade = contentW === 0 || viewportW === 0 ? true : scrollX + viewportW < contentW - 4;
+
+  return (
+    <View
+      style={[styles.chipRowScrollWrap, style]}
+      onLayout={(event) => {
+        const w = Math.round(event.nativeEvent.layout.width);
+        if (w !== viewportW) setViewportW(w);
+      }}
+    >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="always"
+        onScrollBeginDrag={onScrollBeginDrag}
+        onContentSizeChange={(w) => setContentW(Math.round(w))}
+        onScroll={(event) => setScrollX(Math.round(event.nativeEvent.contentOffset.x))}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.chipRowContent, contentContainerStyle]}
+      >
+        {children}
+      </ScrollView>
+      {showLeftFade ? (
+        <LinearGradient
+          colors={[base, alpha(base, 0)]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          pointerEvents="none"
+          style={styles.edgeFadeLeft}
+        />
+      ) : null}
+      {showRightFade ? (
+        <LinearGradient
+          colors={[alpha(base, 0), base]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          pointerEvents="none"
+          style={styles.edgeFadeRight}
+        />
+      ) : null}
+    </View>
+  );
+}

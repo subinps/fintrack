@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, effectiveFontScale } from './Text';
 import { radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
 
@@ -35,12 +35,14 @@ export function AppBar({
   border = false,
   style,
 }: AppBarProps) {
-  const { colors } = useTheme();
+  const { colors, textScale, screenWidth } = useTheme();
+  const allowTwoLineTitle = effectiveFontScale(textScale) >= 1.5 || screenWidth < 360;
 
   return (
     <View
       style={[
         styles.bar,
+        allowTwoLineTitle ? { paddingVertical: space.xs } : null,
         {
           backgroundColor: colors.background,
           borderBottomColor: border ? colors.border : 'transparent',
@@ -72,12 +74,17 @@ export function AppBar({
         {center ?? (
           <>
             {title ? (
-              <Text variant="h2" numberOfLines={1}>
+              <Text
+                variant="h2"
+                numberOfLines={allowTwoLineTitle ? 2 : 1}
+                adjustsFontSizeToFit={!allowTwoLineTitle}
+                minimumFontScale={0.84}
+              >
                 {title}
               </Text>
             ) : null}
             {subtitle ? (
-              <Text variant="caption" tone="muted" numberOfLines={1}>
+              <Text variant="caption" tone="muted" numberOfLines={allowTwoLineTitle ? 2 : 1}>
                 {subtitle}
               </Text>
             ) : null}
