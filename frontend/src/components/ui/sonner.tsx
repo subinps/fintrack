@@ -1,7 +1,6 @@
 import {
   CircleCheck,
   Info,
-  LoaderCircle,
   OctagonX,
   TriangleAlert,
 } from "lucide-react"
@@ -25,11 +24,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
       mobileOffset={{ bottom: 84, left: 12, right: 12 }}
       className="toaster group"
       icons={{
-        success: <CircleCheck className="h-4 w-4 text-success" />,
+        success: <CircleCheck className="ft-toast-check-pop h-4 w-4 text-success" />,
         info: <Info className="h-4 w-4 text-primary" />,
         warning: <TriangleAlert className="h-4 w-4 text-warning" />,
         error: <OctagonX className="h-4 w-4 text-destructive" />,
-        loading: <LoaderCircle className="h-4 w-4 animate-spin text-primary" />,
+        loading: (
+          <span className="ft-spark-bars scale-75" aria-hidden="true">
+            <span className="ft-spark-bar" style={{ animationDelay: "0ms" }} />
+            <span className="ft-spark-bar" style={{ animationDelay: "120ms" }} />
+            <span className="ft-spark-bar" style={{ animationDelay: "240ms" }} />
+          </span>
+        ),
       }}
       toastOptions={{
         duration: 4200,

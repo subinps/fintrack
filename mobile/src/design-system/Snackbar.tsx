@@ -1,7 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeOutDown,
+  ZoomIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
@@ -16,6 +24,37 @@ export interface SnackOptions {
   tone?: 'default' | 'income' | 'expense';
   icon?: keyof typeof Ionicons.glyphMap;
   duration?: number;
+}
+
+function SnackCountdownBar({
+  color,
+  duration,
+  reduceMotion,
+}: {
+  color: string;
+  duration: number;
+  reduceMotion: boolean;
+}) {
+  const progress = useSharedValue(1);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = 1;
+    progress.value = withTiming(0, { duration, easing: Easing.linear });
+  }, [duration, progress, reduceMotion]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleX: progress.value }],
+  }));
+
+  return (
+    <View style={styles.progressTrack} pointerEvents="none">
+      <Animated.View style={[styles.progressFill, { backgroundColor: color }, barStyle]} />
+    </View>
+  );
 }
 
 interface SnackContextValue {
@@ -95,7 +134,18 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
         >
           <View style={styles.row}>
             {current.icon || current.tone ? (
-              <Ionicons name={current.icon ?? 'information-circle'} size={18} color={accent} />
+              <Animated.View
+                key={`${current.message}-${current.tone ?? 'default'}`}
+                entering={
+                  reduceMotion
+                    ? undefined
+                    : current.tone === 'income'
+                      ? ZoomIn.springify().damping(13).stiffness(320)
+                      : undefined
+                }
+              >
+                <Ionicons name={current.icon ?? 'information-circle'} size={18} color={accent} />
+              </Animated.View>
             ) : null}
             <Text variant="body" style={styles.message} numberOfLines={2}>
               {current.message}
@@ -118,6 +168,12 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
               </Pressable>
             ) : null}
           </View>
+          <SnackCountdownBar
+            key={`bar-${current.message}-${current.duration ?? 4200}`}
+            color={accent}
+            duration={current.duration ?? 4200}
+            reduceMotion={reduceMotion}
+          />
         </Animated.View>
       ) : null}
     </SnackContext.Provider>
@@ -138,10 +194,25 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
+    overflow: 'hidden',
     zIndex: 50,
     elevation: 24,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   message: { flex: 1 },
   action: { paddingVertical: space.xs, paddingHorizontal: space.xs },
+  progressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2.5,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    width: '100%',
+    opacity: 0.72,
+    transformOrigin: 'left center',
+  },
 });

@@ -10,7 +10,7 @@ const buttonVariants = cva(
     "transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
     "disabled:pointer-events-none disabled:opacity-45",
-    "active:translate-y-px active:scale-[0.99]",
+    "active:translate-y-px active:scale-[0.97]",
     "[&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:stroke-[2]",
   ].join(" "),
   {
@@ -53,17 +53,42 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
   VariantProps<typeof buttonVariants> {
   asChild?: boolean
+  loading?: boolean
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, loading = false, disabled, children, ...props }, ref) => {
     const Comp = asChild ? Slot : "button"
+    if (asChild) {
+      return (
+        <Comp
+          className={cn(buttonVariants({ variant, size, className }))}
+          ref={ref}
+          {...props}
+        >
+          {children}
+        </Comp>
+      )
+    }
     return (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
         {...props}
-      />
+      >
+        {loading ? (
+          <span className="ft-spark-bars scale-75" aria-hidden="true">
+            <span className="ft-spark-bar" style={{ animationDelay: "0ms" }} />
+            <span className="ft-spark-bar" style={{ animationDelay: "110ms" }} />
+            <span className="ft-spark-bar" style={{ animationDelay: "220ms" }} />
+            <span className="ft-spark-bar" style={{ animationDelay: "330ms" }} />
+          </span>
+        ) : (
+          children
+        )}
+      </Comp>
     )
   }
 )

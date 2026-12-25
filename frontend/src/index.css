@@ -906,13 +906,34 @@
     animation: ft-caption-in 260ms ease-out;
   }
 
+  /* Springy checkmark pop on success confirmations (inspired by CRED 1621499982) */
+  @keyframes ft-check-pop {
+    0% {
+      transform: scale(0.55) rotate(-12deg);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.16) rotate(3deg);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1) rotate(0deg);
+      opacity: 1;
+    }
+  }
+
+  .ft-toast-check-pop {
+    animation: ft-check-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ft-loader-glow,
     .ft-loader-orbit-outer,
     .ft-loader-orbit-inner,
     .ft-loader-coin,
     .ft-spark-bar,
-    .ft-loader-caption {
+    .ft-loader-caption,
+    .ft-toast-check-pop {
       animation: none;
     }
 

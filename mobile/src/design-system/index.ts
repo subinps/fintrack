@@ -15,6 +15,7 @@ export * from './Sheet';
 export * from './Portal';
 export * from './Dialog';
 export * from './Snackbar';
+export * from './SparkPulse';
 export * from './Skeleton';
 export * from './States';
 export * from './NeedsServer';

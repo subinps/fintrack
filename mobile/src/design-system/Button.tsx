@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   PressableProps,
   StyleProp,
@@ -11,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
+import { SparkPulse } from './SparkPulse';
 import { Text } from './Text';
 import { hit, motion, radius, space } from './tokens';
 import { selectionHaptic } from '../lib/haptics';
@@ -142,7 +142,7 @@ export function Button({
         {...rest}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={effectiveFg} />
+          <SparkPulse size={size === 'sm' ? 'sm' : 'md'} color={effectiveFg} />
         ) : (
           <View style={styles.row}>
             {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={effectiveFg} /> : null}
