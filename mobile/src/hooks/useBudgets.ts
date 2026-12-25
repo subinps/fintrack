@@ -10,6 +10,10 @@ export interface BudgetItemStatus {
   name: string;
   accountId: number | null;
   accountName: string | null;
+  accountIds?: number[];
+  accountNames?: string[];
+  categoryKeys?: string[];
+  categoryNames?: string[];
   tag: string | null;
   amountPaise: string;
   percent: number | null;
@@ -125,6 +129,8 @@ export interface BudgetTemplate {
 export type BudgetItemPayload = {
   name?: string | null;
   accountId?: number | null;
+  accountIds?: number[];
+  categoryKeys?: string[];
   tag?: string | null;
   amountPaise?: string;
   percent?: number | null;

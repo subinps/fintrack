@@ -45,19 +45,19 @@ export const PAGE_HELP = {
     title: 'How budget plans & envelopes work',
     guideHref: '/guide#budget-plans',
     steps: [
-      'Budget plans split your monthly or periodic income across categories by percentage (total <= 100%) or fixed limits.',
-      'Rollover optionally carries unused budget into the next period up to your configured cap; warnings alert at 50%, 80%, and 100%.',
-      'Weekly income tracking splits uneven paydays across weeks, while Classic Envelopes cap individual expense accounts or tags.',
+      'Create one or more Budget Plans (Monthly, Trip, Yearly) and switch between them above the dial. Split income by percentage (total <= 100%) or fixed caps.',
+      'Nest sub-lines under a parent group without double-counting: leave a parent empty (₹0) to auto-sum its children, or attach parent accounts and sub-lines filter to those accounts by default (+ Show all toggle).',
+      'Tap Unbudgeted to inspect uncovered expense accounts and create a budget line directly, or tap any category/line to view matching transactions and edit individually.',
     ],
-    tip: 'Use percentage plans when income varies, and fixed limits or envelopes for recurring rent and utilities.',
+    tip: 'Only top-level lines count toward 100% of income. Classic Envelopes cap individual expense categories or tags.',
   },
   goals: {
     title: 'How goals work',
     guideHref: '/guide#goals',
     steps: [
-      'A goal holds a target amount and optional target date.',
-      'Linking a savings or asset account derives progress directly from its real balance - contributing creates a real transfer rather than duplicate numbers.',
-      'Unlinked goals track standalone contributions for savings held outside fynd.money.',
+      'A goal holds a target amount and optional target date (showing clean same-month pacing like "This month").',
+      'Linking a savings or asset account derives progress directly from its real balance; contributing creates a double-entry transfer and asks for confirmation if cash/bank drops below ₹0.',
+      'Unlinked goals track standalone manual contributions in goal history for savings held outside fynd.money.',
     ],
     tip: 'Setting a target date calculates the required monthly savings pace automatically.',
   },
@@ -65,21 +65,21 @@ export const PAGE_HELP = {
     title: 'In-House fynd.money AI Agent',
     guideHref: '/guide#ai-assistant',
     steps: [
-      'Choose any supported AI provider (Google Gemini, OpenAI, Anthropic Claude, or any OpenAI-compatible URL like OpenRouter, Groq, DeepSeek, or local Ollama) and paste your own API key.',
-      'Ask the assistant to record expenses, look up accounts, check safe-to-spend, or summarize net worth - it calls fynd.money’s live MCP tools directly.',
-      'Keep "Ask for approval card first" enabled to review every write action before it creates a Draft or posts to your books.',
+      'Pick a provider (Google Gemini first, OpenRouter second, NVIDIA NIM, OpenAI, Anthropic Claude, or any custom endpoint like Ollama). Saved keys sync AES-256-GCM encrypted across web and mobile.',
+      'Ask the assistant to record expenses, scan receipt photos, check safe-to-spend, or inspect net worth; drafts wait for your approval and overdrafts confirm cleanly inside chat.',
+      'Each completed/drafted turn updates history status automatically and starts a fresh chat next time to save context, with Clear History and expandable error diagnostics on failure.',
     ],
-    tip: 'Your API key is kept only in browser storage and is wiped automatically when you sign out or delete your account.',
+    tip: 'Keep "Ask for approval card first" enabled to review every write action before it creates a Draft or posts to your books.',
   },
   'connect-ai': {
     title: 'Connect an AI assistant via MCP',
     guideHref: '/guide#mcp',
     steps: [
-      'Sign in via MCP OAuth 2.1 (Password or Google Sign-In) directly from supported clients like Claude or Cursor, or create a Personal Access Token (PAT) here.',
-      'Control write safety with Draft mode (entries wait for your review) or Direct mode, plus scopes and account allow-lists.',
-      'Every tool call is recorded in the MCP activity log, and audit logging can be toggled off anytime to save DB space.',
+      'Sign in via MCP OAuth 2.1 (Password or Google Sign-In) from ChatGPT/Muse/Claude, or create a Personal Access Token (PAT) verified with Password or 6-digit Email OTP.',
+      'Keep Compact mode on (~2.5K tokens via find_tools + call_tool, saving ~90% tokens) and restrict by 14 feature packs, Draft vs Direct mode, account allow-list, and expiry (including Never expires).',
+      'Every tool call is tracked in the MCP activity log, and read-tool auditing can be toggled off anytime while write intent logs stay active.',
     ],
-    tip: 'Start with Read-only or Draft write mode when connecting a new AI client.',
+    tip: 'Always keep 24×7 cloud agents like Muse in Draft write mode so real entries wait for your approval.',
   },
   profile: {
     title: 'Account, appearance & data safety',
@@ -262,9 +262,9 @@ export const FIELD_HELP = {
     example: '₹25,000 liquid − ₹8,000 remaining budget − ₹5,000 bills due = ₹12,000 Safe to Spend (about ₹400/day over 30 days).',
   },
   budgetPlansVsEnvelopes: {
-    label: 'Budget plans vs Envelopes',
-    guideHref: '/guide#budget-plans',
-    summary: 'Plans split total monthly income across categories by % or fixed rules. Envelopes set standalone period spending limits for specific expense accounts or tags.',
+    label: 'Income Budget Plans vs Category Envelopes',
+    guideHref: '/guide#budgets',
+    summary: 'Income Plans divide 100% of monthly income into nested groups and sub-lines (% or fixed). Category Envelopes are standalone cash-pot caps across multiple categories, accounts, or #tags that carry unspent funds forward (with an optional cap). Both can be renamed and edited anytime.',
   },
   personLedger: {
     label: 'Person ledger (GL)',
@@ -279,7 +279,11 @@ export const FIELD_HELP = {
   accountDeletion: {
     label: 'Delete account safely',
     guideHref: '/guide#security',
-    summary: 'Permanently erases your personal accounts, transactions, receipts, sessions, and local device caches - while transferring shared groups you own with other fynd.money users and disconnecting your profile so others keep their shared history.',
+    summary: 'Both reset and deletion verify with your Password (with Show Password toggle) or a 6-digit Email OTP (or Password only when self-hosting without SMTP).',
+    steps: [
+      'Reset financial data clears personal ledgers, transactions, budgets, and goals while keeping your login active.',
+      'Deleting your account erases personal accounts, transactions, receipts, sessions, synced AI keys, and local device caches while transferring shared groups you own with other fynd.money users so others keep their shared history.',
+    ],
   },
   netWorthCalc: {
     label: 'Net worth',

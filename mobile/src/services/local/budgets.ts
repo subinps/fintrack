@@ -13,6 +13,37 @@ import {
 } from './store';
 import { ApiError, accountBalance, assertLargeAmountConfirmed, postTransfer } from './ledger';
 import { createRecurringRule } from './recurring';
+import { categoryLabel, findCategoryDef, slugify } from '../../lib/categories';
+
+function normaliseKeys(keys: unknown): string[] {
+    if (!Array.isArray(keys)) return [];
+    return [...new Set(keys.map((k) => slugify(String(k ?? ''))).filter(Boolean))];
+}
+
+function pinnedIdsOf(item: Pick<BudgetItemDoc, 'accountId' | 'accountIds'>): number[] {
+    const raw = [...(item.accountIds ?? []), ...(item.accountId ? [item.accountId] : [])];
+    return [...new Set(raw.filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+function resolveItemAccounts(
+    data: Db,
+    item: Pick<BudgetItemDoc, 'accountId' | 'accountIds' | 'categoryKeys'>,
+): number[] {
+    const resolved = new Set<number>(pinnedIdsOf(item));
+    const keys = normaliseKeys(item.categoryKeys);
+    if (keys.length > 0) {
+        const keySet = new Set(keys);
+        for (const account of data.accounts) {
+            if (!account.subType || resolved.has(account.id)) continue;
+            const rawKey = slugify(account.subType);
+            const canonical = findCategoryDef(account.type, account.subType)?.key;
+            if (keySet.has(rawKey) || (canonical && keySet.has(canonical))) {
+                resolved.add(account.id);
+            }
+        }
+    }
+    return [...resolved];
+}
 
 export type Pace = 'ON_TRACK' | 'WATCH' | 'OVER';
 
@@ -127,19 +158,24 @@ function txInRange(transaction: TransactionDoc, start: Date, endOrExclusive: Dat
 export function expenseFor(
     data: Db,
     range: { start: Date; end: Date; endExclusive?: Date },
-    filter: { accountId?: number | null; tag?: string | null },
+    filter: { accountId?: number | null; accountIds?: number[]; tag?: string | null },
 ) {
     const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
     const bound = range.endExclusive ?? range.end;
     const exclusive = Boolean(range.endExclusive);
+    const idSet = filter.accountIds?.length
+        ? new Set(filter.accountIds)
+        : filter.accountId
+          ? new Set([filter.accountId])
+          : null;
 
     return data.splits.reduce((total, split) => {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
         if (!transaction || !account) return total;
-        if (filter.accountId) {
-            if (account.id !== filter.accountId) return total;
+        if (idSet) {
+            if (!idSet.has(account.id)) return total;
         } else if (account.type !== 'EXPENSE') {
             return total;
         }
@@ -190,15 +226,17 @@ function itemLimit(_data: Db, item: BudgetItemDoc, budget: BudgetDoc, income: nu
 function upcomingFor(data: Db, item: BudgetItemDoc, range: { start: Date; end: Date; endExclusive?: Date }) {
     let total = 0;
     const bound = range.endExclusive?.getTime() ?? range.end.getTime();
+    const idSet = new Set(resolveItemAccounts(data, item));
+    if (idSet.size === 0) return 0;
     for (const occurrence of data.recurringOccurrences) {
         if (occurrence.status !== 'PENDING') continue;
         const due = new Date(occurrence.dueDate).getTime();
         if (due < range.start.getTime() || due > bound) continue;
         const rule = data.recurringRules.find((row) => row.id === occurrence.ruleId);
         if (!rule) continue;
-        if (item.accountId && rule.template.lines.some((line) => line.accountId === item.accountId)) {
-            total += rule.template.lines.filter((line) => line.accountId === item.accountId).reduce((sum, line) => sum + Math.abs(money(line.amountPaise)), 0);
-        }
+        total += rule.template.lines
+            .filter((line) => idSet.has(line.accountId))
+            .reduce((sum, line) => sum + Math.abs(money(line.amountPaise)), 0);
     }
     return total;
 }
@@ -216,11 +254,12 @@ function rolloverFor(data: Db, item: BudgetItemDoc, budget: BudgetDoc, bounds: {
         priorWindows.push({ start: prev.start, endExclusive: cursorEnd, end: new Date(cursorEnd.getTime() - 1) });
         cursorEnd = prev.start;
     }
+    const matchedIds = resolveItemAccounts(data, item);
     let total = 0;
     for (const win of priorWindows.reverse()) {
         const windowIncome = budget.type === 'PERCENT_INCOME' ? incomeFor(data, win) : 0;
         const windowLimit = itemLimit(data, item, budget, windowIncome);
-        const spent = expenseFor(data, win, { accountId: item.accountId, tag: item.tag });
+        const spent = matchedIds.length > 0 || item.tag ? expenseFor(data, win, { accountIds: matchedIds, tag: item.tag }) : 0;
         total = Math.min(cap, Math.max(0, total + (windowLimit || limit) - spent));
     }
     return Math.min(total, cap);
@@ -241,6 +280,10 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
         name: string;
         accountId: number | null;
         accountName: string | null;
+        accountIds: number[];
+        accountNames: string[];
+        categoryKeys: string[];
+        categoryNames: string[];
         tag: string | null;
         amountPaise: string;
         percent: number | null;
@@ -261,8 +304,15 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
     const seen = new Set<number>();
     const statusFor = (item: BudgetItemDoc, isChild: boolean): ItemStatus => {
         const limit = limitFor(item);
-        const spent = item.accountId || item.tag ? expenseFor(data, bounds, { accountId: item.accountId, tag: item.tag }) : 0;
-        seen.add(item.accountId ?? 0);
+        const pinnedIds = pinnedIdsOf(item);
+        const matchedIds = resolveItemAccounts(data, item);
+        const categoryKeys = normaliseKeys(item.categoryKeys);
+        const categoryNames = categoryKeys.map((k) => categoryLabel(k));
+        const matchedNames = matchedIds
+            .map((id) => data.accounts.find((a) => a.id === id)?.name)
+            .filter((n): n is string => Boolean(n));
+        const spent = matchedIds.length > 0 || item.tag ? expenseFor(data, bounds, { accountIds: matchedIds, tag: item.tag }) : 0;
+        for (const id of matchedIds) seen.add(id);
         const rollover = rolloverFor(data, item, budget, bounds, limit);
         const remaining = limit + rollover - spent;
         const percentUsed = limit > 0 ? Math.round((spent / limit) * 1000) / 10 : spent > 0 ? 100 : 0;
@@ -273,9 +323,17 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
         else if (percentUsed >= 85 || (elapsed > 0.1 && spent > limit * elapsed * 1.25 && percentUsed >= 60)) pace = 'WATCH';
         return {
             id: item.id,
-            name: item.name,
-            accountId: item.accountId ?? null,
-            accountName: item.accountId ? data.accounts.find((account) => account.id === item.accountId)?.name ?? null : null,
+            name:
+                item.name ||
+                (categoryNames.length > 0 ? categoryNames.join(', ') : '') ||
+                (matchedNames.length > 0 ? matchedNames.join(', ') : '') ||
+                (item.tag ? `#${item.tag}` : 'Unnamed'),
+            accountId: pinnedIds[0] ?? item.accountId ?? null,
+            accountName: matchedNames.length > 0 ? matchedNames.join(', ') : null,
+            accountIds: pinnedIds,
+            accountNames: matchedNames,
+            categoryKeys,
+            categoryNames,
             tag: item.tag ?? null,
             amountPaise: paise(limit),
             percent: item.percent ?? null,
@@ -359,18 +417,31 @@ function validateBudgetBody(body: Record<string, unknown>) {
 }
 
 function addItem(data: Db, budgetId: string, payload: Record<string, unknown>) {
-    const accountId = payload.accountId === undefined || payload.accountId === null || payload.accountId === '' ? null : Number(payload.accountId);
-    const linked = accountId !== null ? data.accounts.find((row) => row.id === accountId) : null;
-    if (accountId !== null && !linked) throw new ApiError(400, 'Unknown account');
+    const rawIds = [
+        ...(Array.isArray(payload.accountIds) ? payload.accountIds.map(Number) : []),
+        ...(payload.accountId === undefined || payload.accountId === null || payload.accountId === '' ? [] : [Number(payload.accountId)]),
+    ];
+    const accountIds = [...new Set(rawIds.filter((id) => Number.isInteger(id) && id > 0))];
+    for (const id of accountIds) {
+        if (!data.accounts.some((row) => row.id === id)) throw new ApiError(400, 'Unknown account');
+    }
+    const categoryKeys = normaliseKeys(payload.categoryKeys);
+    const firstLinked = accountIds[0] !== undefined ? data.accounts.find((row) => row.id === accountIds[0]) : null;
     const tag = payload.tag ? String(payload.tag).replace(/^#/, '').trim() : null;
     const rawName = String(payload.name ?? '').trim();
-    const name = rawName || linked?.name || (tag ? `#${tag}` : '');
+    const name =
+        rawName ||
+        (categoryKeys.length > 0 ? categoryKeys.map((k) => categoryLabel(k)).join(', ') : '') ||
+        firstLinked?.name ||
+        (tag ? `#${tag}` : '');
     if (!name) throw new ApiError(400, 'Give the item a name or link a category');
     const item: BudgetItemDoc = {
         id: nextKey('bi'),
         budgetId,
         name,
-        accountId,
+        accountId: accountIds[0] ?? null,
+        accountIds,
+        categoryKeys,
         tag: tag || null,
         amountPaise: payload.amountPaise === undefined || payload.amountPaise === null ? '0' : paise(payload.amountPaise as string),
         percent: payload.percent === undefined || payload.percent === null || payload.percent === '' ? null : Number(payload.percent),
@@ -446,7 +517,16 @@ export async function updateBudgetItem(budgetId: string, itemId: string, body: R
         const item = data.budgetItems.find((row) => row.id === itemId && row.budgetId === budgetId);
         if (!budget || !item) throw new ApiError(404, 'Budget item not found');
         if (body.name !== undefined) item.name = String(body.name).trim() || item.name;
-        if (body.accountId !== undefined) item.accountId = body.accountId === null || body.accountId === '' ? null : Number(body.accountId);
+        if (body.accountIds !== undefined || body.accountId !== undefined) {
+            const rawIds = [
+                ...(Array.isArray(body.accountIds) ? body.accountIds.map(Number) : []),
+                ...(body.accountId === undefined || body.accountId === null || body.accountId === '' ? [] : [Number(body.accountId)]),
+            ];
+            const accountIds = [...new Set(rawIds.filter((id) => Number.isInteger(id) && id > 0))];
+            item.accountIds = accountIds;
+            item.accountId = accountIds[0] ?? null;
+        }
+        if (body.categoryKeys !== undefined) item.categoryKeys = normaliseKeys(body.categoryKeys);
         if (body.tag !== undefined) item.tag = body.tag ? String(body.tag).replace(/^#/, '') : null;
         if (body.amountPaise !== undefined && body.amountPaise !== null) item.amountPaise = paise(body.amountPaise as string);
         if (body.percent !== undefined) item.percent = body.percent === null || body.percent === '' ? null : Number(body.percent);

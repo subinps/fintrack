@@ -14,6 +14,7 @@ import {
     type BudgetStatus,
     type ItemStatus,
 } from '../services/budgets';
+import { normaliseCategoryKeys } from '../services/budget-plans';
 
 const router = createAsyncRouter();
 
@@ -25,6 +26,8 @@ const typeSchema = z.enum(['FIXED', 'PERCENT_INCOME', 'ZERO_BASED', 'ENVELOPE'])
 const itemSchema = z.object({
     name: z.string().trim().min(1).max(80).nullish(),
     accountId: z.coerce.number().int().positive().nullish(),
+    accountIds: z.array(z.coerce.number().int().positive()).max(50).optional(),
+    categoryKeys: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
     tag: z.string().trim().min(1).max(40).nullish(),
     amountPaise: nonNegativePaiseSchema.optional(),
     percent: z.number().min(0).max(100).nullish(),
@@ -92,20 +95,30 @@ export const serialiseBudgetStatus = (status: BudgetStatus): Record<string, unkn
     items: status.items.map(serialiseItem),
 });
 
+function normaliseItemAccountIds(item: { accountId?: number | null; accountIds?: number[] }): number[] {
+    const ids = [...(item.accountIds ?? []), ...(item.accountId ? [item.accountId] : [])];
+    return [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+}
+
 function itemsData(items: z.infer<typeof itemSchema>[] | undefined) {
-    return (items ?? []).map((item) => ({
-        name: item.name ?? null,
-        accountId: item.accountId ?? null,
-        tag: item.tag ?? null,
-        amountPaise: BigInt(item.amountPaise ?? '0'),
-        percent: item.percent ?? null,
-        parentId: item.parentId ?? null,
-        alertAt: item.alertAt ?? [50, 80, 100],
-    }));
+    return (items ?? []).map((item) => {
+        const accountIds = normaliseItemAccountIds(item);
+        return {
+            name: item.name ?? null,
+            accountId: accountIds[0] ?? null,
+            accountIds,
+            categoryKeys: normaliseCategoryKeys(item.categoryKeys),
+            tag: item.tag ?? null,
+            amountPaise: BigInt(item.amountPaise ?? '0'),
+            percent: item.percent ?? null,
+            parentId: item.parentId ?? null,
+            alertAt: item.alertAt ?? [50, 80, 100],
+        };
+    });
 }
 
 async function assertAccountsOwned(userId: string, items: z.infer<typeof itemSchema>[] | undefined) {
-    const accountIds = Array.from(new Set((items ?? []).map((item) => item.accountId).filter((id): id is number => Boolean(id))));
+    const accountIds = Array.from(new Set((items ?? []).flatMap((item) => normaliseItemAccountIds(item))));
     if (accountIds.length === 0) return true;
     const owned = await prisma.account.count({ where: { userId, id: { in: accountIds } } });
     return owned === accountIds.length;
@@ -315,7 +328,7 @@ router.patch('/:id/items/:itemId', writeLimiter, async (req: AuthRequest, res) =
     const budget = await findBudget(req.user!.id, req.params.id);
     const item = budget?.items.find((entry) => entry.id === req.params.itemId);
     if (!budget || !item) return res.status(404).json({ error: 'Budget category not found', code: 'ITEM_NOT_FOUND' });
-    if (parsed.data.accountId !== undefined && !(await assertAccountsOwned(req.user!.id, [parsed.data as z.infer<typeof itemSchema>]))) {
+    if ((parsed.data.accountId !== undefined || parsed.data.accountIds !== undefined) && !(await assertAccountsOwned(req.user!.id, [parsed.data as z.infer<typeof itemSchema>]))) {
         return badRequest(res, 'That account does not belong to you', 'ACCOUNT_NOT_FOUND');
     }
     if (parsed.data.parentId && (parsed.data.parentId === item.id || !budget.items.some((entry) => entry.id === parsed.data.parentId))) {
@@ -333,11 +346,21 @@ router.patch('/:id/items/:itemId', writeLimiter, async (req: AuthRequest, res) =
         }
     }
 
+    const nextAccountIds =
+        parsed.data.accountIds !== undefined || parsed.data.accountId !== undefined
+            ? normaliseItemAccountIds({
+                  accountId: parsed.data.accountId,
+                  accountIds: parsed.data.accountIds,
+              })
+            : undefined;
+
     await prisma.budgetItem.update({
         where: { id: item.id },
         data: {
             name: parsed.data.name === undefined ? undefined : parsed.data.name,
-            accountId: parsed.data.accountId === undefined ? undefined : parsed.data.accountId,
+            accountId: nextAccountIds === undefined ? undefined : nextAccountIds[0] ?? null,
+            accountIds: nextAccountIds === undefined ? undefined : nextAccountIds,
+            categoryKeys: parsed.data.categoryKeys === undefined ? undefined : normaliseCategoryKeys(parsed.data.categoryKeys),
             tag: parsed.data.tag === undefined ? undefined : parsed.data.tag,
             amountPaise: parsed.data.amountPaise === undefined ? undefined : BigInt(parsed.data.amountPaise),
             percent: parsed.data.percent === undefined ? undefined : parsed.data.percent,
@@ -378,6 +401,8 @@ router.post('/:id/items/copy', writeLimiter, async (req: AuthRequest, res) => {
                     budgetId: target.id,
                     name: item.name,
                     accountId: item.accountId,
+                    accountIds: item.accountIds,
+                    categoryKeys: item.categoryKeys,
                     tag: item.tag,
                     amountPaise: item.amountPaise,
                     percent: item.percent,

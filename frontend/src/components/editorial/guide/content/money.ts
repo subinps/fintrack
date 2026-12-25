@@ -3,26 +3,25 @@ import type { GuideFeature } from '../types';
 export const MONEY_FEATURES: GuideFeature[] = [
   {
     id: 'budgets',
-    title: 'Budgets: give every rupee a limit',
+    title: 'Envelope budgets: give every category a cash pot',
     group: 'Everyday money',
-    eyebrow: 'Spending limits that watch themselves',
+    eyebrow: 'Standalone limits & rollover envelopes',
     intro: [
-      'A budget is a limit you set for a category or specific ledgers over a period, usually a month, for example ₹12,000 for Food. When you select a category, tracking is dynamic: any new ledger added under that category is tracked automatically, so a new “Zomato” ledger under Food counts towards the Food budget without editing anything.',
-      'Unlike a note in a diary, a budget updates itself from your transactions. It also knows whether you are spending faster than the month is passing: by the 15th of a 30-day month you should be near half, not 90%.',
-      'Budgets can roll over unused money to the next period, warn you at a chosen percentage, and appear as alerts in the notification bell, as push notifications on the phone and by email when your server has email settings.',
-      'A budget is only as good as its category: if it does not change when you record a spend, check you are posting to an expense category that the budget covers, and that the transaction is posted rather than a draft.',
+      'Think of an Envelope budget like keeping separate cash envelopes in a drawer: ₹8,000 in the "Dining Out" envelope, ₹15,000 in "Groceries", or ₹25,000 in a custom "Holiday" envelope. You can track one or multiple expense Categories dynamically (any new ledger like "Zomato" added under Food counts automatically), pick multiple specific Accounts, or filter by a #tag.',
+      'Unlike an Income Budget Plan (which splits 100% of your monthly salary into percentages or fixed lines), an Envelope budget works independently of how much you earned. If you turn on Rollover (Envelope mode) and only spend ₹6,800 of an ₹8,000 envelope, the leftover ₹1,200 carries into next month so you start with ₹9,200 (up to an optional rollover cap).',
+      'Both web (Budgets › Category Envelopes) and mobile (Plan tab) sync the same Envelope budgets. You can edit any budget’s name, reset period, rollover settings, or tracked categories/accounts anytime.',
     ],
     example:
-      'Food budget: ₹12,000 for December, alerts at the default 50%, 80% and 100%. By 18 December Meera has spent ₹7,800, 65% used while 58% of the month has passed. At ₹9,600 (80%) Fynd.Money sends a budget alert; she switches from eating out to cooking for the last week and finishes ₹400 under budget.',
-    requirement: 'At least one expense category and some transactions in it. Budgets look at posted transactions only, not drafts.',
+      'Dining Envelope: ₹8,000 for November with Rollover enabled (capped at ₹12,000) tracking the Food category (including Zomato and Swiggy). Meera spends ₹6,500 in November, so ₹1,500 carries forward into December for a ₹9,500 allowance. At 80% spent Fynd.Money alerts her; she cooks at home the last weekend and stays under.',
+    requirement: 'At least one category, account, or #tag. Envelopes count posted transactions only, never drafts.',
+    illustration: 'budgets-pace',
     facts: [
-      { label: 'Period', value: 'Weekly, Monthly (the default), Quarterly, Yearly or a Custom date range.' },
-      { label: 'Alert thresholds', value: 'Up to six percentages where an alert should fire; the defaults are 50%, 80% and 100% of the limit.' },
-      { label: 'Rollover', value: 'Optionally carry what is left (or what went over) into the next period.' },
-      { label: 'Progress at a glance', value: 'The card shows spent, remaining, percent used and how far through the period you are.' },
-      { label: 'Notifications', value: 'In-app bell, push on the phone, and email through the background budget-alert job when email is configured on your server.' },
-      { label: 'Safe to spend', value: 'The overview combines your remaining budgets with upcoming recurring bills to show what is genuinely free to spend.' },
-      { label: 'What counts', value: 'Only posted Expense transactions on categories (or ledgers inside them) that the budget covers. Transfers and income never count.' },
+      { label: 'Envelope vs Income Plan', value: 'Envelope budgets are standalone spending pots with optional rollover carry-forward. Income budget plans divide 100% of monthly income into nested groups and sub-lines. Use either or both together.' },
+      { label: 'Multi-select tracking', value: 'Each envelope bucket can track multiple dynamic Categories (auto-including new sub-ledgers), multiple specific Accounts, and/or an optional #tag.' },
+      { label: 'Reset periods', value: 'Weekly, Monthly (default), Quarterly, Yearly, or a Custom start/end date range.' },
+      { label: 'Rollover & cap', value: 'When enabled, unspent money adds to next period’s limit (optionally bounded by a Rollover cap so unused cash never balloons forever).' },
+      { label: 'Editable anytime', value: 'Rename the envelope, switch Weekly/Monthly/Yearly/Custom, toggle rollover, change caps, or add/edit buckets anytime on web and mobile.' },
+      { label: 'Safe to spend', value: 'Overview combines remaining budgets with upcoming recurring bills to show what is genuinely free to spend.' },
     ],
     diagram: {
       title: 'How a budget reacts to one transaction',
@@ -40,54 +39,38 @@ export const MONEY_FEATURES: GuideFeature[] = [
         headline: 'On the web',
         steps: [
           {
-            title: 'Step 1, Open Budgets and start a budget',
-            detail: 'Open Budgets from the main navigation and choose Add budget. A form opens with the current month already selected.',
+            title: 'Step 1, Open Budgets › Category Envelopes',
+            detail: 'Open Budgets from the top bar and scroll to Category Envelopes (right below Income Budget Plans), then click New envelope (or pick a starter template such as Envelope or 50/30/20).',
           },
           {
-            title: 'Step 2, Pick what the budget covers',
-            detail: 'Choose a category, for example Food. Every ledger under Food (including any Zomato or Swiggy ledger you added) is counted. If you prefer a single ledger inside a category, pick that ledger instead.',
+            title: 'Step 2, Pick multiple categories, accounts, or a #tag',
+            detail: 'Switch between Categories (dynamic multi-select that auto-includes new ledgers like Zomato under Food) and Accounts (multi-select any combination of bank, card, or expense ledgers). Optionally add a #tag filter.',
             links: [{ label: 'How categories group ledgers', id: 'accounts-categories' }],
           },
           {
-            title: 'Step 3, Enter the monthly limit',
-            detail: 'Type the amount, for example 12000 for Food. The budget card previews how much you have already spent this month against that number.',
+            title: 'Step 3, Set limit, reset period & rollover cap',
+            detail: 'Type your rupee limit, choose Weekly, Monthly, Quarterly, Yearly, or Custom dates, and leave Roll over unspent balance ticked for classic cash-envelope carry-forward (with an optional Rollover cap).',
           },
           {
-            title: 'Step 4, Set the alert thresholds',
-            detail: 'Choose the percentages at which you want an alert: the defaults are 50%, 80% and 100%, and you can keep up to six. Leave them as they are if you do not care to tune them.',
-          },
-          {
-            title: 'Step 5, Decide about rollover',
-            detail: 'Turn Rollover on if unspent money should carry into next month (and overspending should reduce next month’s allowance). Leave it off for a simple fresh monthly limit.',
-          },
-          {
-            title: 'Step 6, Save and watch the period',
-            detail: 'Save. The card shows spent, remaining, percentage and pace for the chosen month. Use the period selector to switch months or the weekly view to see the last 7 days.',
-            see: 'The bar is green when you are on pace, amber near the threshold and red when over. Each new posted expense in the category updates it immediately.',
-          },
-          {
-            title: 'Step 7, Edit or remove later',
-            detail: 'Open a budget and choose Edit to change the limit, threshold or rollover. Deleting a budget stops tracking from that point; the transactions themselves are untouched.',
+            title: 'Step 4, Edit name, period, or buckets anytime',
+            detail: 'Click the pencil icon on any Envelope card to rename the budget, change its reset period, or adjust rollover/cap. Click Edit on any bucket inside the envelope to add or remove tracked categories/accounts.',
+            see: 'The card shows spent, percentage, left this period, pace badge (On track / Watch / Over), and any rollover carried in.',
           },
         ],
         after:
-          'Budgets that cover several categories with income awareness are Budget plans. For a single category, this simple budget is all you need.',
+          'Want to divide 100% of your monthly income into nested groups and sub-lines instead? Use Income Budget Plans above Category Envelopes.',
       },
       mobile: {
         available: true,
         headline: 'On the phone',
         steps: [
           {
-            title: 'Open the Plan tab',
-            detail: 'Budgets are listed with progress bars. Tap one to see spent, remaining and what is left for the rest of the period.',
+            title: 'Open Plan › Budgets › + Envelope',
+            detail: 'Tap + and pick Envelope / category budget (or tap + Envelope). Switch between Categories (dynamic multi-select) and Specific accounts (multi-select), enter a limit, period, and rollover/cap.',
           },
           {
-            title: 'Add a budget',
-            detail: 'Tap +, choose the category and type the limit. Tap Save. Alerts arrive as push notifications once you allow notifications.',
-          },
-          {
-            title: 'Change or pause a budget',
-            detail: 'Tap a budget to edit its limit or alert percentage; swipe or use the menu to remove it.',
+            title: 'Inspect transactions & edit anytime',
+            detail: 'Tap any Envelope card to open its detail screen: tap the settings gear to rename or change period/rollover, tap + to add more multi-category/account buckets, or tap any bucket to view matching transactions.',
           },
         ],
       },
@@ -99,9 +82,10 @@ export const MONEY_FEATURES: GuideFeature[] = [
       { problem: 'A new bank ledger is not counted in my budget', fix: 'A budget on a category tracks every ledger under that category. A budget on one specific ledger only tracks that ledger, switch the budget to the category if you want all of them.' },
     ],
     faq: [
-      { question: 'Can one budget cover several categories?', answer: 'Budget plans group budgets (for example all Transport categories) under one income-aware plan; a simple budget targets one category.' },
-      { question: 'What happens if I go over?', answer: 'The bar turns red and you can see the overshoot. If rollover is on, the overspend reduces the next period’s allowance.' },
-      { question: 'Does a refund count against my budget?', answer: 'A refund recorded as Income under Refund does not reduce the category’s spending. If you want to net it, edit or delete the original expense instead.' },
+      { question: 'What is the difference between an Envelope budget and an Income budget plan?', answer: 'An Income budget plan looks at your total salary/income and divides 100% of it into top-level groups and sub-lines (e.g. 50% Needs, 30% Wants, 20% Savings). An Envelope budget is a standalone cash pot (e.g. ₹8,000 Dining, ₹25,000 Holiday) where unspent money carries forward into the next period regardless of income.' },
+      { question: 'Can one envelope bucket track multiple accounts or categories?', answer: 'Yes. Both web and mobile allow multi-selecting dynamic Categories (so new ledgers automatically track) and/or multiple specific Accounts, plus an optional #tag.' },
+      { question: 'Can I rename a budget or change its period after creating it?', answer: 'Yes. Click Edit plan (or the settings gear on mobile) on any Income Plan, or the pencil/settings icon on any Envelope budget to rename it or change period, mode, and rollover anytime.' },
+      { question: 'What happens to unused money in an Envelope?', answer: 'When rollover is enabled, positive leftover balance adds onto next period’s limit (up to your Rollover cap, if set). Overspending resets next period’s base rather than pushing carry-over negative.' },
       { question: 'What does “safe to spend” mean?', answer: 'It is your money left after remaining budget allowances and upcoming recurring bills are set aside, roughly what you can spend today without breaking a plan.' },
     ],
     related: [
@@ -129,10 +113,13 @@ export const MONEY_FEATURES: GuideFeature[] = [
     example:
       'Kavya earns about ₹80,000 a month. She makes a Percent plan for January with a parent line “Needs” and children Rent 25%, Groceries 15%, Bills 10%; a line “Wants, eating out” at 10%; and “Savings” at 20%. Small totals show ₹56,000 of ₹80,000 planned and ₹24,000 still unallocated. On the 20th the eating-out line is at 115% of its share, so the plan flags a warning for that line while Rent and Groceries stay green.',
     requirement: 'No transactions are needed to build the plan; its status fills in as you spend. A monthly income figure from your books makes the suggested amounts more useful.',
+    illustration: 'budget-plans-tree',
     facts: [
-      { label: 'Modes', value: 'Percent (line = % of income), Fixed (line = rupee target), Hybrid (each line can be either).' },
-      { label: 'Periods', value: 'Weekly, Monthly, Yearly or a Custom start and end date. Anchored to a month (for example 2026-01) so previous periods are kept for comparison.' },
-      { label: 'A line', value: 'A name, one or more expense categories or accounts it covers, and either a percentage or a rupee target. Up to 100 lines; lines can be nested under a parent.' },
+      { label: 'Modes & Multiple plans', value: 'Percent (line = % of income), Fixed (line = rupee target), or Hybrid. Create multiple plans (Monthly Household, Goa Trip, Yearly Fixed) and switch via the plan bar above the dial.' },
+      { label: 'Periods', value: 'Weekly, Monthly (the default), Yearly or a Custom start and end date. Anchored to a month (for example 2026-01) so previous periods are kept for comparison.' },
+      { label: 'Parent groups & Sub-lines', value: 'Up to 100 lines. Leave a parent empty (₹0) as a pure folder to auto-sum its sub-lines, or attach categories/accounts so sub-line pickers filter to only those accounts by default (+ Show all toggle). Zero double counting.' },
+      { label: 'Unbudgeted accounts view', value: 'Tap the "Unbudgeted" chip/button to inspect expense accounts not yet covered by any line and create a budget line for one directly.' },
+      { label: 'Per-line analytics & edits', value: 'Tap any budget line to inspect category/ledger spending breakdowns, charts, and matching transactions, or edit that single line cleanly.' },
       { label: 'Rollover', value: 'A plan default and per-line setting; a line may cap how much can carry over.' },
       { label: 'Comparison with past months', value: 'Shows how far through the period you are and how much of the income is allocated; the plan dial shows spent, target and remaining.' },
       { label: 'Warnings', value: 'Raised per line and month when a line crosses its warning levels (for example 80% and 100%). Acknowledge a warning to mark it as handled.' },
@@ -240,10 +227,12 @@ export const MONEY_FEATURES: GuideFeature[] = [
     example:
       'Veena wants ₹1,50,000 by 30 June for a wedding fund. She opens a separate bank account for it and links the goal. Every month-end she adds ₹15,000. After five months the goal shows 50% complete and a straight-line forecast of ₹1,80,000 by June, she can slow down or stop early.',
     requirement: 'A name and a target amount. Linking an account and a date are optional but make progress more useful.',
+    illustration: 'goals-linked',
     facts: [
-      { label: 'Target and date', value: 'Set the amount you need and, optionally, when you need it.' },
-      { label: 'Linked account', value: 'Point the goal at the account holding the money; contributions can move money there as a transfer.' },
-      { label: 'Contributions', value: 'Add any amount at any time, with a date and optional note.' },
+      { label: 'Target and date', value: 'Set the amount you need and, optionally, when you need it (including clear same-month pacing like "This month").' },
+      { label: 'Linked account', value: 'Point the goal at the account holding the money; contributions move money there as a real double-entry transfer.' },
+      { label: 'Contributions & history', value: 'Add any amount at any time, with a date and note. Goal history lists manual contributions alongside linked transfers.' },
+      { label: 'Overdraft confirmation', value: 'If contributing takes your source wallet or bank account below ₹0, Fynd.Money asks you to confirm before proceeding.' },
       { label: 'Forecast', value: 'Shows whether current contributions will reach the target and how much to save each month to finish on time.' },
       { label: 'Shared budgets', value: 'A goal can sit alongside your budgets so saving is visible in the same monthly plan.' },
       { label: 'Archive completed goals', value: 'Once funded, mark it complete or archive it to keep the list uncluttered.' },
@@ -326,6 +315,7 @@ export const MONEY_FEATURES: GuideFeature[] = [
     example:
       'Every month on the 2nd, rent of ₹18,000 leaves Arjun’s bank account. On the 28th, his ₹85,000 salary arrives. Both are recurring rules. When the landlord changes the rent to ₹19,000, Arjun edits the rule once; future months use the new amount and past months stay as they were.',
     requirement: 'An account to post from or to, an amount, and a frequency. Choose the category so budgets see it.',
+    illustration: 'recurring-forecast',
     facts: [
       { label: 'Frequencies', value: 'Daily, weekly, monthly, yearly, or a custom interval such as every two weeks.' },
       { label: 'Dates', value: 'Pick the start date and, for monthly rules, the day of the month. End dates and a number of occurrences are optional.' },
@@ -416,14 +406,15 @@ export const MONEY_FEATURES: GuideFeature[] = [
     ],
     example:
       'Four friends, Asha, Ben, Cara and Dev, go to Goa. Asha pays ₹4,000 for a cab shared by all four (₹1,000 each). Ben pays ₹8,000 for the hotel shared by all four (₹2,000 each). Cara pays ₹2,400 for dinner for three, Asha, Cara and Dev (₹800 each; Ben skipped). Totals: Asha owes 1,000+2,000+800 = ₹3,800 of ₹4,000 paid, so she is owed ₹200. Ben owes ₹3,000 of ₹8,000 paid, so he is owed ₹5,000. Cara owes ₹3,800 of ₹2,400 paid, so she owes ₹1,400. Dev owes ₹3,800 and paid nothing. Fynd.Money shows these four balances; Dev pays Ben ₹3,800 and Cara pays Ben ₹1,200 and Asha ₹200, and the group is settled.',
-    requirement: 'A group with at least two members. Members do not need Fynd.Money accounts to be tracked on your side; the person inviting others can share by link or code where the app supports it.',
+    requirement: 'A group with at least two members. Members do not need Fynd.Money accounts to be tracked on your side; unregistered emails receive an invite to join first.',
+    illustration: 'splits-crossnet',
     facts: [
-      { label: 'Equal or exact shares', value: 'Split equally among selected members, or enter each person’s share so the parts add up to the total.' },
-      { label: 'Settlements', value: 'Record a repayment by one member to another. The balances update and the debt shrinks.' },
-      { label: 'Cross-net adjustments', value: 'Make a manual correction between members when the real-life arrangement differs from the calculated shares.' },
-      { label: 'Post to my ledger', value: 'Optionally record only your share as an expense in your own accounts, so budgets and reports are accurate without counting money you will get back.' },
-      { label: 'Member permissions', value: 'Group owners manage the group; a member sees the group’s expenses they are part of.' },
-      { label: 'Receivables', value: 'Money owed to you by a split group is tracked under the Receivable category, so it shows up in net worth as an asset.' },
+      { label: 'Four split entry types', value: 'Split Expenses, joint Assets (buying gear together), joint Liabilities (shared loan payments), or shared Income/cashback.' },
+      { label: 'Group posting rules', value: 'Choose Draft (each member posts manually), Auto post (posts creator share and others with category accounts), or Approve first (waits for all Fynd.Money members).' },
+      { label: 'My posting account', value: 'Set your personal bank/wallet/card account per group so settlements and auto-posts pair cleanly without guessing expense categories.' },
+      { label: 'Cross-net adjustments', value: 'Collapses multi-person chains (A → B → C into direct payments) and creates balanced GL counterparty entries.' },
+      { label: 'Receipts & safe group delete', value: 'Attach bill photos/PDFs directly on shared entries. Deleting a group removes the container only: already-posted transactions remain safely in every member’s ledger.' },
+      { label: 'Quick group switching', value: 'On mobile, always navigate cleanly back to the Splits list to switch or create a new group even when only one group exists.' },
     ],
     diagram: {
       title: 'From a shared bill to a single settlement',

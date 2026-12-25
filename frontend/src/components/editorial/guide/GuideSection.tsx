@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CodeBlock } from '@/components/editorial/CodeBlock';
 import { cn } from '@/lib/utils';
+import { GuideIllustration } from './GuideIllustrations';
 import type { GuideFeature, GuidePlatform, GuideStep } from './types';
 import { GuideText } from './terms';
 
@@ -470,6 +471,8 @@ export function GuideSection({ feature, onCopyLink }: { feature: GuideFeature; o
       </div>
 
       {feature.figure ? <ScreenshotFigure feature={feature} /> : null}
+
+      {feature.illustration ? <GuideIllustration id={feature.illustration} /> : null}
 
       {feature.example ? (
         <blockquote className="mt-6 border-l-2 border-[hsl(var(--ed-accent))] pl-4 sm:pl-5">

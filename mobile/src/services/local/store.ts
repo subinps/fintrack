@@ -100,6 +100,8 @@ export interface BudgetItemDoc {
     budgetId: string;
     name: string;
     accountId: number | null;
+    accountIds?: number[];
+    categoryKeys?: string[];
     tag: string | null;
     amountPaise: string;
     percent: number | null;

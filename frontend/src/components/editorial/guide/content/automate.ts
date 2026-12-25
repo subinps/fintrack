@@ -14,6 +14,7 @@ export const AUTOMATE_FEATURES: GuideFeature[] = [
     example:
       'Dev turns on "Pay yourself first": every Monday at 9 am, ₹5,000 moves from his salary account to his savings account if the balance allows, and a notification confirms it. Each run is listed under Automations with its log, duration and any error, so he can see exactly what happened.',
     requirement: 'A Fynd.Money account with at least the accounts your script mentions. Start with the templates and the Rehearse button; rehearse shows what would happen without writing anything.',
+    illustration: 'finscript-flow',
     examples: [
       {
         label: 'Check your budgets (run on a schedule)',
@@ -87,6 +88,7 @@ post("Rent", [
       { label: 'Templates', value: 'Pay yourself first, Month-end sweep, Budget watch, Payday split, Goal top-up, Weekly spending digest, Card due watch and Round-up spare change to goal, each is a working starting point.' },
       { label: 'A script must start with #finScript', value: 'A missing header or a syntax error stops saving before any money can move.' },
       { label: 'Dry run then live', value: 'Rehearse shows the log and the entries it would create. Run now on a saved automation performs a real run immediately.' },
+      { label: 'Overdraft handling in scripts', value: 'Because automations are standing user-authored instructions, runs proceed and record any negative-balance notice inside the run log instead of halting.' },
     ],
     diagram: {
       title: 'What happens on each run',
@@ -195,14 +197,15 @@ post("Rent", [
     ],
     example:
       'Tara snaps a fuel receipt of ₹2,300. The assistant reads the date, vendor and amount, fills a draft expense with category Fuel and asks her to confirm. She changes the category to Transport and saves. She never had to type the amount.',
-    requirement: 'An account with an AI provider and its API key (or a local model endpoint). Internet access from your server to that provider. Paid usage, if any, is billed by the provider you choose, not by Fynd.Money.',
+    requirement: 'An account with an AI provider and its API key (or a local model endpoint). Keys you save sync AES-256-GCM encrypted across your web and mobile sessions.',
+    illustration: 'ai-providers',
     facts: [
       { label: 'What it can do', value: 'Answer questions about balances, spending and budgets; search your transactions; read receipt images into drafts; suggest accounts and categories.' },
-      { label: 'Providers', value: 'Google Gemini (recommended default, gemini-3.8-flash / gemini-3.5-flash-lite), OpenRouter (openrouter/free), NVIDIA NIM, OpenAI, Anthropic Claude, and multiple named custom OpenAI-compatible providers (Groq, DeepSeek, Together, Ollama, LM Studio, and others).' },
-      { label: 'Your key stays encrypted', value: 'Keys are encrypted at rest with the server’s ENCRYPTION_KEY and never displayed again after saving.' },
-      { label: 'Write policy', value: 'Choose read-only, propose-and-approve (default), or direct writes. Proposals wait in the chat for your approval.' },
-      { label: 'Chat history', value: 'Conversations are listed in the assistant and can be deleted.' },
-      { label: 'No key means no assistant', value: 'Without a configured provider, the AI tab explains how to connect one and everything else continues to work.' },
+      { label: 'Providers', value: 'Google Gemini first (recommended default, gemini-3.8-flash / gemini-3.5-flash-lite), OpenRouter second (openrouter/free), NVIDIA NIM, OpenAI, Anthropic Claude, and multiple named custom OpenAI-compatible providers (Groq, DeepSeek, Together, Ollama, LM Studio, and others).' },
+      { label: 'Cross-device encrypted key sync', value: 'API keys are encrypted at rest with the server’s ENCRYPTION_KEY and sync cleanly across your signed-in web and mobile devices.' },
+      { label: 'Write policy & overdraft confirm', value: 'Choose read-only, propose-and-approve (default), or direct writes. If posting takes a bank/cash account below ₹0, chat pauses and lets you Confirm & Proceed.' },
+      { label: 'Smart chat history & fresh context', value: 'History updates with each thread’s final state (Drafted, Posted, Needs details), offers Clear History, and opens a fresh chat automatically after a posted/drafted turn to save tokens.' },
+      { label: 'Error diagnostics', value: 'Failed AI requests or image scans expose an expandable "Error details" panel with HTTP status, host, and one-tap Copy / Share error.' },
       { label: 'Local models', value: 'Ollama or LM Studio on your own computer keeps text and images on your machine; a production server refuses plain http:// local URLs unless it runs in development mode.' },
     ],
     risks: [
@@ -347,7 +350,8 @@ Add credit/billing on the provider's dashboard first; both are paid per use.`,
     ],
     example:
       'Ananya creates a key called "Claude desktop", read-only, for her salary account only, expiring in 90 days. She pastes the JSON into Claude Desktop’s config file, restarts it, and asks: "How much did I spend on food in November?" Claude calls Fynd.Money’s search and report tools and answers with her real numbers. If she later wants it to prepare entries, she switches a second key to Draft mode; Claude’s proposed entries appear in Fynd.Money as drafts for her to post.',
-    requirement: 'A signed-in Fynd.Money account. Creating a key asks for a 6-digit verification code sent to your email (step-up), and the key is shown only once.',
+    requirement: 'A signed-in Fynd.Money account. Creating or widening a key verifies with your password (with Show Password toggle) or a 6-digit email code (step-up), and the key is shown only once.',
+    illustration: 'mcp-compact',
     examples: [
       {
         label: 'Claude Desktop (settings file: claude_desktop_config.json)',
@@ -663,10 +667,13 @@ Note: OAuth sign-in creates its own token from the consent scopes and write mode
     ],
     example:
       'After paying a cab, Rohan shares the payment confirmation from the ride app to Fynd.Money. It opens the add-transaction form pre-filled with the amount and the payee’s name. He picks Transport and saves, about five seconds, no typing.',
+    illustration: 'mobile-hub',
     facts: [
-      { label: 'Cloud sync vs on-device', value: 'Cloud sync uses your Fynd.Money sign-in and keeps data on the server. On-device mode stores everything encrypted on the phone only.' },
-      { label: 'Notification capture (Android)', value: 'Payment and bank notifications can be read locally to suggest a draft transaction. You choose which apps are read and each capture is a draft you confirm. iPhone does not allow this kind of capture.' },
-      { label: 'Share to Fynd.Money (Android)', value: 'Share text or a screenshot from another app to draft an expense in the background, with an optional note, quick context tags, and a silent live progress notification (toggleable in Settings › Notifications).' },
+      { label: 'Get the app (Google Play & APK)', value: 'Download on Google Play (https://play.google.com/store/apps/details?id=money.fynd.app) or grab direct APK builds from GitHub Releases for optional Notification Capture.' },
+      { label: 'Hub sidebar & SVG profile avatars', value: 'The Hub tab features a curved 4-corner gradient Profile Card (pick from 8 custom SVG avatars), a collapsible left sidebar rail (Daily, Wealth, Reports, AI, More, Settings), and zero duplicate Wealth tiles.' },
+      { label: 'Cloud sync vs on-device', value: 'Cloud sync keeps your data on the server with multi-device push tokens. On-device mode stores everything in an encrypted SQLCipher database with inline ledger creation on empty pickers.' },
+      { label: 'Notification capture (Android APK)', value: 'Payment and bank notifications can be read locally (with a "Show system apps" live filter and OTP/PIN/promo filtering) to suggest draft transactions. iPhone and Play-safe builds omit this listener.' },
+      { label: 'Share to Fynd.Money (Android)', value: 'Share text or a screenshot from another app to draft in the background, with optional notes, quick tags, and a silent live progress notification that disappears automatically once drafted.' },
       { label: 'Widget and Quick Entry', value: 'Android home-screen widgets and quick shortcuts open the add form or list immediately.' },
       { label: 'App lock', value: 'Turn on fingerprint or face unlock. If biometrics fail or are unavailable, the app stays locked and asks for your [hidden: stored credential].' },
       { label: 'Import and move', value: 'On-device mode can import accounts from a CSV (Name, Group, Type, Opening balance) and can be brought into a server account when you sign in.' },

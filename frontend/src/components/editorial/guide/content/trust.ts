@@ -18,7 +18,7 @@ export const TRUST_FEATURES: GuideFeature[] = [
     facts: [
       { label: 'Sign-in options', value: 'Email and [hidden: stored credential], or Continue with Google when GOOGLE_CLIENT_ID is configured on the server.' },
       { label: 'Sessions', value: 'See active sessions in Profile; sign out one device or all. Tokens are refreshed in the background.' },
-      { label: 'Step-up code', value: 'A 6-digit email code is required for dangerous actions such as creating MCP keys or resetting data.' },
+      { label: 'Step-up verification', value: 'Password (with Show Password toggle) or a 6-digit email code confirms dangerous actions such as creating MCP keys or deleting your account. On solo self-hosted servers without SMTP, password verification works automatically.' },
       { label: 'Encryption at rest', value: 'AI keys and third-party secrets are encrypted with ENCRYPTION_KEY. Keep that value safe and backed up; losing it makes stored secrets unreadable.' },
       { label: 'Export and delete', value: 'You can download a full JSON export any time, or delete your account after confirming with an email code.' },
       { label: 'Who can reach your data', value: 'Your login and sessions, any MCP access key you create, and the AI provider you configure (which sees only what you send in a chat). Nobody else, unless you share an export.' },
@@ -151,11 +151,13 @@ export const TRUST_FEATURES: GuideFeature[] = [
     ],
     example:
       'A family sets Fynd.Money up on a ₹400-a-month cloud server with a free domain. They open it at a web address, install it on their phones from the browser, and each person creates their own login. They keep daily database backups.',
-    requirement: 'For the quick start: Node.js 20+ and PostgreSQL 15 (or Docker), plus a terminal on the computer running the server. For internet use: a domain name and a reverse proxy with HTTPS.',
+    requirement: 'For Docker Compose quick start: Docker with Compose. For manual setup: Node.js 20+ and PostgreSQL 15. No SMTP server or Google OAuth project is required for personal self-hosting.',
+    illustration: 'selfhost-stack',
     facts: [
-      { label: 'Quick start (no Docker)', value: 'Create a database, copy backend/.env.example to backend/.env, fill DATABASE_URL, JWT_SECRET and ENCRYPTION_KEY, then install and start the backend and frontend.' },
-      { label: 'Docker', value: 'The root Dockerfile builds the website and API into one image running as the non-root node user. Mount /app/uploads writable by uid 1000 if you keep receipts on disk.' },
-      { label: 'Required settings', value: 'DATABASE_URL and JWT_SECRET are required to start. ENCRYPTION_KEY, SMTP_HOST, SMTP_USER and SMTP_PASS are additionally required in production mode. HEALTH_DETAIL_SECRET is optional for verbose health output.' },
+      { label: 'One-command Docker Compose', value: 'Copy .env.selfhost.example to .env, fill POSTGRES_PASSWORD, JWT_SECRET, and ENCRYPTION_KEY, then run docker compose up -d --build. First signup auto-verifies as admin.' },
+      { label: 'Manual quick start (no Docker)', value: 'Create a database, copy backend/.env.example to backend/.env, fill DATABASE_URL, JWT_SECRET and ENCRYPTION_KEY, then install and start the backend and frontend.' },
+      { label: 'Optional SMTP & Google OAuth', value: 'Leave SMTP blank in first-user or closed mode: accounts auto-verify and step-up uses your password. Set SMTP_REQUIRED=true only for public multi-user hosts. Google Sign-In/Drive stays off until GOOGLE_CLIENT_ID is set.' },
+      { label: 'Password recovery without SMTP', value: 'Reset a forgotten local admin password anytime inside the container: docker compose exec app node scripts/reset-password.mjs you@example.com "new-password".' },
       { label: 'Sign-ups', value: 'ALLOW_SIGNUP=[hidden: stored credential] lets only the first account sign up (ideal for one household), or open for multiple people.' },
       { label: 'Google sign-in', value: 'Optional: set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and the callback URL in Public URL as <PUBLIC_URL>/api/auth/google/callback.' },
       { label: 'Behind a proxy', value: 'Set TRUST_PROXY=1 and the public addresses APP_URL, FRONTEND_URL and PUBLIC_URL so MCP links and OAuth callbacks are right.' },

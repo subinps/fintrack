@@ -290,10 +290,12 @@ model BudgetItem {
   id          String       @id @default(uuid())
   budgetId    String
   budget      Budget       @relation(fields: [budgetId], references: [id], onDelete: Cascade)
-  name        String?
-  accountId   Int?
-  account     Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  tag         String?
+  name         String?
+  accountId    Int?
+  account      Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  accountIds   Int[]        @default([])
+  categoryKeys String[]     @default([])
+  tag          String?
   amountPaise BigInt       @default(0)
   /// Percent of period income, used by PERCENT_INCOME budgets
   percent     Float?

@@ -129,6 +129,7 @@ function PlanScreenContent() {
     }
   };
   const [newPlanOpen, setNewPlanOpen] = useState(false);
+  const [editingPlanMeta, setEditingPlanMeta] = useState<PlanStatus | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
@@ -458,6 +459,15 @@ function PlanScreenContent() {
                         </Text>
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                        <Chip
+                          label="Settings"
+                          icon="settings-outline"
+                          compact
+                          onPress={() => {
+                            setEditingPlanMeta(activePlan);
+                            setNewPlanOpen(true);
+                          }}
+                        />
                         <Chip
                           label="Edit"
                           icon="create-outline"
@@ -895,6 +905,7 @@ function PlanScreenContent() {
             chevron
             onPress={() => {
               setCreateMenuOpen(false);
+              setEditingPlanMeta(null);
               setNewPlanOpen(true);
             }}
           />
@@ -915,8 +926,12 @@ function PlanScreenContent() {
       <NewPlanSheet
         visible={newPlanOpen}
         monthKey={currentMonthKey}
+        plan={editingPlanMeta}
         onCreated={(id) => setSelectedPlanId(id)}
-        onClose={() => setNewPlanOpen(false)}
+        onClose={() => {
+          setNewPlanOpen(false);
+          setEditingPlanMeta(null);
+        }}
       />
 
       <PlanLinesSheet

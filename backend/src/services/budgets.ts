@@ -4,7 +4,8 @@ import { createNotification } from './notifications';
 import { dayKey, startOfUtcDay } from './recurring';
 import { calendarDay } from '../lib/dates';
 import { formatPaise } from '../lib/money';
-import { featureKeys, matchesAnyKey } from '../lib/categories';
+import { featureKeys, matchesAnyKey, subTypeLabel } from '../lib/categories';
+import { accountMatchesCategoryKeys, normaliseCategoryKeys } from './budget-plans';
 
 /** Accounts every "safe to spend" figure treats as spendable cash. */
 const LIQUID_KEYS = featureKeys('Liquid cash');
@@ -114,37 +115,68 @@ export function daysBetween(from: Date, to: Date): number {
 }
 
 /**
- * Net movement on an expense category: positive means money spent.
+ * Net movement on matched accounts or categories: positive means money spent.
  * Expense accounts debit with positive amounts; asset/liability outflows are credits (negative).
  */
 async function spendInWindow(
     userId: string,
-    accountId: number | null,
-    accountType: string | null,
+    matchedAccountIds: number[],
+    accounts: Map<number, AccountInfo>,
     tag: string | null,
     window: PeriodWindow
 ): Promise<bigint> {
-    if (!accountId && !tag) return 0n;
+    if (matchedAccountIds.length === 0 && !tag) return 0n;
 
-    const where: Prisma.TransactionSplitWhereInput = {
-        transaction: {
-            userId,
-            status: 'COMPLETED',
-            deletedAt: null,
-            date: { gte: window.start, lt: window.end },
-            ...(tag ? { tags: { has: tag } } : {}),
-        },
+    const baseTxWhere: Prisma.TransactionWhereInput = {
+        userId,
+        status: 'COMPLETED',
+        deletedAt: null,
+        date: { gte: window.start, lt: window.end },
+        ...(tag ? { tags: { has: tag } } : {}),
     };
-    if (accountId) {
-        where.accountId = accountId;
-        where.account = { userId };
-    } else {
-        where.account = { userId, type: 'EXPENSE' };
+
+    if (matchedAccountIds.length === 0) {
+        const aggregate = await prisma.transactionSplit.aggregate({
+            where: {
+                transaction: baseTxWhere,
+                account: { userId, type: 'EXPENSE' },
+            },
+            _sum: { amount: true },
+        });
+        return aggregate._sum.amount ?? 0n;
     }
 
-    const aggregate = await prisma.transactionSplit.aggregate({ where, _sum: { amount: true } });
-    const sum = aggregate._sum.amount ?? 0n;
-    return accountType && accountType !== 'EXPENSE' ? -sum : sum;
+    if (matchedAccountIds.length === 1) {
+        const singleId = matchedAccountIds[0];
+        const aggregate = await prisma.transactionSplit.aggregate({
+            where: {
+                transaction: baseTxWhere,
+                accountId: singleId,
+                account: { userId },
+            },
+            _sum: { amount: true },
+        });
+        const sum = aggregate._sum.amount ?? 0n;
+        const type = accounts.get(singleId)?.type ?? null;
+        return type && type !== 'EXPENSE' ? -sum : sum;
+    }
+
+    const grouped = await prisma.transactionSplit.groupBy({
+        by: ['accountId'],
+        where: {
+            transaction: baseTxWhere,
+            accountId: { in: matchedAccountIds },
+            account: { userId },
+        },
+        _sum: { amount: true },
+    });
+    let total = 0n;
+    for (const row of grouped) {
+        const sum = row._sum.amount ?? 0n;
+        const type = accounts.get(row.accountId)?.type ?? null;
+        total += type && type !== 'EXPENSE' ? -sum : sum;
+    }
+    return total;
 }
 
 /** Income posted in the period, used by PERCENT_INCOME budgets and summaries. */
@@ -194,11 +226,43 @@ export function rolloverCarry(base: bigint, priorSpendsOldestFirst: bigint[], ca
 interface AccountInfo {
     type: string;
     name: string;
+    subType: string | null;
+    deletedAt: Date | null;
 }
 
 async function accountIndex(userId: string): Promise<Map<number, AccountInfo>> {
-    const accounts = await prisma.account.findMany({ where: { userId }, select: { id: true, name: true, type: true } });
-    return new Map(accounts.map((account) => [account.id, { type: account.type, name: account.name }]));
+    const accounts = await prisma.account.findMany({
+        where: { userId },
+        select: { id: true, name: true, type: true, subType: true, deletedAt: true },
+    });
+    return new Map(
+        accounts.map((account) => [
+            account.id,
+            { type: account.type, name: account.name, subType: account.subType, deletedAt: account.deletedAt },
+        ]),
+    );
+}
+
+function pinnedAccountIdsOf(item: Pick<BudgetItem, 'accountId' | 'accountIds'>): number[] {
+    const raw = [...(item.accountIds ?? []), ...(item.accountId ? [item.accountId] : [])];
+    return [...new Set(raw.filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+function resolveItemAccountIds(
+    item: Pick<BudgetItem, 'accountId' | 'accountIds' | 'categoryKeys'>,
+    accounts: Map<number, AccountInfo>,
+): number[] {
+    const resolved = new Set<number>(pinnedAccountIdsOf(item));
+    const keys = normaliseCategoryKeys(item.categoryKeys);
+    if (keys.length > 0) {
+        const keySet = new Set(keys);
+        for (const [accountId, account] of accounts) {
+            if (!resolved.has(accountId) && accountMatchesCategoryKeys(account, keySet)) {
+                resolved.add(accountId);
+            }
+        }
+    }
+    return [...resolved];
 }
 
 interface TemplateLine {
@@ -259,6 +323,10 @@ export interface ItemStatus {
     name: string;
     accountId: number | null;
     accountName: string | null;
+    accountIds: number[];
+    accountNames: string[];
+    categoryKeys: string[];
+    categoryNames: string[];
     tag: string | null;
     amountPaise: bigint;
     percent: number | null;
@@ -324,25 +392,32 @@ export async function computeBudgetStatus(
 
     const priorWindows = previousWindows(budget.period as BudgetPeriod, budget.startDate > today ? budget.startDate : today, budget);
 
-    // BE-B3: every (account, tag, window) pair is fetched once, concurrently, instead of one
-    // sequential aggregate per item (and per prior window when rollover is on).
+    // BE-B3: every (matchedAccountIds, tag, window) combination is fetched once, concurrently,
+    // instead of one sequential aggregate per item (and per prior window when rollover is on).
     const plan = budget.items.filter((item, index) => budget.items.findIndex((other) => other.id === item.id) === index);
-    const spendTargets = new Map<string, { accountId: number | null; accountType: string | null; tag: string | null; window: PeriodWindow }>();
+    const resolvedByItemId = new Map<string, number[]>(
+        plan.map((item) => [item.id, resolveItemAccountIds(item, index)]),
+    );
+    const targetKeyFor = (item: BudgetItem, target: PeriodWindow): string => {
+        const ids = resolvedByItemId.get(item.id) ?? [];
+        return `${ids.length ? [...ids].sort((a, b) => a - b).join(',') : 'expense'}|${item.tag ?? ''}|${target.start.getTime()}|${target.end.getTime()}`;
+    };
+    const spendTargets = new Map<string, { matchedAccountIds: number[]; tag: string | null; window: PeriodWindow }>();
     const windowsFor = (rolloverOn: boolean): PeriodWindow[] => (rolloverOn ? [window, ...priorWindows] : [window]);
     for (const item of plan) {
-        const accountType = item.accountId ? index.get(item.accountId)?.type ?? null : null;
+        const matchedAccountIds = resolvedByItemId.get(item.id) ?? [];
         for (const target of windowsFor(budget.rollover)) {
-            const key = `${item.accountId ?? 'expense'}|${item.tag ?? ''}|${target.start.getTime()}|${target.end.getTime()}`;
-            if (!spendTargets.has(key)) spendTargets.set(key, { accountId: item.accountId, accountType, tag: item.tag, window: target });
+            const key = targetKeyFor(item, target);
+            if (!spendTargets.has(key)) spendTargets.set(key, { matchedAccountIds, tag: item.tag, window: target });
         }
     }
     const spendEntries = [...spendTargets.entries()];
     const spendValues = await mapWithConcurrency(spendEntries, 6, ([, target]) =>
-        spendInWindow(userId, target.accountId, target.accountType, target.tag, target.window)
+        spendInWindow(userId, target.matchedAccountIds, index, target.tag, target.window)
     );
-    const spendByKey = new Map(spendEntries.map(([key], index) => [key, spendValues[index]]));
+    const spendByKey = new Map(spendEntries.map(([key], idx) => [key, spendValues[idx]]));
     const spentFor = (item: BudgetItem, target: PeriodWindow): bigint =>
-        spendByKey.get(`${item.accountId ?? 'expense'}|${item.tag ?? ''}|${target.start.getTime()}|${target.end.getTime()}`) ?? 0n;
+        spendByKey.get(targetKeyFor(item, target)) ?? 0n;
     const upcomingTotals = await upcomingByAccount(userId, window, now);
 
     const seen = new Set<string>();
@@ -352,7 +427,13 @@ export async function computeBudgetStatus(
         if (seen.has(item.id)) continue;
         seen.add(item.id);
 
-        const info = item.accountId ? index.get(item.accountId) : undefined;
+        const pinnedIds = pinnedAccountIdsOf(item);
+        const matchedIds = resolvedByItemId.get(item.id) ?? pinnedIds;
+        const categoryKeys = normaliseCategoryKeys(item.categoryKeys);
+        const categoryNames = categoryKeys.map((key) => subTypeLabel(key));
+        const matchedNames = matchedIds.map((id) => index.get(id)?.name).filter((name): name is string => Boolean(name));
+        const primaryId = pinnedIds[0] ?? item.accountId ?? null;
+        const primaryInfo = primaryId ? index.get(primaryId) : undefined;
         const base = baseLimit(item, type, income);
         const spent = spentFor(item, window);
 
@@ -366,13 +447,22 @@ export async function computeBudgetStatus(
         const remaining = limit - spent;
         const percentUsed = limit > 0n ? Number((spent * 10_000n) / limit) / 100 : spent > 0n ? 100 : 0;
         const projected = elapsedDays > 0 ? (spent * BigInt(totalDays)) / BigInt(elapsedDays) : spent;
-        const upcoming = item.accountId ? upcomingTotals.get(item.accountId) ?? 0n : 0n;
+        const upcoming = matchedIds.reduce((sum, id) => sum + (upcomingTotals.get(id) ?? 0n), 0n);
 
         items.push({
             id: item.id,
-            name: item.name ?? info?.name ?? item.tag ?? 'Unnamed category',
-            accountId: item.accountId,
-            accountName: info?.name ?? null,
+            name:
+                item.name ??
+                (categoryNames.length > 0 ? categoryNames.join(', ') : null) ??
+                (matchedNames.length > 0 ? matchedNames.join(', ') : null) ??
+                item.tag ??
+                'Unnamed category',
+            accountId: primaryId,
+            accountName: matchedNames.length > 0 ? matchedNames.join(', ') : primaryInfo?.name ?? null,
+            accountIds: pinnedIds,
+            accountNames: matchedNames,
+            categoryKeys,
+            categoryNames,
             tag: item.tag,
             amountPaise: item.amountPaise,
             percent: item.percent,

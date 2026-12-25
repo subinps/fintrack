@@ -12,7 +12,8 @@ export const START_FEATURES: GuideFeature[] = [
       'You do not need any setup to finish this page. Everything below works on a free account in a browser; the phone app works the same way once you install it and sign in.',
     ],
     requirement:
-      'Nothing but an email address and a few minutes. If you are joining a server someone else runs, ask them for its web address first.',
+      'Nothing but an email address and a few minutes. Or on the Android/iOS phone app, choose "Use it offline" for an encrypted on-device vault with no account needed.',
+    illustration: 'getting-started',
     facts: [
       { label: 'Time needed', value: 'About 10 minutes for the five steps below.' },
       { label: 'What you need', value: 'One real bank account (or cash wallet), today’s balance, and one real purchase you made today.' },
@@ -161,9 +162,10 @@ export const START_FEATURES: GuideFeature[] = [
     eyebrow: 'Double-entry, in plain words',
     intro: [
       'Most expense apps keep one list of spends. Fynd.Money keeps proper books: every transaction is recorded twice, once where the money came from and once where it went, so the totals always add up. This is called double-entry book-keeping, and it is the same idea a shop or an accountant uses.',
-      'In plain words: when you pay ₹200 for lunch from your bank account, the bank account goes down by ₹200 and “Food” goes up by ₹200. Nothing appears from nowhere and nothing disappears. That is why a report can tell you both how much is left in the bank and how much you spent on food, from the same entry.',
+      'In plain words: when you pay ₹200 for lunch from your bank account, the bank account goes down by ₹200 and “Food” goes up by ₹200. Nothing appears from nowhere and nothing disappears. And when you invest ₹10,000 into a mutual fund or pay a ₹15,000 credit card bill, regular trackers miscount it as an expense; in Fynd.Money it stays a balanced transfer so your real spending never gets inflated.',
       'You never have to type two lines yourself. You fill in the normal form (amount, from which ledger, which category) and Fynd.Money writes both sides, called a journal entry, behind the scenes.',
     ],
+    illustration: 'double-entry',
     example:
       'Dev pays ₹1,200 rent from his HDFC Salary bank ledger. Fynd.Money records: HDFC Salary −₹1,200 (an asset goes down) and Rent +₹1,200 (an expense goes up). The next day he moves ₹5,000 from HDFC Salary to his SBI Savings ledger. That is a transfer: HDFC Salary −₹5,000, SBI Savings +₹5,000. No expense is created, because nothing left his pocket, it only moved between two of his own ledgers.',
     facts: [
@@ -245,7 +247,8 @@ export const START_FEATURES: GuideFeature[] = [
     example:
       'Meera has two bank accounts and a cash box. She creates three ledgers: “HDFC Salary” (under the predefined Savings category), “SBI Joint” (also under Savings) and “Home cash” (under Cash). When she orders food, she records the expense from “HDFC Salary” and picks the Food category. Later she adds two ledgers of her own under Food, “Zomato” and “Swiggy”, so she can see separately how much each app costs her each month, while the Food budget still shows their combined total.',
     requirement:
-      'Nothing to create categories first, the predefined set is already there. You only need the name of a real bank account, wallet or expense you want to track separately.',
+      'Nothing to create categories first, the predefined set is already there. On mobile Local Mode, you can even create a missing ledger directly inside any empty account picker.',
+    illustration: 'accounts-hierarchy',
     facts: [
       { label: 'Account = ledger', value: 'One real place money sits or is spent. Two bank accounts are two ledgers; two food apps can be two expense ledgers.' },
       { label: 'Category = group of ledgers', value: 'The heading that reports and budgets total by. “Savings” groups bank ledgers; “Food” groups Zomato, Swiggy and any other food ledger you add.' },
@@ -401,11 +404,13 @@ export const START_FEATURES: GuideFeature[] = [
     example:
       'Ravi buys groceries for ₹1,840 on his HDFC Salary debit card. He opens Transactions, taps +, keeps Expense, types 1840, chooses “HDFC Salary” as the ledger, “Groceries” as the category, adds the note “BigBasket weekly” and saves. Later his friend repays ₹500 for a shared dinner: he records an Income of ₹500 to HDFC Salary under Refund. On the 1st he moves ₹10,000 to SBI Joint as a Transfer, his bank balance goes down, SBI goes up, and his spending total does not change.',
     requirement:
-      'At least one ledger (bank, cash or wallet). If you only have the predefined ones, add your real account first in Accounts.',
+      'At least one ledger (bank, cash or wallet). If you only have the predefined ones, add your real account first in Accounts (or tap Create inline inside the mobile picker).',
+    illustration: 'transaction-entry',
     facts: [
       { label: 'Expense', value: 'Money left a ledger and went to an expense category. Reduces your balance and counts as spending.' },
       { label: 'Income', value: 'Money arrived in a ledger from an income category (Salary, Freelance, Refund…). Raises your balance and counts as income.' },
-      { label: 'Transfer', value: 'Money moved between two of your own ledgers (bank to cash, bank to savings). No income, no expense; both balances change.' },
+      { label: 'Transfer', value: 'Money moved between any two ledgers (bank to cash, bank to investment, or bank to credit card). Computed average purchase price (amount / quantity) updates investment trades automatically.' },
+      { label: 'Overdraft confirmation', value: 'If an entry takes a liquid bank or cash ledger below ₹0, Fynd.Money asks you to Confirm & Proceed across Quick Entry, Goals, Splits, and AI Chat rather than silently failing.' },
       { label: 'Amount and date', value: 'Amount in rupees; date defaults to today and can be set to any past day. Future dates are for planned recurring items and drafts.' },
       { label: 'Ledger (account)', value: 'Where the money came from or went. On a transfer, both the “from” and “to” ledgers are required and must be different.' },
       { label: 'Category', value: 'What the money was for. Pick a predefined category or one you created; you can also pick a specific ledger (such as Zomato) inside it.' },
@@ -548,10 +553,11 @@ export const START_FEATURES: GuideFeature[] = [
     group: 'Start here',
     eyebrow: 'Safe to make mistakes',
     intro: [
-      'Nothing is lost by accident. A draft is an unfinished transaction that does not affect anything yet, no balance moves, no budget is used. Trash holds deleted transactions and other removed items so you can put them back. The ledger also keeps a history, so you can see what changed.',
-      'Drafts are useful when you have half the information: a blurred receipt, a payment you will confirm tomorrow, or an entry the AI assistant filled in that you still want to check. Review the draft, fix anything missing, then post it.',
-      'AI and MCP connections can also propose drafts. Those arrive as drafts for you to review and post, never as posted entries, unless the connection holder deliberately chose Direct mode.',
+      'Nothing is lost by accident. A draft is an unfinished transaction that does not affect anything yet, no balance moves, no budget is used. Trash holds deleted transactions and other removed items so you can put them back. The ledger also keeps an audit history showing exact before-and-after field diffs.',
+      'Drafts are useful when you have half the information: a blurred receipt, a payment you will confirm tomorrow, a Share-to screenshot, or an entry the AI assistant filled in that you still want to check. Review the draft, fix anything missing, then tap Post.',
+      'System-generated entries (such as opening balances and recurring entries) show a clear origin banner when edited so you do not alter them accidentally. AI and MCP connections in Draft mode always create drafts unless the key holder deliberately chose Direct mode.',
     ],
+    illustration: 'drafts-trash',
     example:
       'Priya attaches a blurry receipt, lets the AI assistant read it, and saves the filled-in expense as a draft until she finds the missing category. Two days later she finishes it. Meanwhile, an expense she deleted by mistake is restored from Trash in one click.',
     facts: [
@@ -652,13 +658,14 @@ export const START_FEATURES: GuideFeature[] = [
     ],
     example:
       'Arjun pays an electrician ₹2,800. He photographs the handwritten bill and attaches it. The electrician’s number is also saved on the attachment. Six months later the fan stops working; Arjun searches the vendor’s name and finds both the receipt and the transaction.',
-    requirement: 'A transaction to attach to (or an empty receipt to attach later). On the phone, camera permission for taking pictures.',
+    requirement: 'A transaction to attach to (or upload standalone inside Receipts & documents). On the phone, camera permission for taking pictures.',
+    illustration: 'receipt-storage',
     facts: [
-      { label: 'One or many', value: 'A transaction can have more than one attachment.' },
-      { label: 'AI reading', value: 'With an AI provider configured, a receipt photo can be read and turned into a draft transaction for you to check.' },
-      { label: 'Storage choices', value: 'Fynd.Money storage (50 MB platform limit), Google Drive connected to your account, or Telegram. Choose in Storage settings on the web.' },
-      { label: 'Unlinked receipts', value: 'Upload receipts first and link them to a transaction later, handy for a shoebox of bills.' },
-      { label: 'Access control', value: 'A file can only be downloaded by its owner.' },
+      { label: 'One or many', value: 'A transaction or shared split entry can have multiple photo or PDF attachments.' },
+      { label: 'AI reading & live upload safety', value: 'With an AI provider configured, a receipt photo can be read into a draft. On transaction entry, saving waits for in-flight receipt uploads and shows upload progress so first-tap recording never drops an attachment.' },
+      { label: 'Storage choices', value: 'Fynd.Money storage (disk or Cloudflare R2, up to 50 MB), opt-in Google Drive (stores receipts in a dedicated Drive folder), or private Telegram chat. Configure in Storage settings.' },
+      { label: 'Standalone Receipts screen', value: 'Open Receipts & documents (web or mobile Hub › Daily) to browse every receipt, upload standalone files first, or link unattached bills later.' },
+      { label: 'Access control', value: 'A file can only be downloaded by its owner (or members of a shared group for split receipts).' },
     ],
     platforms: {
       web: {

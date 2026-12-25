@@ -14,8 +14,9 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     example:
       'Nikhil adds an Investments account called "Zerodha". He buys 20 units of a mutual fund at ₹45 each for ₹900. The holding shows quantity 20, cost ₹900. When the price updates to ₹52, its value is ₹1,040 and the unrealised gain is ₹140. Later he sells 5 units at ₹52; the realised gain appears for tax and the remaining 15 units stay.',
     requirement: 'An investment account. For automatic prices, the symbol must match the provider’s naming (for example an NSE ticker with the exchange suffix where needed).',
+    illustration: 'investments-fifo',
     facts: [
-      { label: 'Trade types', value: 'Buy, sell and other movements such as bonus or split adjustments. Each trade links to the cash account it settled from or to.' },
+      { label: 'Trade types & computed avg price', value: 'Buy, sell, bonus, or split adjustments. Enter total amount and unit quantity in Quick Entry or Investments and average purchase price computes automatically (amount ÷ quantity).' },
       { label: 'Cost basis', value: 'Shows average cost and total invested per holding.' },
       { label: 'Prices', value: 'A daily background job refreshes quotes for known symbols; manual updates are always possible.' },
       { label: 'Returns', value: 'Unrealised gain (value minus cost) and realised gain from sales; portfolio totals and allocation by asset type.' },
@@ -104,6 +105,7 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     example:
       'Sneha has a ₹2,40,000 car loan at 9.5% for four years. Her EMI is ₹6,030 on the 5th of each month. She adds the loan, marks it recurring, and each payment reduces the outstanding balance. The debt panel shows ₹1,18,000 left after two years and a projected payoff month.',
     requirement: 'The loan amount, interest rate, start date and tenure (or the EMI amount) from your lender’s statement.',
+    illustration: 'debts-emi',
     facts: [
       { label: 'Loans', value: 'Track principal, rate, tenure, EMI, due day and the amortisation schedule.' },
       { label: 'Credit cards', value: 'Track outstanding, credit limit, statement day and due date. Card spending goes to expense categories; the bill payment only clears the debt.' },
@@ -184,9 +186,10 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     eyebrow: 'Your whole picture on one screen',
     intro: [
       'Net worth is everything you own minus everything you owe. The Home or Overview screen puts it at the top as a single number and a trend line, alongside what you spent this month, how your budgets are doing and what is safe to spend.',
-      'Fynd.Money takes a daily snapshot in the background so the trend has history even on days you do not open the app. The breakdown shows which accounts make up the assets and liabilities.',
+      'Fynd.Money takes a daily snapshot in the background so the trend has history even on days you do not open the app. Every card and chart is interactive: tap Assets or Net Worth to see exact contributing ledgers, and tap Cash Flow to inspect underlying transactions directly.',
       'Cards on the dashboard can be reordered and hidden so the numbers you check most are first.',
     ],
+    illustration: 'networth-drilldown',
     example:
       'On 1 December: bank balances ₹84,000, investments ₹1,12,000, cash ₹1,500, minus credit card ₹6,200 and car loan ₹2,40,000 = a net worth of −₹48,700. By 31 December the loan is ₹2,34,000 after the EMI and the bank balance has grown, so the trend line rises even though a big expense happened mid-month.',
     facts: [
@@ -261,6 +264,7 @@ export const BOOKS_FEATURES: GuideFeature[] = [
     example:
       'Riya downloads her October savings-account statement as CSV. She uploads it, maps Date, Narration and Withdrawal/Deposit to the matching columns, sets "Salary" as Income and "UPI/Swiggy" to Food via a quick rule, reviews the preview and imports 64 rows. Her expense report for October is instantly complete.',
     requirement: 'A statement file, CSV, XLSX (Excel), or OFX. Legacy .xls must first be saved as .xlsx or CSV. Each row needs a date and an amount.',
+    illustration: 'import-reconcile',
     examples: [
       {
         label: 'A simple CSV with debit and credit columns (save as october.csv)',
@@ -450,8 +454,9 @@ Pocket Cash,Cash,Asset,1200`,
     eyebrow: 'Answers to “where did it go?” and “how am I doing?”',
     intro: [
       'Reports turn your transactions into answers. You pick a date range (this month, quarter, year or custom) and optionally compare it with the previous period. Every report can be downloaded as CSV or an Excel workbook so you can share it or keep it for your records.',
-      'Because the books are double-entry, Fynd.Money can show real financial statements, profit and loss, balance sheet, cash flow and trial balance, not just pie charts. If the trial balance balances, the books are sound.',
+      'Because the books are double-entry, Fynd.Money can show real financial statements, profit and loss, balance sheet, cash flow and trial balance, not just pie charts. On mobile, reports group by category first with expandable accordions so you can tap any category subtotal to see every ledger inside it.',
     ],
+    illustration: 'reports-tax',
     example:
       'For April to December, the profit-and-loss report shows salary income of ₹7,92,000, rent and living expenses of ₹5,12,860, and a net surplus of ₹2,79,140 (35% margin). Compared with the previous year, eating out rose by 22%, which prompts a look at the Food category.',
     facts: [

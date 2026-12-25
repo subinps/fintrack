@@ -44,6 +44,7 @@ import { SourceBadge } from '../../src/components/SourceBadge';
 import { selectionHaptic } from '../../src/lib/haptics';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal, sanitizeAmountInput } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
+import { categoryLabel, defaultCategoryRows, slugify } from '../../src/lib/categories';
 
 export default function BudgetDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -58,10 +59,7 @@ export default function BudgetDetailScreen() {
   const [inspectItem, setInspectItem] = useState<BudgetItemStatus | null>(null);
   const budget = useMemo(() => budgets.data?.find((row) => row.id === id), [budgets.data, id]);
   const otherBudgets = useMemo(() => (budgets.data ?? []).filter((row) => row.id !== id), [budgets.data, id]);
-  const expenseAccounts = useMemo(
-    () => (accountsQuery.data ?? []).filter((a) => a.type === 'EXPENSE'),
-    [accountsQuery.data],
-  );
+  const activeAccounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
 
   const items = useBudgetItems(id ?? '');
   const updateBudget = useUpdateBudget();
@@ -69,12 +67,14 @@ export default function BudgetDetailScreen() {
   const copyItems = useCopyBudgetItems();
 
   const [itemSheetOpen, setItemSheetOpen] = useState(false);
-  const [itemStep, setItemStep] = useState<'form' | 'pickAccount'>('form');
+  const [itemStep, setItemStep] = useState<'form' | 'pickAccounts' | 'pickCategories'>('form');
+  const [trackMode, setTrackMode] = useState<'CATEGORIES' | 'ACCOUNTS'>('CATEGORIES');
   const [editingItem, setEditingItem] = useState<BudgetItemStatus | null>(null);
   const [name, setName] = useState('');
   const [limit, setLimit] = useState('');
   const [percent, setPercent] = useState('');
-  const [accountId, setAccountId] = useState<number | null>(null);
+  const [accountIds, setAccountIds] = useState<number[]>([]);
+  const [categoryKeys, setCategoryKeys] = useState<string[]>([]);
   const [tag, setTag] = useState('');
   const [accountSearch, setAccountSearch] = useState('');
 
@@ -82,6 +82,7 @@ export default function BudgetDetailScreen() {
   const [editName, setEditName] = useState('');
   const [editPeriod, setEditPeriod] = useState<BudgetPeriod>('MONTHLY');
   const [editRollover, setEditRollover] = useState(false);
+  const [editRolloverCap, setEditRolloverCap] = useState('');
 
   const [copySheetOpen, setCopySheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -89,25 +90,60 @@ export default function BudgetDetailScreen() {
 
   const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
 
-  const filteredExpenseAccounts = useMemo(() => {
+  const filteredAccounts = useMemo(() => {
     const q = accountSearch.trim().toLowerCase();
-    return q
-      ? expenseAccounts.filter((a) => a.name.toLowerCase().includes(q) || (a.subType ?? '').toLowerCase().includes(q))
-      : expenseAccounts;
-  }, [expenseAccounts, accountSearch]);
+    const list = q
+      ? activeAccounts.filter((a) => a.name.toLowerCase().includes(q) || (a.subType ?? '').toLowerCase().includes(q))
+      : activeAccounts;
+    return [...list].sort((a, b) => {
+      if (a.type === 'EXPENSE' && b.type !== 'EXPENSE') return -1;
+      if (a.type !== 'EXPENSE' && b.type === 'EXPENSE') return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [activeAccounts, accountSearch]);
 
-  const selectedAccount = useMemo(
-    () => expenseAccounts.find((a) => a.id === accountId) ?? null,
-    [expenseAccounts, accountId],
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; type: string; count: number; accountNames: string[] }>();
+    for (const row of defaultCategoryRows()) {
+      if (row.type !== 'EXPENSE') continue;
+      map.set(row.key, { key: row.key, label: row.name, type: 'EXPENSE', count: 0, accountNames: [] });
+    }
+    for (const acc of activeAccounts) {
+      const k = acc.subType ? slugify(acc.subType) : '';
+      if (!k || k === 'category') continue;
+      const existing = map.get(k) ?? { key: k, label: categoryLabel(acc.subType), type: acc.type, count: 0, accountNames: [] };
+      existing.count += 1;
+      existing.accountNames.push(acc.name);
+      map.set(k, existing);
+    }
+    const q = accountSearch.trim().toLowerCase();
+    return [...map.values()]
+      .filter((item) => !q || item.label.toLowerCase().includes(q) || item.key.includes(q))
+      .sort((a, b) => (a.type === 'EXPENSE' && b.type !== 'EXPENSE' ? -1 : a.type !== 'EXPENSE' && b.type === 'EXPENSE' ? 1 : b.count - a.count || a.label.localeCompare(b.label)));
+  }, [activeAccounts, accountSearch]);
+
+  const selectedAccounts = useMemo(
+    () => activeAccounts.filter((a) => accountIds.includes(a.id)),
+    [activeAccounts, accountIds],
   );
+
+  const toggleItemAccount = (accId: number) => {
+    setAccountIds((cur) => (cur.includes(accId) ? cur.filter((x) => x !== accId) : [...cur, accId]));
+  };
+
+  const toggleItemCategory = (key: string) => {
+    setCategoryKeys((cur) => (cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]));
+  };
 
   const openAddItem = () => {
     setEditingItem(null);
     setItemStep('form');
+    setTrackMode('CATEGORIES');
     setName('');
     setLimit('');
     setPercent('');
-    setAccountId(null);
+    setAccountIds([]);
+    setCategoryKeys([]);
     setTag('');
     setAccountSearch('');
     setItemSheetOpen(true);
@@ -116,12 +152,16 @@ export default function BudgetDetailScreen() {
   const openEditItem = (item: BudgetItemStatus) => {
     setEditingItem(item);
     setItemStep('form');
+    const initCats = item.categoryKeys ?? [];
+    const initIds = item.accountIds?.length ? item.accountIds : item.accountId ? [item.accountId] : [];
+    setTrackMode(initCats.length > 0 ? 'CATEGORIES' : initIds.length > 0 ? 'ACCOUNTS' : 'CATEGORIES');
     setName(item.name);
     const val = minor(item.amountPaise);
     const dec = val > 0n ? minorToDecimal(val, currency) : '';
     setLimit(dec.includes('.') ? dec.replace(/\.?0+$/, '') : dec);
     setPercent(item.percent != null ? String(item.percent) : '');
-    setAccountId(item.accountId ?? null);
+    setAccountIds(initIds);
+    setCategoryKeys(initCats);
     setTag(item.tag ?? '');
     setAccountSearch('');
     setItemSheetOpen(true);
@@ -132,6 +172,7 @@ export default function BudgetDetailScreen() {
     setEditName(budget.name);
     setEditPeriod(budget.period);
     setEditRollover(budget.rollover);
+    setEditRolloverCap(budget.rolloverCapPaise ? String(minor(budget.rolloverCapPaise) / 100n) : '');
     setEditBudgetOpen(true);
   };
 
@@ -174,11 +215,17 @@ export default function BudgetDetailScreen() {
 
   async function submitItem() {
     Keyboard.dismiss();
-    const trimmed = name.trim() || selectedAccount?.name || '';
+    const fallbackLabel =
+      categoryKeys.length > 0
+        ? categoryKeys.map((k) => categoryLabel(k)).join(', ')
+        : selectedAccounts.length > 0
+          ? selectedAccounts.map((a) => a.name).join(', ')
+          : '';
+    const trimmed = name.trim() || fallbackLabel || (tag.trim() ? `#${tag.trim()}` : '');
     const amountNum = Number(limit);
     const pctNum = Number(percent);
     if (!trimmed) {
-      notify('Name the category');
+      notify('Name the category or select accounts to track');
       return;
     }
     if (usesPercent) {
@@ -190,8 +237,8 @@ export default function BudgetDetailScreen() {
       notify('Set a limit above zero');
       return;
     }
-    if (accountId === null && !tag.trim()) {
-      notify('Link an expense category or tag so spending is tracked');
+    if (accountIds.length === 0 && categoryKeys.length === 0 && !tag.trim()) {
+      notify('Link at least one category, account, or #tag so spending is tracked');
       return;
     }
 
@@ -199,7 +246,8 @@ export default function BudgetDetailScreen() {
     try {
       const payload = {
         name: trimmed,
-        accountId,
+        accountIds,
+        categoryKeys,
         tag: tag.trim() || null,
         amountPaise: usesPercent ? '0' : majorToMinor(limit, currency).toString(),
         percent: usesPercent ? pctNum : null,
@@ -231,7 +279,9 @@ export default function BudgetDetailScreen() {
         id: budget.id,
         name: trimmed,
         period: editPeriod,
+        type: editRollover ? 'ENVELOPE' : 'FIXED',
         rollover: editRollover,
+        rolloverCapPaise: editRollover && editRolloverCap.trim() ? majorToMinor(editRolloverCap, currency).toString() : null,
       });
       setEditBudgetOpen(false);
       snackbar.show({ message: 'Budget settings updated', tone: 'income' });
@@ -355,12 +405,13 @@ export default function BudgetDetailScreen() {
                         value={itemLimit === 0n ? 0 : Math.min(1, Number(itemSpent) / Number(itemLimit))}
                         tone={paceColor(colors, item.pace)}
                       />
-                      <Text variant="caption" tone="muted">
-                        {item.accountName
-                          ? `Tracks ${item.accountName}`
-                          : item.tag
-                            ? `Tracks #${item.tag}`
-                            : 'No category or tag linked yet - tap to link'}
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {(() => {
+                          const cats = item.categoryNames ?? [];
+                          const accs = item.accountNames?.length ? item.accountNames : item.accountName ? [item.accountName] : [];
+                          const parts = [...cats, ...accs, ...(item.tag ? [`#${item.tag}`] : [])];
+                          return parts.length > 0 ? `Tracks ${parts.join(', ')}` : 'No category, account, or tag linked yet';
+                        })()}
                       </Text>
                     </View>
                   </Pressable>
@@ -389,11 +440,22 @@ export default function BudgetDetailScreen() {
         const itemTone = paceColor(colors, inspectItem.pace);
         const pStart = new Date(budget.periodStart).getTime();
         const pEnd = new Date(budget.periodEnd).getTime();
+        const trackedIdSet = new Set<number>([
+          ...(inspectItem.accountIds ?? []),
+          ...(inspectItem.accountId ? [inspectItem.accountId] : []),
+        ]);
+        const catKeySet = new Set(inspectItem.categoryKeys ?? []);
+        if (catKeySet.size > 0) {
+          for (const acc of activeAccounts) {
+            const k = acc.subType ? slugify(acc.subType) : '';
+            if (k && catKeySet.has(k)) trackedIdSet.add(acc.id);
+          }
+        }
         const matchingTx = (txFeed.data ?? [])
           .filter((tx) => {
             const t = new Date(tx.date).getTime();
             if (Number.isNaN(t) || t < pStart || t > pEnd) return false;
-            if (inspectItem.accountId && tx.splits.some((s) => s.accountId === inspectItem.accountId)) return true;
+            if (trackedIdSet.size > 0 && tx.splits.some((s) => trackedIdSet.has(s.accountId))) return true;
             if (inspectItem.tag && (tx.tags ?? []).some((tg) => tg.toLowerCase() === inspectItem.tag!.toLowerCase())) return true;
             return false;
           })
@@ -493,26 +555,30 @@ export default function BudgetDetailScreen() {
       <Sheet
         visible={itemSheetOpen}
         onClose={() => {
-          if (itemStep === 'pickAccount') {
+          if (itemStep !== 'form') {
             setItemStep('form');
             return;
           }
           setItemSheetOpen(false);
         }}
-        height={itemStep === 'pickAccount' ? '80%' : undefined}
+        height={itemStep !== 'form' ? '82%' : undefined}
         scroll={itemStep === 'form'}
         title={
-          itemStep === 'pickAccount'
-            ? 'Expense account'
-            : editingItem
-              ? `Edit ${editingItem.name}`
-              : 'Add a category'
+          itemStep === 'pickAccounts'
+            ? 'Accounts to track'
+            : itemStep === 'pickCategories'
+              ? 'Categories to track'
+              : editingItem
+                ? `Edit ${editingItem.name}`
+                : 'Add a bucket'
         }
         footer={
-          itemStep === 'form' ? (
+          itemStep !== 'form' ? (
+            <Button label="Done" onPress={() => setItemStep('form')} size="lg" />
+          ) : (
             <View style={{ gap: space.sm }}>
               <Button
-                label={busy ? 'Saving…' : editingItem ? 'Save category' : 'Add category'}
+                label={busy ? 'Saving…' : editingItem ? 'Save changes' : 'Add bucket'}
                 onPress={submitItem}
                 loading={busy}
                 disabled={busy}
@@ -520,7 +586,7 @@ export default function BudgetDetailScreen() {
               />
               {editingItem ? (
                 <Button
-                  label="Remove category"
+                  label="Remove bucket"
                   variant="ghost"
                   icon="trash-outline"
                   onPress={() => {
@@ -530,54 +596,67 @@ export default function BudgetDetailScreen() {
                         setItemSheetOpen(false);
                         snackbar.show({ message: `${editingItem.name} removed`, tone: 'default' });
                       })
-                      .catch((cause) => notify(errorMessage(cause, 'Could not remove that category')));
+                      .catch((cause) => notify(errorMessage(cause, 'Could not remove that bucket')));
                   }}
                 />
               ) : null}
             </View>
-          ) : undefined
+          )
         }
       >
-        {itemStep === 'pickAccount' ? (
+        {itemStep === 'pickCategories' ? (
           <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
             <TextField
-              placeholder="Search expense accounts…"
+              placeholder="Search categories…"
               value={accountSearch}
               onChangeText={setAccountSearch}
               icon="search-outline"
               autoCorrect={false}
             />
-            <ScrollView
-              style={{ flex: 1, minHeight: 0 }}
-              keyboardShouldPersistTaps="always"
-              removeClippedSubviews={false}
-            >
+            <ScrollView style={{ flex: 1, minHeight: 0 }} keyboardShouldPersistTaps="always" removeClippedSubviews={false}>
               <Card padding={0}>
-                <ListItem
-                  title="None (track by tag only)"
-                  icon={accountId === null ? 'checkmark-circle' : 'ellipse-outline'}
-                  iconTone={accountId === null ? colors.primary : colors.mutedForeground}
-                  divider={filteredExpenseAccounts.length > 0}
-                  onPress={() => {
-                    setAccountId(null);
-                    setItemStep('form');
-                  }}
-                />
-                {filteredExpenseAccounts.map((acc, idx) => (
-                  <ListItem
-                    key={acc.id}
-                    title={acc.name}
-                    subtitle={acc.subType ?? 'Expense'}
-                    icon={accountId === acc.id ? 'checkmark-circle' : 'pricetag-outline'}
-                    iconTone={accountId === acc.id ? colors.primary : colors.expense}
-                    divider={idx < filteredExpenseAccounts.length - 1}
-                    onPress={() => {
-                      setAccountId(acc.id);
-                      if (!name.trim()) setName(acc.name);
-                      setItemStep('form');
-                    }}
-                  />
-                ))}
+                {categoryOptions.map((cat, idx) => {
+                  const picked = categoryKeys.includes(cat.key);
+                  return (
+                    <ListItem
+                      key={cat.key}
+                      title={cat.label}
+                      subtitle={cat.count === 0 ? '0 accounts yet (dynamic)' : `${cat.count} account${cat.count === 1 ? '' : 's'} · ${cat.accountNames.slice(0, 2).join(', ')}`}
+                      icon={picked ? 'checkmark-circle' : 'sparkles-outline'}
+                      iconTone={picked ? colors.primary : colors.mutedForeground}
+                      divider={idx < categoryOptions.length - 1}
+                      onPress={() => toggleItemCategory(cat.key)}
+                    />
+                  );
+                })}
+              </Card>
+            </ScrollView>
+          </View>
+        ) : itemStep === 'pickAccounts' ? (
+          <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
+            <TextField
+              placeholder="Search accounts…"
+              value={accountSearch}
+              onChangeText={setAccountSearch}
+              icon="search-outline"
+              autoCorrect={false}
+            />
+            <ScrollView style={{ flex: 1, minHeight: 0 }} keyboardShouldPersistTaps="always" removeClippedSubviews={false}>
+              <Card padding={0}>
+                {filteredAccounts.map((acc, idx) => {
+                  const picked = accountIds.includes(acc.id);
+                  return (
+                    <ListItem
+                      key={acc.id}
+                      title={acc.name}
+                      subtitle={`${acc.type.toLowerCase()} · ${acc.subType ?? 'Other'}`}
+                      icon={picked ? 'checkmark-circle' : 'pricetag-outline'}
+                      iconTone={picked ? colors.primary : colors.expense}
+                      divider={idx < filteredAccounts.length - 1}
+                      onPress={() => toggleItemAccount(acc.id)}
+                    />
+                  );
+                })}
               </Card>
             </ScrollView>
           </View>
@@ -585,14 +664,29 @@ export default function BudgetDetailScreen() {
           <View style={{ gap: space.md, paddingBottom: space.xl }}>
             <View style={{ gap: space.xs }}>
               <Text variant="eyebrow" tone="muted">
-                EXPENSE ACCOUNT TO TRACK
+                TRACKING MODE
+              </Text>
+              <SegmentedControl<'CATEGORIES' | 'ACCOUNTS'>
+                dense
+                value={trackMode}
+                onChange={setTrackMode}
+                options={[
+                  { value: 'CATEGORIES', label: 'Categories (dynamic)' },
+                  { value: 'ACCOUNTS', label: 'Specific accounts' },
+                ]}
+              />
+            </View>
+
+            <View style={{ gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                {trackMode === 'CATEGORIES' ? 'CATEGORIES TO TRACK' : 'ACCOUNTS TO TRACK'}
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
                   Keyboard.dismiss();
                   setAccountSearch('');
-                  setItemStep('pickAccount');
+                  setItemStep(trackMode === 'CATEGORIES' ? 'pickCategories' : 'pickAccounts');
                 }}
                 style={({ pressed }) => [
                   styles.accountBtn,
@@ -600,18 +694,37 @@ export default function BudgetDetailScreen() {
                 ]}
               >
                 <Ionicons
-                  name="pricetag-outline"
+                  name={trackMode === 'CATEGORIES' ? 'sparkles-outline' : 'pricetag-outline'}
                   size={16}
-                  color={selectedAccount ? colors.expense : colors.mutedForeground}
+                  color={
+                    (trackMode === 'CATEGORIES' ? categoryKeys.length : selectedAccounts.length) > 0
+                      ? colors.primary
+                      : colors.mutedForeground
+                  }
                 />
-                <Text variant="label" color={selectedAccount ? colors.foreground : colors.mutedForeground} style={{ flex: 1 }}>
-                  {selectedAccount ? selectedAccount.name : 'Choose expense account…'}
+                <Text
+                  variant="label"
+                  color={
+                    (trackMode === 'CATEGORIES' ? categoryKeys.length : selectedAccounts.length) > 0
+                      ? colors.foreground
+                      : colors.mutedForeground
+                  }
+                  style={{ flex: 1 }}
+                  numberOfLines={1}
+                >
+                  {trackMode === 'CATEGORIES'
+                    ? categoryKeys.length > 0
+                      ? categoryKeys.map((k) => categoryLabel(k)).join(', ')
+                      : 'Select one or more categories…'
+                    : selectedAccounts.length > 0
+                      ? selectedAccounts.map((a) => a.name).join(', ')
+                      : 'Select one or more accounts…'}
                 </Text>
                 <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
               </Pressable>
             </View>
 
-            <TextField label="Category name" placeholder="Groceries" value={name} onChangeText={setName} />
+            <TextField label="Bucket name" placeholder="Groceries" value={name} onChangeText={setName} />
 
             {usesPercent ? (
               <TextField
@@ -686,6 +799,17 @@ export default function BudgetDetailScreen() {
               thumbColor={colors.onPrimary}
             />
           </View>
+          {editRollover ? (
+            <TextField
+              label="Rollover cap (optional)"
+              placeholder="No cap"
+              keyboardType="decimal-pad"
+              value={editRolloverCap}
+              onChangeText={(text) => setEditRolloverCap(sanitizeAmountInput(text))}
+              amount
+              prefix={symbol}
+            />
+          ) : null}
         </View>
       </Sheet>
 

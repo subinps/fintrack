@@ -32,17 +32,15 @@ export const FEATURE_HELP = {
       '₹30,000 Liquid - ₹10,000 Reserved Budget - ₹5,000 Bills Due = ₹15,000 Safe to Spend (about ₹500/day).',
   },
   budgetPlans: {
-    title: 'Budget plans, groups & sub-lines',
-    guideId: 'budget-plans',
+    title: 'Income Plans vs Category Envelopes',
+    guideId: 'budgets',
     summary:
-      'Create one or more plans (Monthly, Trip, Yearly) and divide income by percentage (<= 100%) or fixed caps, with optional rollover and alerts at 50%, 80%, and 100%.',
+      'Income Plans divide 100% of your income across top-level groups & sub-lines; Category Envelopes are standalone cash pots with rollover carry-forward.',
     bullets: [
-      'Multiple plans: When you have 2+ plans, use the switcher chips above the plan card.',
-      'Groups & sub-lines: Split a line (e.g. Food → Groceries + Dining Out). Spending rolls up with no double-counting; only top-level lines count toward 100%.',
-      'Folder-only vs scoped parent: Leave a parent empty (₹0 to auto-sum sub-lines), or attach accounts/categories and sub-lines will default to those accounts.',
-      'Category Envelope: Standalone spending cap tied to one or more Expense accounts or tags.',
+      'Income Plans: Multi-plan switcher, % or fixed targets, weekly paycheck tracking, nested groups/sub-lines (no double counting), and Unbudgeted account picker. Tap Settings to edit name/mode anytime.',
+      'Category Envelopes: Pick multiple dynamic Categories or multiple Accounts (+ optional #tag). Unused balance carries forward into the next period up to your rollover cap.',
     ],
-    tip: 'Use percentage plans when income fluctuates, and fixed caps or envelopes for predictable bills.',
+    tip: 'Use Income Plans to allocate monthly salary and Envelopes for roll-forward pots like Dining, Travel, or Shopping.',
   },
   goals: {
     title: 'Savings goals',
@@ -151,12 +149,12 @@ export const FEATURE_HELP = {
     title: 'Cloud API vs On-Device AI',
     guideId: 'ai-assistant',
     summary:
-      'Pick how fynd.money AI thinks. Keys and models stay on your device only.',
+      'Pick how fynd.money AI thinks. Cloud API keys sync AES-256-GCM encrypted across your devices.',
     bullets: [
-      'Cloud API (BYOK): Use your own Gemini, OpenAI, Claude, OpenRouter, Groq, or Ollama key for the fastest, highest-accuracy assistant and tool calling.',
+      'Cloud API (BYOK): Google Gemini (recommended default) first, OpenRouter second, NVIDIA NIM, OpenAI, Claude, Groq, DeepSeek, or Ollama with expandable Error details if a request fails.',
       'On-Device Local AI: Downloads a compact GGUF model onto your phone so AI chat and alert parsing work completely offline (requires a compiled 64-bit APK/IPA build).',
     ],
-    tip: 'If you have internet, Gemini 2.5 Flash or GPT-4o mini works great with a free/low-cost API key. Use Local AI when you want zero external API calls.',
+    tip: 'Google Gemini (free AI Studio key) or OpenRouter works cleanly for receipts and chat. Use Local AI when you want zero external API calls.',
   },
   aiSafetyRules: {
     title: 'AI safety & draft mode',
@@ -170,10 +168,10 @@ export const FEATURE_HELP = {
     ],
   },
   modulesAndNav: {
-    title: 'Modules & layout customization',
+    title: 'Hub, Modules & Layout Customization',
     guideId: 'mobile',
     summary:
-      'Enable only the fynd.money tools you use daily (such as Shared Groups, Investments, Debts, Tax, or AI) to keep tabs uncluttered. Disabled modules hide from navigation without deleting data.',
+      'Customize your Hub profile card SVG avatar, collapse or expand the Hub sidebar rail, and show only the fynd.money tools you use daily. Wealth modules hidden from the bottom bar move automatically into Hub › Wealth so nothing duplicates.',
   },
   accountDeletion: {
     title: 'Account deletion & data reset',
@@ -296,10 +294,10 @@ export const FEATURE_HELP = {
     title: 'Share-to & alert drafting',
     guideId: 'mobile',
     summary:
-      'Capture bank/UPI payment alerts or share payment screenshots straight to fynd.money so AI can draft entries for you automatically.',
+      'Capture bank/UPI payment alerts or share payment screenshots straight to fynd.money so AI drafts entries in the background with a silent updating progress notification (toggleable in Settings).',
     bullets: [
       'Safety keywords (like OTP and password) are ignored automatically before anything is parsed.',
-      'Drafted entries land in Drafts for review unless you turn on automatic posting.',
+      'Once a shared receipt is drafted, status notifications clear automatically and entries wait in Drafts for review.',
     ],
   },
   aiAssistant: {

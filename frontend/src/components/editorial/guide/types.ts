@@ -93,6 +93,29 @@ export type GuideDeveloper = {
   code?: GuideSnippet[];
 };
 
+export type GuideIllustrationId =
+  | 'getting-started'
+  | 'double-entry'
+  | 'accounts-hierarchy'
+  | 'transaction-entry'
+  | 'drafts-trash'
+  | 'receipt-storage'
+  | 'budgets-pace'
+  | 'budget-plans-tree'
+  | 'goals-linked'
+  | 'recurring-forecast'
+  | 'splits-crossnet'
+  | 'investments-fifo'
+  | 'debts-emi'
+  | 'networth-drilldown'
+  | 'import-reconcile'
+  | 'reports-tax'
+  | 'finscript-flow'
+  | 'ai-providers'
+  | 'mcp-compact'
+  | 'mobile-hub'
+  | 'selfhost-stack';
+
 export type GuideFeature = {
   id: string;
   title: string;
@@ -101,6 +124,7 @@ export type GuideFeature = {
   intro: string[];
   example?: string;
   requirement?: string;
+  illustration?: GuideIllustrationId;
   examples?: GuideSnippet[];
   risks?: string[];
   facts?: GuideFact[];

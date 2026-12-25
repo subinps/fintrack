@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { cn } from '@/lib/utils';
-import { REPO_URL } from '@/lib/page-meta';
+import { PLAY_STORE_URL, REPO_URL } from '@/lib/page-meta';
 import { Wordmark as SharedWordmark } from '@/components/system/Wordmark';
 import { useHashScroll } from '@/hooks/useHashScroll';
 
@@ -209,6 +209,7 @@ export function EditorialShell({
                 { label: 'Investments', to: '/landing#investments' },
                 { label: 'Shared splits', to: '/landing#shared' },
                 { label: 'Reports & tax', to: '/landing#reports' },
+                { label: 'Download Android app', to: '/landing#mobile' },
               ]}
             />
             <FooterColumn
@@ -243,6 +244,16 @@ export function EditorialShell({
                     className="inline-flex min-h-6 items-center text-muted-foreground transition-colors hover:text-foreground"
                   >
                     Contact support
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={PLAY_STORE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-6 items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Google Play <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                   </a>
                 </li>
                 <li>

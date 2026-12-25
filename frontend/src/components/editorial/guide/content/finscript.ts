@@ -26,6 +26,7 @@ else
   notify("Weekly saving skipped", "Salary account has " + formatINR(salary.balancePaise))
 end`,
     requirement: 'Nothing to install: FinScript is built into Automations on the web and in the phone app. You need at least one account and, for the examples that post, an account named exactly as in the script.',
+    illustration: 'finscript-flow',
     setupHeading: 'Learn it in order: from one line to a full script',
     setupSections: [
       {

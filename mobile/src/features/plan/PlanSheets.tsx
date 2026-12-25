@@ -31,6 +31,7 @@ import {
   useContributeToGoal,
   useCreateBudget,
   useCreateGoal,
+  useUpdateBudget,
   useUpdateGoal,
 } from '../../hooks/useBudgets';
 import {
@@ -44,6 +45,7 @@ import {
   usePlanWeeks,
   useSavePlanLines,
   useSaveWeeks,
+  useUpdatePlan,
 } from '../../hooks/useBudgetPlans';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal, sanitizeAmountInput } from '../../lib/money';
 import { errorCode, errorMessage, notifyError } from '../../lib/notify';
@@ -79,11 +81,13 @@ const subTypeKeyOf = (account: Account) => (account.subType ? slugify(account.su
 export function NewPlanSheet({
   visible,
   monthKey,
+  plan,
   onCreated,
   onClose,
 }: {
   visible: boolean;
   monthKey: string;
+  plan?: PlanStatus | null;
   onCreated?: (planId: string) => void;
   onClose: () => void;
 }) {
@@ -91,6 +95,8 @@ export function NewPlanSheet({
   const isLocalMode = useOptionalAuth()?.isLocalMode ?? false;
   const snackbar = useSnackbar();
   const createPlan = useCreatePlan();
+  const updatePlan = useUpdatePlan();
+  const isEdit = Boolean(plan);
 
   const [name, setName] = useState('Monthly plan');
   const [period, setPeriod] = useState<PlanPeriod>('MONTHLY');
@@ -99,35 +105,61 @@ export function NewPlanSheet({
 
   useEffect(() => {
     if (!visible) return;
-    setName('Monthly plan');
-    setPeriod('MONTHLY');
-    setMode('PERCENT');
-    setRolloverDefault(false);
-  }, [visible]);
+    if (plan) {
+      setName(plan.name);
+      setPeriod(plan.period);
+      setMode(plan.mode);
+      setRolloverDefault(plan.rolloverDefault);
+    } else {
+      setName('Monthly plan');
+      setPeriod('MONTHLY');
+      setMode('PERCENT');
+      setRolloverDefault(false);
+    }
+  }, [visible, plan]);
 
   const submit = async () => {
     Keyboard.dismiss();
+    const cleanName = name.trim();
+    if (!cleanName) {
+      notifyError('Give the plan a name');
+      return;
+    }
     try {
-      const created = await createPlan.mutateAsync({
-        name: name.trim() || 'Monthly plan',
-        period,
-        mode,
-        rolloverDefault,
-        anchorMonth: monthKey,
-      });
-      if (created?.id) onCreated?.(String(created.id));
-      snackbar.show({ message: 'Budget plan created', tone: 'income' });
+      if (plan) {
+        await updatePlan.mutateAsync({
+          id: plan.id,
+          name: cleanName,
+          period,
+          mode,
+          rolloverDefault,
+          version: plan.version,
+        });
+        snackbar.show({ message: 'Plan settings updated', tone: 'income' });
+      } else {
+        const created = await createPlan.mutateAsync({
+          name: cleanName,
+          period,
+          mode,
+          rolloverDefault,
+          anchorMonth: monthKey,
+        });
+        if (created?.id) onCreated?.(String(created.id));
+        snackbar.show({ message: 'Budget plan created', tone: 'income' });
+      }
       onClose();
     } catch (cause) {
-      notifyError(errorMessage(cause, 'Could not create that plan'));
+      notifyError(errorMessage(cause, isEdit ? 'Could not update that plan' : 'Could not create that plan'));
     }
   };
+
+  const busy = createPlan.isPending || updatePlan.isPending;
 
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
-      title="New budget plan"
+      title={isEdit ? 'Edit budget plan' : 'New budget plan'}
       description={
         isLocalMode
           ? 'Splits your income across categories by percent or fixed amounts, stored on this device.'
@@ -135,9 +167,9 @@ export function NewPlanSheet({
       }
       footer={
         <Button
-          label={createPlan.isPending ? 'Creating…' : 'Create plan'}
-          loading={createPlan.isPending}
-          disabled={createPlan.isPending}
+          label={busy ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save settings' : 'Create plan'}
+          loading={busy}
+          disabled={busy}
           onPress={() => void submit()}
           size="lg"
         />
@@ -1143,11 +1175,13 @@ export function WeeklyIncomeSheet({
 
 export function BudgetFormSheet({
   visible,
+  budget,
   accounts,
   templates,
   onClose,
 }: {
   visible: boolean;
+  budget?: BudgetStatus | null;
   accounts: Account[];
   templates: BudgetTemplate[];
   onClose: () => void;
@@ -1156,70 +1190,153 @@ export function BudgetFormSheet({
   const snackbar = useSnackbar();
   const symbol = currencySymbol(currency, locale);
   const createBudget = useCreateBudget();
+  const updateBudget = useUpdateBudget();
   const fromTemplate = useBudgetFromTemplate();
+  const isEdit = Boolean(budget);
 
   const [mode, setMode] = useState<'custom' | 'template'>('custom');
-  const [step, setStep] = useState<'form' | 'pickAccount'>('form');
+  const [step, setStep] = useState<'form' | 'pickAccounts' | 'pickCategories'>('form');
+  const [trackMode, setTrackMode] = useState<'CATEGORIES' | 'ACCOUNTS'>('CATEGORIES');
   const [name, setName] = useState('');
   const [limit, setLimit] = useState('');
   const [period, setPeriod] = useState<BudgetPeriod>('MONTHLY');
   const [type, setType] = useState<BudgetType>('ENVELOPE');
   const [rollover, setRollover] = useState(true);
-  const [accountId, setAccountId] = useState<number | null>(null);
+  const [rolloverCap, setRolloverCap] = useState('');
+  const [accountIds, setAccountIds] = useState<number[]>([]);
+  const [categoryKeys, setCategoryKeys] = useState<string[]>([]);
   const [tag, setTag] = useState('');
   const [search, setSearch] = useState('');
 
-  const expenseAccounts = useMemo(() => accounts.filter((a) => a.type === 'EXPENSE'), [accounts]);
-  const selectedAccount = useMemo(
-    () => expenseAccounts.find((a) => a.id === accountId) ?? null,
-    [expenseAccounts, accountId],
+  const activeAccounts = useMemo(() => accounts, [accounts]);
+  const selectedAccounts = useMemo(
+    () => activeAccounts.filter((a) => accountIds.includes(a.id)),
+    [activeAccounts, accountIds],
   );
   const filteredAccounts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q
-      ? expenseAccounts.filter(
+    const list = q
+      ? activeAccounts.filter(
           (a) => a.name.toLowerCase().includes(q) || (a.subType ?? '').toLowerCase().includes(q),
         )
-      : expenseAccounts;
-  }, [expenseAccounts, search]);
+      : activeAccounts;
+    return [...list].sort((a, b) => {
+      if (a.type === 'EXPENSE' && b.type !== 'EXPENSE') return -1;
+      if (a.type !== 'EXPENSE' && b.type === 'EXPENSE') return 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [activeAccounts, search]);
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; type: string; count: number; accountNames: string[] }>();
+    for (const row of defaultCategoryRows()) {
+      if (row.type !== 'EXPENSE') continue;
+      map.set(row.key, { key: row.key, label: row.name, type: 'EXPENSE', count: 0, accountNames: [] });
+    }
+    for (const acc of activeAccounts) {
+      const k = subTypeKeyOf(acc);
+      if (!k || k === 'category') continue;
+      const existing = map.get(k) ?? { key: k, label: categoryLabel(acc.subType), type: acc.type, count: 0, accountNames: [] };
+      existing.count += 1;
+      existing.accountNames.push(acc.name);
+      map.set(k, existing);
+    }
+    const q = search.trim().toLowerCase();
+    return [...map.values()]
+      .filter((item) => !q || item.label.toLowerCase().includes(q) || item.key.includes(q))
+      .sort((a, b) => (a.type === 'EXPENSE' && b.type !== 'EXPENSE' ? -1 : a.type !== 'EXPENSE' && b.type === 'EXPENSE' ? 1 : b.count - a.count || a.label.localeCompare(b.label)));
+  }, [activeAccounts, search]);
 
   useEffect(() => {
     if (!visible) return;
     setMode('custom');
     setStep('form');
-    setName('');
-    setLimit('');
-    setPeriod('MONTHLY');
-    setType('ENVELOPE');
-    setRollover(true);
-    setAccountId(null);
-    setTag('');
     setSearch('');
-  }, [visible]);
+    if (budget) {
+      setName(budget.name);
+      setPeriod(budget.period);
+      setType(budget.type);
+      setRollover(budget.rollover);
+      setRolloverCap(budget.rolloverCapPaise ? cleanDecimal(budget.rolloverCapPaise, currency) : '');
+      setLimit('');
+      setAccountIds([]);
+      setCategoryKeys([]);
+      setTag('');
+    } else {
+      setTrackMode('CATEGORIES');
+      setName('');
+      setLimit('');
+      setPeriod('MONTHLY');
+      setType('ENVELOPE');
+      setRollover(true);
+      setRolloverCap('');
+      setAccountIds([]);
+      setCategoryKeys([]);
+      setTag('');
+    }
+  }, [visible, budget, currency]);
+
+  const toggleAccount = (id: number) => {
+    setAccountIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  const toggleCategory = (key: string) => {
+    setCategoryKeys((cur) => (cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]));
+  };
 
   const submitCustom = async () => {
     Keyboard.dismiss();
-    const trimmed = name.trim() || selectedAccount?.name || '';
+    const defaultLabel =
+      categoryKeys.length > 0
+        ? categoryKeys.map((k) => categoryLabel(k)).join(', ')
+        : selectedAccounts.length > 0
+          ? selectedAccounts.map((a) => a.name).join(', ')
+          : '';
+    const trimmed = name.trim() || defaultLabel;
+    if (budget) {
+      if (!trimmed) {
+        notifyError('Give this budget a name');
+        return;
+      }
+      try {
+        await updateBudget.mutateAsync({
+          id: budget.id,
+          name: trimmed,
+          period,
+          type: rollover ? 'ENVELOPE' : 'FIXED',
+          rollover,
+          rolloverCapPaise: rollover && rolloverCap.trim() ? majorToMinor(rolloverCap, currency).toString() : null,
+        });
+        snackbar.show({ message: `${trimmed} updated`, tone: 'income' });
+        onClose();
+      } catch (cause) {
+        notifyError(errorMessage(cause, 'Could not update that budget'));
+      }
+      return;
+    }
+
     const amount = Number(limit);
     if (!trimmed || !Number.isFinite(amount) || amount <= 0) {
       notifyError('Give the budget a name and a limit above zero');
       return;
     }
-    if (accountId === null && !tag.trim()) {
-      notifyError('Link an expense category or tag so spending is tracked');
+    if (accountIds.length === 0 && categoryKeys.length === 0 && !tag.trim()) {
+      notifyError('Select at least one category, account, or #tag so spending is tracked');
       return;
     }
     try {
       await createBudget.mutateAsync({
         name: trimmed,
         period,
-        type,
+        type: rollover ? 'ENVELOPE' : 'FIXED',
         rollover,
+        rolloverCapPaise: rollover && rolloverCap.trim() ? majorToMinor(rolloverCap, currency).toString() : null,
         startDate: toLocalIsoDate(new Date()),
         items: [
           {
-            name: selectedAccount?.name ?? trimmed,
-            accountId,
+            name: defaultLabel || trimmed,
+            accountIds,
+            categoryKeys,
             tag: tag.trim() || null,
             amountPaise: majorToMinor(limit, currency).toString(),
           },
@@ -1246,30 +1363,44 @@ export function BudgetFormSheet({
     }
   };
 
-  const busy = createBudget.isPending || fromTemplate.isPending;
+  const busy = createBudget.isPending || updateBudget.isPending || fromTemplate.isPending;
 
   return (
     <Sheet
       visible={visible}
       onClose={() => {
-        if (step === 'pickAccount') {
+        if (step !== 'form') {
           setStep('form');
           return;
         }
         onClose();
       }}
-      height={step === 'pickAccount' ? '80%' : undefined}
+      height={step !== 'form' ? '82%' : undefined}
       scroll={step === 'form'}
-      title={step === 'pickAccount' ? 'Expense category to track' : 'New category envelope'}
+      title={
+        step === 'pickAccounts'
+          ? 'Accounts to track'
+          : step === 'pickCategories'
+            ? 'Categories to track'
+            : isEdit
+              ? 'Edit envelope settings'
+              : 'New category envelope'
+      }
       description={
-        step === 'pickAccount'
-          ? 'Expenses posted to this category count toward the budget limit.'
-          : 'Set a spending cap for a category or #tag with optional rollover of unused balance, or start from a template.'
+        step === 'pickAccounts'
+          ? 'Pick one or multiple accounts tracked under this envelope.'
+          : step === 'pickCategories'
+            ? 'Dynamic: any new account added under selected categories tracks automatically.'
+            : isEdit
+              ? 'Rename this envelope budget or change its period and rollover rules.'
+              : 'Set a spending cap across categories, accounts, or #tags with optional rollover, or start from a template.'
       }
       footer={
-        step === 'form' && mode === 'custom' ? (
+        step !== 'form' ? (
+          <Button label="Done" onPress={() => setStep('form')} size="lg" />
+        ) : mode === 'custom' ? (
           <Button
-            label={busy ? 'Creating…' : 'Create budget'}
+            label={busy ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save settings' : 'Create budget'}
             loading={busy}
             disabled={busy}
             onPress={() => void submitCustom()}
@@ -1278,52 +1409,77 @@ export function BudgetFormSheet({
         ) : undefined
       }
     >
-      {step === 'pickAccount' ? (
+      {step === 'pickCategories' ? (
         <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
           <TextField
-            placeholder="Search expense accounts…"
+            placeholder="Search categories…"
             value={search}
             onChangeText={setSearch}
             icon="search-outline"
             autoCorrect={false}
           />
-          <ScrollView
-            style={{ flex: 1, minHeight: 0 }}
-            keyboardShouldPersistTaps="always"
-            removeClippedSubviews={false}
-          >
+          <ScrollView style={{ flex: 1, minHeight: 0 }} keyboardShouldPersistTaps="always" removeClippedSubviews={false}>
             <Card padding={0}>
-              {filteredAccounts.map((acc, idx) => (
-                <ListItem
-                  key={acc.id}
-                  title={acc.name}
-                  subtitle={acc.subType ?? 'Expense'}
-                  icon={accountId === acc.id ? 'checkmark-circle' : 'pricetag-outline'}
-                  iconTone={accountId === acc.id ? colors.primary : colors.expense}
-                  divider={idx < filteredAccounts.length - 1}
-                  onPress={() => {
-                    setAccountId(acc.id);
-                    if (!name.trim()) setName(acc.name);
-                    setStep('form');
-                  }}
-                />
-              ))}
+              {categoryOptions.map((item, idx) => {
+                const picked = categoryKeys.includes(item.key);
+                return (
+                  <ListItem
+                    key={item.key}
+                    title={item.label}
+                    subtitle={item.count === 0 ? '0 accounts yet (dynamic)' : `${item.count} account${item.count === 1 ? '' : 's'} · ${item.accountNames.slice(0, 2).join(', ')}`}
+                    icon={picked ? 'checkmark-circle' : 'sparkles-outline'}
+                    iconTone={picked ? colors.primary : colors.mutedForeground}
+                    divider={idx < categoryOptions.length - 1}
+                    onPress={() => toggleCategory(item.key)}
+                  />
+                );
+              })}
+            </Card>
+          </ScrollView>
+        </View>
+      ) : step === 'pickAccounts' ? (
+        <View style={{ flex: 1, minHeight: 0, gap: space.sm }}>
+          <TextField
+            placeholder="Search accounts…"
+            value={search}
+            onChangeText={setSearch}
+            icon="search-outline"
+            autoCorrect={false}
+          />
+          <ScrollView style={{ flex: 1, minHeight: 0 }} keyboardShouldPersistTaps="always" removeClippedSubviews={false}>
+            <Card padding={0}>
+              {filteredAccounts.map((acc, idx) => {
+                const picked = accountIds.includes(acc.id);
+                return (
+                  <ListItem
+                    key={acc.id}
+                    title={acc.name}
+                    subtitle={`${acc.type.toLowerCase()} · ${acc.subType ?? 'Other'}`}
+                    icon={picked ? 'checkmark-circle' : 'pricetag-outline'}
+                    iconTone={picked ? colors.primary : colors.expense}
+                    divider={idx < filteredAccounts.length - 1}
+                    onPress={() => toggleAccount(acc.id)}
+                  />
+                );
+              })}
             </Card>
           </ScrollView>
         </View>
       ) : (
         <View style={styles.sheetGap}>
-          <SegmentedControl
-            dense
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'custom', label: 'Custom budget' },
-              { value: 'template', label: 'Templates' },
-            ]}
-          />
+          {!isEdit ? (
+            <SegmentedControl
+              dense
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'custom', label: 'Custom budget' },
+                { value: 'template', label: 'Templates' },
+              ]}
+            />
+          ) : null}
 
-          {mode === 'template' ? (
+          {!isEdit && mode === 'template' ? (
             <View style={{ gap: space.sm }}>
               {templates.length === 0 ? (
                 <Text variant="body" tone="muted">
@@ -1350,60 +1506,94 @@ export function BudgetFormSheet({
             </View>
           ) : (
             <>
-              <View style={styles.fieldGap}>
-                <Text variant="eyebrow" tone="muted">
-                  TRACKED EXPENSE ACCOUNT
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setSearch('');
-                    setStep('pickAccount');
-                  }}
-                  style={({ pressed }) => [
-                    styles.accountBtn,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: colors.surfaceStrong,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="pricetag-outline"
-                    size={16}
-                    color={selectedAccount ? colors.expense : colors.mutedForeground}
-                  />
-                  <Text
-                    variant="label"
-                    color={selectedAccount ? colors.foreground : colors.mutedForeground}
-                    style={styles.flex}
-                  >
-                    {selectedAccount ? selectedAccount.name : 'Choose expense category…'}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
-                </Pressable>
-              </View>
-
               <TextField label="Budget name" placeholder="Groceries" value={name} onChangeText={setName} />
 
-              <TextField
-                label="Limit"
-                placeholder="0"
-                keyboardType="decimal-pad"
-                value={limit}
-                onChangeText={(text) => setLimit(sanitizeAmountInput(text))}
-                amount
-                prefix={symbol}
-              />
+              {!isEdit ? (
+                <>
+                  <View style={styles.fieldGap}>
+                    <Text variant="eyebrow" tone="muted">
+                      TRACKING MODE
+                    </Text>
+                    <SegmentedControl<'CATEGORIES' | 'ACCOUNTS'>
+                      dense
+                      value={trackMode}
+                      onChange={setTrackMode}
+                      options={[
+                        { value: 'CATEGORIES', label: 'Categories (dynamic)' },
+                        { value: 'ACCOUNTS', label: 'Specific accounts' },
+                      ]}
+                    />
+                  </View>
 
-              <TextField
-                label="Or track by #tag (optional)"
-                placeholder="e.g. groceries"
-                value={tag}
-                onChangeText={(t) => setTag(t.replace(/^#/, ''))}
-              />
+                  <View style={styles.fieldGap}>
+                    <Text variant="eyebrow" tone="muted">
+                      {trackMode === 'CATEGORIES' ? 'CATEGORIES TO TRACK' : 'ACCOUNTS TO TRACK'}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setSearch('');
+                        setStep(trackMode === 'CATEGORIES' ? 'pickCategories' : 'pickAccounts');
+                      }}
+                      style={({ pressed }) => [
+                        styles.accountBtn,
+                        {
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceStrong,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={trackMode === 'CATEGORIES' ? 'sparkles-outline' : 'pricetag-outline'}
+                        size={16}
+                        color={
+                          (trackMode === 'CATEGORIES' ? categoryKeys.length : selectedAccounts.length) > 0
+                            ? colors.primary
+                            : colors.mutedForeground
+                        }
+                      />
+                      <Text
+                        variant="label"
+                        color={
+                          (trackMode === 'CATEGORIES' ? categoryKeys.length : selectedAccounts.length) > 0
+                            ? colors.foreground
+                            : colors.mutedForeground
+                        }
+                        style={styles.flex}
+                        numberOfLines={1}
+                      >
+                        {trackMode === 'CATEGORIES'
+                          ? categoryKeys.length > 0
+                            ? categoryKeys.map((k) => categoryLabel(k)).join(', ')
+                            : 'Select one or more categories…'
+                          : selectedAccounts.length > 0
+                            ? selectedAccounts.map((a) => a.name).join(', ')
+                            : 'Select one or more accounts…'}
+                      </Text>
+                      <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
+                    </Pressable>
+                  </View>
+
+                  <TextField
+                    label="Limit"
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                    value={limit}
+                    onChangeText={(text) => setLimit(sanitizeAmountInput(text))}
+                    amount
+                    prefix={symbol}
+                  />
+
+                  <TextField
+                    label="Or filter by #tag (optional)"
+                    placeholder="e.g. groceries"
+                    value={tag}
+                    onChangeText={(t) => setTag(t.replace(/^#/, ''))}
+                  />
+                </>
+              ) : null}
 
               <View style={styles.fieldGap}>
                 <Text variant="eyebrow" tone="muted">
@@ -1439,6 +1629,18 @@ export function BudgetFormSheet({
                   thumbColor={colors.onPrimary}
                 />
               </View>
+
+              {rollover ? (
+                <TextField
+                  label="Rollover cap (optional)"
+                  placeholder="No cap"
+                  keyboardType="decimal-pad"
+                  value={rolloverCap}
+                  onChangeText={(text) => setRolloverCap(sanitizeAmountInput(text))}
+                  amount
+                  prefix={symbol}
+                />
+              ) : null}
             </>
           )}
         </View>

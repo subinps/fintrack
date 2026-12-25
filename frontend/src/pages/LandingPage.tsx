@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { REPO_URL } from '@/lib/page-meta';
+import { PLAY_STORE_URL, RELEASES_URL, REPO_URL } from '@/lib/page-meta';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Github, Phone, Shield, Smartphone, Terminal } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Braces, Check, Download, Github, Phone, Shield, Smartphone, Terminal } from 'lucide-react';
 import { EditorialShell } from '@/components/editorial/EditorialShell';
 import { IosInstallGuideDialog, usePwaInstall } from '@/components/system/InstallAppPrompt';
 import { CodeBlock } from '@/components/editorial/CodeBlock';
@@ -52,12 +52,12 @@ const SHOWCASE: {
     id: 'budgets',
     n: '02',
     name: 'Budgets',
-    line: 'Set monthly limits for food, bills, or shopping and see if you are on track before you overspend.',
+    line: 'Create multiple budget plans with groups, sub-lines, monthly limits, and safe-to-spend tracking.',
     reads: 'your plans · everyday spend',
     figure: 'spent vs limit, with today’s pace',
     specimen: <BudgetSpecimen />,
     frame: { title: 'Budgets · this month', meta: '3 lines' },
-    caption: 'Track individual expenses or entire categories in one place — your spending is never counted twice.',
+    caption: 'Organize top-level groups into sub-lines without double counting, switch between multiple plans, and spot unbudgeted accounts.',
   },
   {
     id: 'goals',
@@ -215,6 +215,17 @@ export function LandingPage() {
   );
 }
 
+function GooglePlayMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true" fill="none">
+      <path d="M3.6 2.3C3.2 2.7 3 3.3 3 4.1v15.8c0 .8.2 1.4.6 1.8l.1.1 8.8-8.8v-.2L3.7 2.2l-.1.1Z" fill="currentColor" opacity="0.92" />
+      <path d="M15.4 15.8 12.5 12.9v-.2l2.9-2.9.1.1 3.5 2c1 .6 1 1.5 0 2.1l-3.5 2-.1-.2Z" fill="hsl(var(--ed-accent))" />
+      <path d="M15.5 15.7 12.5 12.7 3.6 21.6c.3.4.9.4 1.6 0l10.3-5.9Z" fill="currentColor" opacity="0.7" />
+      <path d="M15.5 8.3 5.2 2.4c-.7-.4-1.3-.3-1.6 0l8.9 8.9 3-3Z" fill="currentColor" opacity="0.82" />
+    </svg>
+  );
+}
+
 /* ── 1. Hero ──────────────────────────────────────────────────────────────── */
 
 function Hero() {
@@ -232,21 +243,31 @@ function Hero() {
             Finally know <em>where your money goes.</em>
           </h1>
           <p className="ed-lede mt-5">
-            Track every bank account, card, UPI spend, investment, and shared bill in one calm app. Snap a receipt
-            or type &ldquo;Coffee ₹240&rdquo; &mdash; fynd.money handles the rest.
+            Track every bank account, card, UPI spend, investment, and shared bill in one calm app. Snap a receipt,
+            share from Google Pay, or type &ldquo;Coffee ₹240&rdquo; to record effortlessly.
           </p>
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="mt-7 flex flex-wrap items-stretch gap-2.5 sm:items-center">
             <Link
               to="/login?mode=register"
-              className="group inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-6 text-[14.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))]"
+              className="group inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:flex-initial sm:px-6 sm:text-[14.5px]"
             >
               Start for free
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.6)] hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
+            >
+              <GooglePlayMark className="h-4 w-4 shrink-0" />
+              <span>Download app</span>
+              <ArrowUpRight className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+            </a>
             <Link
               to="/guide"
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[14px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-4 text-[13.5px] text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
             >
               Read the guide &amp; FAQ
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -592,18 +613,46 @@ function Pocket() {
               whenever you are back online. No internet required.
             </p>
           </div>
-          {!pwaInstall.standalone ? (
-            <div className="mt-5">
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[48px] items-center gap-3 rounded-[10px] bg-primary-solid px-4 py-2 text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper-raised))]"
+            >
+              <GooglePlayMark className="h-5 w-5 shrink-0 text-white" />
+              <span className="flex flex-col text-left leading-tight">
+                <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-white/80">Get it on</span>
+                <span className="text-[14px] font-semibold">Google Play</span>
+              </span>
+              <ArrowUpRight className="ml-0.5 h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+            </a>
+
+            <a
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[48px] items-center gap-2.5 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-card px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))]"
+            >
+              <Download className="h-4 w-4 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+              <span>Direct Android APK</span>
+              <ArrowUpRight className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+            </a>
+
+            {!pwaInstall.standalone ? (
               <button
                 type="button"
                 onClick={() => void pwaInstall.triggerInstall()}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[hsl(var(--ed-rule-strong))] bg-card px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-surface"
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-card px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-surface"
               >
                 <Smartphone className="h-4 w-4 text-[hsl(var(--ed-accent))]" />
-                {pwaInstall.isIos ? 'Install app on iPhone / iPad' : 'Install app on this device'}
+                {pwaInstall.isIos ? 'Install on iPhone / iPad' : 'Install web app'}
               </button>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
+          <p className="mt-2.5 text-[12px] text-muted-foreground">
+            Google Play carries the Play-verified release (<code className="ed-code-inline text-[11px]">money.fynd.app</code>). GitHub Releases also hosts APKs with optional notification capture.
+          </p>
           <IosInstallGuideDialog open={pwaInstall.guideOpen} onOpenChange={pwaInstall.setGuideOpen} platform={pwaInstall.platform} />
           <ul className="mt-7 divide-y divide-[hsl(var(--ed-rule))] border-t border-[hsl(var(--ed-rule))]">
             {[

@@ -3,6 +3,8 @@
 export const SITE_NAME = 'fynd.money';
 export const SITE_ORIGIN = 'https://fynd.money';
 export const REPO_URL = 'https://github.com/subinps/fintrack';
+export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=money.fynd.app';
+export const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 const ROUTE_META: Record<string, { title: string; description: string }> = {
   '/': {

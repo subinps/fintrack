@@ -20,7 +20,7 @@ Most people stop tracking expenses after a few days because manually typing ever
 
 ## Use hosted, self-host, or run offline on mobile
 
-- **Hosted**: Sign up at **[https://fynd.money](https://fynd.money)** and connect the web app or Android/iOS mobile app directly.
+- **Hosted**: Sign up at **[https://fynd.money](https://fynd.money)** and connect the web app or Android app (**[Google Play](https://play.google.com/store/apps/details?id=money.fynd.app)** · `money.fynd.app`).
 - **Self-hosted**: Run the single Docker image (or Node + PostgreSQL) on your own server, set `ALLOW_SIGNUP=first-user` for personal use, and point the mobile app at your server URL.
 - **Offline / Local-only (Mobile)**: Choose Local Mode at first launch — your ledger lives in an encrypted on-device SQLite (SQLCipher) database with no server required.
 
@@ -33,7 +33,7 @@ fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signe
 ### Key capabilities
 
 - **Accounts & transactions**: cash, bank, credit cards, loans, investments, and equity, with multi-split entries, tags, per-transaction change history, transfer detection, bulk actions, and soft-delete Trash with restore.
-- **Budgets & goals**: per-category budget plans, templates, weekly/monthly allocations, safe-to-spend, threshold alerts, and savings goals with manual or scheduled contributions.
+- **Budgets & goals**: multiple budget plans with switcher bar, nested parent groups & sub-lines (folder-only `₹0` auto-sum or scoped parent accounts, zero double-counting), unbudgeted accounts inspection, safe-to-spend, rollover alerts, and savings goals with overdraft confirmation.
 - **Recurring transactions**: forecast, auto-detected suggestions, pause/resume, skip-next, run-now, retry, and per-occurrence edits.
 - **Automations (finScript)**: sandboxed trigger/condition/action scripts (schedule, ledger event, manual, or webhook) with versioning, dry-run evaluation, wall-clock timeout (`FINSCRIPT_TIMEOUT_MS`), and run history.
 - **Reconciliation**: match ledger lines against bank statements, write one adjustment entry for any difference, and undo cleanly.
@@ -48,7 +48,8 @@ fynd.money is not a spreadsheet with a UI. Every transaction is a set of **signe
 - **Mobile app (Expo / React Native)**:
   - **Local mode** (encrypted SQLite + SQLCipher, zero server needed) and **Server mode** (offline outbox with idempotency keys + persisted cache).
   - **Biometric unlock** with grace period and passcode fallback control.
-  - **Share to fynd.money**: native bottom sheet to share receipt screenshots or payment text with an optional note and quick context chips, auto-drafting in the background with full Share History.
+  - **Share to fynd.money**: native bottom sheet to share receipt screenshots or payment text with an optional note and quick context chips, auto-drafting in the background with a silent in-place progress notification and full Share History.
+  - **Hub sidebar & SVG profile avatars**: floating 4-corner curved profile card with 8 vector avatar presets, collapsible left sidebar rail, and smart bottom-bar deduplication.
   - **Opt-in notification capture** (Android non-Play builds or opted-in devices): keyword filtering + non-transaction noise blocking (promos, OTPs, bill-due reminders, AutoPay pauses) + structured draft proposals with clickable history links.
   - **Home screen widgets** on Android (Balance, Quick Actions, Pulse).
 - **Admin panel**: `/admin` for instance operators with signups, DAU/WAU/MAU, traffic percentiles, DB & storage usage insights (local disk / R2), audit trail, step-up authentication, signup policy, maintenance mode, retention sweeps, and mobile version floors (see [`docs/admin.md`](docs/admin.md)).
