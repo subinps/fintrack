@@ -43,6 +43,7 @@ import { AiAssistantMark } from '@/components/system/SurfacePrimitives';
 import { ChatMarkdown } from './ChatMarkdown';
 import { TransactionDialog } from './TransactionDialog';
 import api from '../lib/api';
+import { aiSetupNoticeForSend } from '../lib/ai-setup-notice';
 import { invalidateLedgerCaches } from '../lib/query-keys';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -940,6 +941,7 @@ export function AiAgentWorkspace({
   const [loadingEditTxId, setLoadingEditTxId] = useState<number | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [setupNotice, setSetupNotice] = useState<string | null>(null);
   const [modelPickerTarget, setModelPickerTarget] = useState<'text' | 'vision' | null>(null);
   const [modelSearch, setModelSearch] = useState('');
   const [modelFilter, setModelFilter] = useState<'ALL' | 'VISION' | 'FREE'>('ALL');
@@ -1002,6 +1004,10 @@ export function AiAgentWorkspace({
   const isConfigured = activePreset?.requiresApiKey
     ? Boolean(activeEntry.apiKey.trim() || activeEntry.hasApiKey)
     : Boolean(activeEntry.baseUrl.trim());
+
+  useEffect(() => {
+    if (isConfigured) setSetupNotice(null);
+  }, [isConfigured]);
 
   // Changing provider, key, model or base URL invalidates the last probe.
   useEffect(() => {
@@ -1460,11 +1466,15 @@ export function AiAgentWorkspace({
     const prompt = (overrideText ?? draft).trim();
     const attached = overrideText ? [] : pendingImages;
     if ((!prompt && attached.length === 0) || isAiPending) return;
-    if (!isConfigured) {
-      setView('setup');
-      toast.error('Set up your AI API key first.');
+    // No provider connected: explain inline in the chat at send time and
+    // keep the draft, instead of silently switching to the setup tab.
+    const notice = aiSetupNoticeForSend(isConfigured);
+    if (notice) {
+      if (overrideText) setDraft(overrideText);
+      setSetupNotice(notice);
       return;
     }
+    setSetupNotice(null);
 
     const userItem: AiChatItem = {
       id: `u_${Date.now()}`,
@@ -2753,6 +2763,26 @@ export function AiAgentWorkspace({
           </div>
 
           <div className="border-t border-border/75 bg-card/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
+            {setupNotice ? (
+              <div
+                role="alert"
+                className="mb-2 flex flex-wrap items-center gap-2 rounded-2xl border border-warning/45 bg-warning/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-foreground"
+              >
+                <KeyRound className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{setupNotice}</span>
+                <Button type="button" size="sm" className="h-8 shrink-0 rounded-full px-3" onClick={() => setView('setup')}>
+                  Open AI setup
+                </Button>
+                <button
+                  type="button"
+                  aria-label="Dismiss AI setup notice"
+                  onClick={() => setSetupNotice(null)}
+                  className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
             {pendingImages.length > 0 ? (
               <div className="mb-2 flex flex-wrap gap-2">
                 {pendingImages.map((img, idx) => (
