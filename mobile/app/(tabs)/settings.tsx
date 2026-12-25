@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
@@ -50,9 +51,11 @@ import { openDocsGuide } from '../../src/lib/docsUrl';
 import { countEnabledModules, MODULES_META } from '../../src/lib/modulesLayout';
 import {
   HUB_SCREENS,
+  visibleTabIds,
   type HubGroupId,
   type HubScreenDef,
 } from '../../src/lib/navigationLayout';
+import { persistentKv } from '../../src/services/persistentKv';
 import { useNativeBackHandler } from '../../src/lib/navigationBack';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 
@@ -84,6 +87,7 @@ interface HubCategoryDef {
 const RAIL_WIDTH = 72;
 const RAIL_ITEM_HEIGHT = 64;
 const RAIL_SPRING = { damping: 24, stiffness: 320, mass: 0.65 };
+const RAIL_HIDDEN_KEY = 'fynd.hub.railHidden.v1';
 
 const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
   {
@@ -130,7 +134,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
       'monitoredApps',
       'shareHistory',
       'aiMemories',
-      'notificationCapture',
       'import',
       'automations',
       'connectAi',
@@ -321,6 +324,7 @@ function SettingsScreenContent() {
     currency,
     privacy,
     hubLayout,
+    tabLayout,
     enabledModules,
     reduceMotion,
     screenWidth,
@@ -341,12 +345,35 @@ function SettingsScreenContent() {
     return 'everyday';
   });
   const [search, setSearch] = useState('');
+  const [railHidden, setRailHidden] = useState(false);
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusNote, setUpdateStatusNote] = useState<string | null>(null);
   const [updateDownloaded, setUpdateDownloaded] = useState(false);
   const paneScrollRef = useRef<ScrollView>(null);
   const otaDiag = useMemo(() => getOtaDiagnostics(), []);
+
+  useEffect(() => {
+    let alive = true;
+    void persistentKv()
+      .getItem(RAIL_HIDDEN_KEY)
+      .then((val) => {
+        if (alive && val === '1') setRailHidden(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const toggleRailHidden = useCallback(() => {
+    void selectionHaptic();
+    setRailHidden((prev) => {
+      const next = !prev;
+      void persistentKv().setItem(RAIL_HIDDEN_KEY, next ? '1' : '0').catch(() => undefined);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const normalized = section?.toLowerCase();
@@ -571,6 +598,22 @@ function SettingsScreenContent() {
 
   const visibleSettings = useMemo(() => settingEntries.filter((e) => !e.hidden), [settingEntries]);
 
+  const visibleTabRoutes = useMemo(
+    () => new Set(visibleTabIds(tabLayout).map((id) => `/(tabs)/${id}`)),
+    [tabLayout],
+  );
+
+  const isAllowedByModules = useCallback(
+    (item: HubScreenDef) => {
+      if (item.id === 'investments' && !enabledModules.investments) return false;
+      if (item.id === 'debts' && !enabledModules.debts) return false;
+      if (item.id === 'splits' && !enabledModules.splits) return false;
+      if (item.id === 'recurring' && !enabledModules.budgets) return false;
+      return true;
+    },
+    [enabledModules.budgets, enabledModules.debts, enabledModules.investments, enabledModules.splits],
+  );
+
   const categories = useMemo(
     () =>
       HUB_CATEGORY_DEFS.filter(
@@ -582,18 +625,27 @@ function SettingsScreenContent() {
               ? []
               : (def.itemIds ?? [])
                   .map((id) => screenById.get(id))
-                  .filter(
-                    (item): item is HubScreenDef =>
-                      Boolean(item) && !hubLayout.hiddenScreens.includes(item!.id),
-                  );
-          const count =
-            def.id === 'settings'
-              ? visibleSettings.length + 1
-              : items.length + (def.id === 'extras' ? 1 : 0);
+                  .filter((item): item is HubScreenDef => {
+                    if (!item) return false;
+                    if (hubLayout.hiddenScreens.includes(item.id)) return false;
+                    if (!isAllowedByModules(item)) return false;
+                    // Avoid duplicating tabs already visible in the bottom bar;
+                    // when the user hides a tab from the bar, it reappears here automatically.
+                    if (item.isTabRoute && visibleTabRoutes.has(item.route)) return false;
+                    return true;
+                  });
+          const count = def.id === 'settings' ? visibleSettings.length + 1 : items.length;
           return { ...def, items, count };
         })
         .filter((cat) => cat.count > 0),
-    [hubLayout.hiddenGroups, hubLayout.hiddenScreens, screenById, visibleSettings.length],
+    [
+      hubLayout.hiddenGroups,
+      hubLayout.hiddenScreens,
+      isAllowedByModules,
+      screenById,
+      visibleSettings.length,
+      visibleTabRoutes,
+    ],
   );
 
   const activeIndex = Math.max(
@@ -615,7 +667,8 @@ function SettingsScreenContent() {
 
   const normalizedQuery = search.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
-  const useHorizontalRail = screenWidth < 340 || textScale >= 1.5;
+  const forceHorizontalRail = screenWidth < 340 || textScale >= 1.5;
+  const useHorizontalRail = forceHorizontalRail || railHidden;
 
   const filteredSettings = useMemo(() => {
     if (!isSearching) return visibleSettings;
@@ -787,7 +840,6 @@ function SettingsScreenContent() {
         <View>
           {activeCategory.items.map((item, idx) => {
             const badge = getActionableBadge(item);
-            const total = activeCategory.items.length + (activeCategory.id === 'extras' ? 1 : 0);
             const isPrimarySpot = item.id === 'aiAgent' || item.id === 'splits' || item.id === 'insights';
             return (
               <NativeRow
@@ -798,21 +850,11 @@ function SettingsScreenContent() {
                 highlight={isPrimarySpot || Boolean(badge.dotColor)}
                 trailingLabel={badge.label}
                 dotColor={badge.dotColor}
-                showDivider={idx < total - 1}
+                showDivider={idx < activeCategory.items.length - 1}
                 onPress={() => openHubItem(item)}
               />
             );
           })}
-          {activeCategory.id === 'extras' ? (
-            <NativeRow
-              title="Customize tabs & Hub"
-              subtitle="Pin tabs, hide modules or reorder groups"
-              icon="options-outline"
-              highlight
-              showDivider={false}
-              onPress={() => router.push('/customize-navigation')}
-            />
-          ) : null}
         </View>
       )}
 
@@ -904,108 +946,146 @@ function SettingsScreenContent() {
       ]}
     >
       <SwipeDeck onSwipeRight={!isSearching ? swipePrevTab : undefined}>
-        {/* Compact unified profile top bar, eliminates dead header space */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Account, profile and security"
-          onPress={() => {
-            void selectionHaptic();
-            router.push('/settings/account');
-          }}
-          style={({ pressed }) => [
-            styles.profileHeader,
-            { paddingHorizontal: sidePadding },
-            pressed && { opacity: 0.78 },
-          ]}
-        >
-          <View
-            style={[
-              styles.avatar,
-              { backgroundColor: alpha(colors.primary, 0.16) },
+        {/* Gradient profile header zone, eliminates dead space and feels native */}
+        <View style={styles.headerZone}>
+          <LinearGradient
+            colors={[
+              alpha(colors.primary, 0.22),
+              alpha(colors.info, 0.08),
+              colors.background,
+            ]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Account, profile and security"
+            onPress={() => {
+              void selectionHaptic();
+              router.push('/settings/account');
+            }}
+            style={({ pressed }) => [
+              styles.profileHeader,
+              { paddingHorizontal: sidePadding },
+              pressed && { opacity: 0.78 },
             ]}
           >
-            <Text variant="label" weight="700" color={colors.primary}>
-              {initials}
-            </Text>
             <View
               style={[
-                styles.avatarDot,
+                styles.avatar,
                 {
-                  backgroundColor: isLocalMode ? colors.warning : colors.income,
-                  borderColor: colors.background,
+                  backgroundColor: alpha(colors.primary, 0.22),
+                  borderColor: alpha(colors.primary, 0.35),
                 },
               ]}
-            />
-          </View>
-
-          <View style={styles.profileText}>
-            <View style={styles.profileNameRow}>
-              <Text variant="title" numberOfLines={1} style={styles.profileName}>
-                {displayName}
+            >
+              <Text variant="label" weight="700" color={colors.primary}>
+                {initials}
               </Text>
               <View
                 style={[
-                  styles.syncTag,
+                  styles.avatarDot,
                   {
-                    backgroundColor: isLocalMode
-                      ? alpha(colors.warning, 0.14)
-                      : alpha(colors.primary, 0.12),
+                    backgroundColor: isLocalMode ? colors.warning : colors.income,
+                    borderColor: colors.background,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.profileText}>
+              <View style={styles.profileNameRow}>
+                <Text variant="title" numberOfLines={1} style={styles.profileName}>
+                  {displayName}
+                </Text>
+                <View
+                  style={[
+                    styles.syncTag,
+                    {
+                      backgroundColor: isLocalMode
+                        ? alpha(colors.warning, 0.18)
+                        : alpha(colors.primary, 0.16),
+                    },
+                  ]}
+                >
+                  <Text
+                    variant="eyebrow"
+                    color={isLocalMode ? colors.warning : colors.primary}
+                    style={styles.syncTagText}
+                  >
+                    {isLocalMode ? 'LOCAL' : 'SYNCED'}
+                  </Text>
+                </View>
+              </View>
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {displaySubtitle}
+              </Text>
+            </View>
+
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={alpha(colors.mutedForeground, 0.75)}
+            />
+          </Pressable>
+
+          {/* Search pill + optional sidebar rail toggle */}
+          <View style={[styles.searchRow, { paddingHorizontal: sidePadding }]}>
+            {!isSearching && !forceHorizontalRail ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={railHidden ? 'Show sidebar' : 'Hide sidebar'}
+                onPress={toggleRailHidden}
+                style={({ pressed }) => [
+                  styles.railToggleBtn,
+                  {
+                    backgroundColor: railHidden
+                      ? alpha(colors.primary, 0.16)
+                      : alpha(colors.foreground, 0.07),
+                    opacity: pressed ? 0.7 : 1,
                   },
                 ]}
               >
-                <Text
-                  variant="eyebrow"
-                  color={isLocalMode ? colors.warning : colors.primary}
-                  style={styles.syncTagText}
-                >
-                  {isLocalMode ? 'LOCAL' : 'SYNCED'}
-                </Text>
-              </View>
-            </View>
-            <Text variant="caption" tone="muted" numberOfLines={1}>
-              {displaySubtitle}
-            </Text>
-          </View>
-
-          <Ionicons
-            name="chevron-forward"
-            size={18}
-            color={alpha(colors.mutedForeground, 0.7)}
-          />
-        </Pressable>
-
-        {/* Borderless tonal search pill */}
-        <View style={[styles.searchWrap, { paddingHorizontal: sidePadding }]}>
-          <View
-            style={[
-              styles.searchPill,
-              { backgroundColor: alpha(colors.foreground, 0.065) },
-            ]}
-          >
-            <Ionicons name="search" size={17} color={colors.mutedForeground} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search features & settings"
-              placeholderTextColor={colors.mutedForeground}
-              accessibilityLabel="Search settings and tools"
-              autoCorrect={false}
-              returnKeyType="search"
-              style={[
-                styles.searchInput,
-                { color: colors.foreground },
-              ]}
-            />
-            {search ? (
-              <Pressable
-                onPress={closeSearch}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Clear settings search"
-              >
-                <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+                <Ionicons
+                  name={railHidden ? 'menu-outline' : 'chevron-back-outline'}
+                  size={19}
+                  color={railHidden ? colors.primary : colors.foreground}
+                />
               </Pressable>
             ) : null}
+            <View
+              style={[
+                styles.searchPill,
+                { backgroundColor: alpha(colors.foreground, 0.07) },
+              ]}
+            >
+              <Ionicons name="search" size={17} color={colors.mutedForeground} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search features & settings"
+                placeholderTextColor={colors.mutedForeground}
+                accessibilityLabel="Search settings and tools"
+                autoCorrect={false}
+                returnKeyType="search"
+                style={[
+                  styles.searchInput,
+                  { color: colors.foreground },
+                ]}
+              />
+              {search ? (
+                <Pressable
+                  onPress={closeSearch}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear settings search"
+                >
+                  <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         </View>
 
@@ -1048,6 +1128,9 @@ function SettingsScreenContent() {
                         title={item.title}
                         subtitle={getItemSubtitle(item)}
                         icon={item.icon}
+                        trailingLabel={
+                          item.isTabRoute && visibleTabRoutes.has(item.route) ? 'On bar' : undefined
+                        }
                         showDivider={idx < filteredHubItems.length - 1}
                         onPress={() => openHubItem(item)}
                       />
@@ -1260,6 +1343,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  headerZone: {
+    overflow: 'hidden',
+  },
   profileHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1272,6 +1358,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -1309,10 +1396,22 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 0.4,
   },
-  searchWrap: {
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
     paddingBottom: space.sm + 2,
   },
+  railToggleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   searchPill: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,

@@ -1486,6 +1486,19 @@ describe('UI rendering and native interaction components', () => {
         expect(getByText('AI & automation')).toBeTruthy();
         expect(queryByText('Analytics')).toBeNull();
       });
+
+      // Default bottom bar already shows Wealth (accounts), so it is deduplicated from Hub.
+      fireEvent.press(getByLabelText('Money & wealth, 4 items'));
+      await waitFor(() => {
+        expect(queryByText('Bank, cash & cards')).toBeNull();
+        expect(getByText('Investments')).toBeTruthy();
+      });
+
+      // Hiding the sidebar collapses it to full-width horizontal pills and back.
+      fireEvent.press(getByLabelText('Hide sidebar'));
+      await waitFor(() => expect(getByLabelText('Show sidebar')).toBeTruthy());
+      fireEvent.press(getByLabelText('Show sidebar'));
+      await waitFor(() => expect(getByLabelText('Hide sidebar')).toBeTruthy());
     } finally {
       authSpy.mockRestore();
     }
