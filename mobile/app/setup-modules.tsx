@@ -476,17 +476,25 @@ export default function SetupModulesScreen() {
     setDraft((prev) => ({ ...prev, [id]: next }));
   };
 
-  const finishSetup = (modulesToApply: EnabledModules = draft) => {
+  const finishSetup = (modulesToApply: EnabledModules = draft, skipped = false) => {
     void selectionHaptic();
     applyModulesSelection(modulesToApply, true);
     const resolvedStart: StartTab = !modulesToApply.budgets && startTab === 'plan' ? 'index' : startTab;
+    if (skipped) {
+      snackbar.show({
+        message: 'Skipped setup. Using Match system theme and default tools. Change anytime in Settings.',
+        tone: 'default',
+      });
+    }
     if (isInitialSetup) {
       router.replace(START_ROUTE_MAP[resolvedStart] ?? '/(tabs)');
     } else {
-      snackbar.show({
-        message: `Saved (${countEnabledModules(modulesToApply)} of ${MODULES_META.length} modules active)`,
-        tone: 'income',
-      });
+      if (!skipped) {
+        snackbar.show({
+          message: `Saved (${countEnabledModules(modulesToApply)} of ${MODULES_META.length} features active)`,
+          tone: 'income',
+        });
+      }
       router.back();
     }
   };
@@ -582,7 +590,7 @@ export default function SetupModulesScreen() {
   const stepHeaderCopy: Record<(typeof WIZARD_STEPS)[number]['id'], { title: string; eyebrow: string; subtitle: string }> = {
     look: {
       title: 'Choose your look',
-      eyebrow: 'Step 1 of 5 · Theme',
+      eyebrow: isInitialSetup ? 'Optional · Step 1 of 5' : 'Step 1 of 5 · Theme',
       subtitle: 'Pick Light, Dark or Pure black (AMOLED) and tap an accent colour. Everything updates live.',
     },
     comfort: {
@@ -619,7 +627,7 @@ export default function SetupModulesScreen() {
       disableSwipeBack={isInitialSetup && stepIdx === 0}
       right={
         isInitialSetup ? (
-          <Button label="Skip" variant="ghost" size="sm" onPress={() => finishSetup(draft)} />
+          <Button label="Skip" variant="ghost" size="sm" onPress={() => finishSetup(draft, true)} />
         ) : undefined
       }
       onSwipeLeft={() => {
