@@ -330,7 +330,9 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
           ? 'Appears in your pickers straight away.'
           : step === 'category'
             ? `Suggestions for ${TYPE_LABEL[newType] ?? newType}`
-            : `${scoped.length} accounts available`
+            : scoped.length === 0
+              ? 'No ledgers yet. Create one to continue.'
+              : `${scoped.length} accounts available`
       }
       height="84%"
       scroll={false}

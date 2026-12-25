@@ -1061,6 +1061,7 @@ export function EntryScreen({
         placeholder: 'Salary, freelance, refund…',
         pickerTitle: 'Income ledger',
         defaultFilter: 'INCOME',
+        types: ['INCOME'],
         quick: quickAccountsFor(['INCOME'], recentFromIds, toId, 4),
       };
     }
@@ -1070,6 +1071,7 @@ export function EntryScreen({
         placeholder: 'Bank, card, investment, liability…',
         pickerTitle: 'From ledger',
         defaultFilter: 'ALL',
+        types: ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'],
         quick: quickAccountsFor(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'], recentFromIds, toId, 4),
       };
     }
@@ -1078,6 +1080,7 @@ export function EntryScreen({
       placeholder: 'Bank, cash or card',
       pickerTitle: 'Paid from ledger',
       defaultFilter: 'ASSET',
+      types: ['ASSET', 'LIABILITY'],
       quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
     };
   }, [intent, quickAccountsFor, recentFromIds, toId]);
@@ -1089,6 +1092,7 @@ export function EntryScreen({
         placeholder: 'Bank, cash or wallet',
         pickerTitle: 'Deposit into ledger',
         defaultFilter: 'ASSET',
+        types: ['ASSET', 'LIABILITY'],
         quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
       };
     }
@@ -1098,6 +1102,7 @@ export function EntryScreen({
         placeholder: 'Investment, loan, card, bank…',
         pickerTitle: 'To ledger',
         defaultFilter: 'ALL',
+        types: ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'],
         quick: quickAccountsFor(['ASSET', 'LIABILITY', 'EQUITY', 'EXPENSE', 'INCOME'], recentToIds, fromId, 4),
       };
     }
@@ -1106,6 +1111,7 @@ export function EntryScreen({
       placeholder: 'Food, rent, groceries…',
       pickerTitle: 'Expense ledger',
       defaultFilter: 'EXPENSE',
+      types: ['EXPENSE'],
       quick: quickAccountsFor(['EXPENSE'], recentToIds, fromId, 5),
     };
   }, [intent, quickAccountsFor, recentToIds, fromId]);
@@ -1380,6 +1386,7 @@ export function EntryScreen({
                             ? colors.primary
                             : colors.expense
                       }
+                      error={attempted && fromId === null}
                       onPress={() => openPicker('from')}
                     />
                     {simpleFromMeta.quick.length > 0 ? (
@@ -1439,6 +1446,7 @@ export function EntryScreen({
                             ? colors.investments
                             : colors.income
                       }
+                      error={attempted && toId === null}
                       onPress={() => openPicker('to')}
                     />
                     {simpleToMeta.quick.length > 0 ? (
@@ -1962,6 +1970,13 @@ export function EntryScreen({
                 ? rows.find((r) => r.key === picker.target.slice(4))?.accountId ?? null
                 : null
         }
+        types={
+          picker?.target === 'from'
+            ? simpleFromMeta.types
+            : picker?.target === 'to'
+              ? simpleToMeta.types
+              : undefined
+        }
         excludeIds={pickerExcludeIds}
         recentIds={pickerRecentIds}
         onClose={closePicker}
@@ -2151,6 +2166,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
   placeholder,
   icon,
   accent,
+  error,
   onPress,
 }: {
   eyebrow: string;
@@ -2158,6 +2174,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
   placeholder: string;
   icon: keyof typeof Ionicons.glyphMap;
   accent: string;
+  error?: boolean;
   onPress: () => void;
 }) {
   const { colors } = useTheme();
@@ -2168,7 +2185,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
       </Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${eyebrow}: ${account ? account.name : placeholder}`}
+        accessibilityLabel={`${eyebrow}: ${account ? account.name : placeholder}${error ? ', required' : ''}`}
         android_ripple={{ color: colors.borderStrong }}
         onPress={() => {
           void selectionHaptic();
@@ -2178,7 +2195,7 @@ const AccountTrigger = React.memo(function AccountTrigger({
           styles.trigger,
           {
             backgroundColor: colors.surfaceStrong,
-            borderColor: alpha(colors.foreground, account ? 0.14 : 0.08),
+            borderColor: error ? colors.expense : alpha(colors.foreground, account ? 0.14 : 0.08),
             opacity: pressed ? 0.85 : 1,
           },
         ]}
@@ -2203,6 +2220,11 @@ const AccountTrigger = React.memo(function AccountTrigger({
         {account ? <Money value={minor(account.balance)} size="caption" compact tone="muted" /> : null}
         <Ionicons name="chevron-down" size={16} color={colors.mutedForeground} />
       </Pressable>
+      {error ? (
+        <Text variant="caption" color={colors.expense} accessibilityLiveRegion="polite">
+          Required. Tap to pick or create a ledger.
+        </Text>
+      ) : null}
     </View>
   );
 });

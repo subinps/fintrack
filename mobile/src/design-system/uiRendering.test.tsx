@@ -254,6 +254,46 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ name: 'Coffee', type: 'EXPENSE', subType: 'Groceries' }));
   });
 
+  it('offers create in the empty Expense ledger picker when only a cash ledger exists (B3)', async () => {
+    const onCreate = jest.fn(async (input) => ({ id: 99, name: input.name, type: input.type, subType: input.subType, balance: '0' }));
+    const onPick = jest.fn();
+    const { getByText, getByPlaceholderText, queryByText } = wrap(
+      <AccountPickerSheet
+        visible
+        accounts={[{ id: 1, name: 'Cash', type: 'ASSET', subType: 'Cash', balance: '0' }]}
+        title="Expense ledger"
+        types={['EXPENSE']}
+        defaultFilter="EXPENSE"
+        onClose={() => {}}
+        onPick={onPick}
+        onCreate={onCreate}
+      />,
+    );
+
+    await waitFor(() => expect(getByText('No ledgers yet. Create one to continue.')).toBeTruthy());
+    expect(queryByText('Cash')).toBeNull();
+    fireEvent.press(getByText('Create ledger'));
+    await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());
+    fireEvent.changeText(getByPlaceholderText('e.g. Groceries, HDFC Savings'), 'Food');
+    fireEvent.press(getByText('Create & select'));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith({ name: 'Food', type: 'EXPENSE', subType: 'Food' }));
+    await waitFor(() => expect(onPick).toHaveBeenCalled());
+  });
+
+  it('names the missing ledger when Record entry is tapped with no ledgers (B3)', async () => {
+    const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/accounts') return { data: [] } as any;
+      if (url === '/transactions/tags') return { data: { data: [] } } as any;
+      return { data: [] } as any;
+    });
+    const { getByRole, getByText, getAllByText } = wrap(<EntryScreen mode="create" />);
+    await waitFor(() => expect(getByRole('button', { name: 'Record entry' })).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Record entry' }));
+    await waitFor(() => expect(getByText('Pick which account paid')).toBeTruthy());
+    expect(getAllByText('Required. Tap to pick or create a ledger.').length).toBeGreaterThan(0);
+    getSpy.mockRestore();
+  });
+
   it('renders EntryScreen with native decimal input and Advanced split controls', async () => {
     const getSpy = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url === '/accounts') {
