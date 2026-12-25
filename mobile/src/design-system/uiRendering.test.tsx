@@ -9,7 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './ThemeProvider';
 import { SnackbarProvider } from './Snackbar';
 import { AppBar } from './AppBar';
-import { Button } from './Button';
+import { Button, IconButton } from './Button';
 import { Chip, ChipRow, shouldWrapChips } from './Chip';
 import { Dialog } from './Dialog';
 import { Fab, FabMenu } from './Fab';
@@ -34,7 +34,7 @@ import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
-import { COLORS, floatingClearance, resolveSelectedIcon, space, typeScale } from './tokens';
+import { COLORS, floatingClearance, hit, resolveSelectedIcon, space, typeScale } from './tokens';
 import { useDeleteTransaction } from '../hooks/useQueries';
 import { computeScaledFontMetrics } from './Text';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
@@ -1715,5 +1715,57 @@ describe('UI rendering and native interaction components', () => {
     } finally {
       themeSpy.mockRestore();
     }
+  });
+
+  it('enforces 48dp minimum touch targets on IconButton, Button, and compact Chip and labels every Switch', async () => {
+    expect(hit.min).toBe(48);
+    expect(hit.icon).toBe(48);
+
+    const { getByRole } = wrap(
+      <>
+        <IconButton icon="trash-outline" label="Delete entry" size={30} onPress={() => {}} />
+        <Button label="Dismiss" size="sm" variant="ghost" onPress={() => {}} />
+        <Chip label="Compact filter" compact onPress={() => {}} />
+      </>,
+    );
+
+    await waitFor(() => {
+      const iconBtn = getByRole('button', { name: 'Delete entry' });
+      expect(iconBtn.props.hitSlop).toBeGreaterThanOrEqual(9);
+      const smallBtn = getByRole('button', { name: 'Dismiss' });
+      const smallMinH = Number((StyleSheet.flatten(smallBtn.props.style) as { minHeight?: number })?.minHeight ?? 0);
+      const smallHit = smallBtn.props.hitSlop as { top: number; bottom: number };
+      expect(smallHit.top + smallHit.bottom + smallMinH).toBeGreaterThanOrEqual(48);
+      const chipBtn = getByRole('button', { name: 'Compact filter' });
+      const chipMinH = Number((StyleSheet.flatten(chipBtn.props.style) as { minHeight?: number })?.minHeight ?? 0);
+      const chipHit = chipBtn.props.hitSlop as { top: number; bottom: number };
+      expect(chipHit.top + chipHit.bottom + chipMinH).toBeGreaterThanOrEqual(48);
+    });
+
+    // Verify every <Switch> in mobile/app and mobile/src declares an accessibilityLabel.
+    const mobileRoot = path.resolve(__dirname, '..', '..');
+    const missingLabels: string[] = [];
+    const scanDir = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== '__tests__' && entry.name !== 'node_modules') scanDir(full);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(entry.name) || entry.name.endsWith('.test.ts') || entry.name.endsWith('.test.tsx')) {
+          continue;
+        }
+        const source = fs.readFileSync(full, 'utf8');
+        const matches = source.matchAll(/<Switch\b([\s\S]*?)\/>/g);
+        for (const m of matches) {
+          if (!m[1].includes('accessibilityLabel')) {
+            missingLabels.push(path.relative(mobileRoot, full));
+          }
+        }
+      }
+    };
+    scanDir(path.join(mobileRoot, 'app'));
+    scanDir(path.join(mobileRoot, 'src'));
+    expect(missingLabels).toEqual([]);
   });
 });

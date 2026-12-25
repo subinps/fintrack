@@ -67,6 +67,9 @@ export const Chip = React.memo(function Chip({
       : colors.foreground;
   const check = selected && !icon && !field;
 
+  const chipMinHeight = compact ? (isCompactPhone ? 36 : 40) : 48;
+  const chipHitV = Math.max(4, Math.ceil((48 - chipMinHeight) / 2));
+
   return (
     <Animated.View style={[styles.chipWrap, animatedStyle]}>
       <Pressable
@@ -74,7 +77,7 @@ export const Chip = React.memo(function Chip({
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ selected, disabled: !!disabled }}
         disabled={disabled}
-        hitSlop={compact ? { top: 8, bottom: 8, left: 6, right: 6 } : { top: 4, bottom: 4, left: 2, right: 2 }}
+        hitSlop={compact ? { top: chipHitV, bottom: chipHitV, left: 6, right: 6 } : { top: 4, bottom: 4, left: 2, right: 2 }}
         unstable_pressDelay={0}
         pressRetentionOffset={8}
         android_ripple={{ color: alpha(colors.primary, 0.14) }}
@@ -100,7 +103,7 @@ export const Chip = React.memo(function Chip({
             borderRadius: field ? radius.sm : radius.pill,
             backgroundColor: bg,
             borderColor: border,
-            minHeight: compact ? (isCompactPhone ? 36 : 40) : 48,
+            minHeight: chipMinHeight,
             paddingHorizontal: compact ? (isCompactPhone ? space.sm + 2 : space.md) : (isCompactPhone ? space.md + 2 : space.lg),
             opacity: disabled ? 0.45 : pressed ? 0.86 : 1,
           },

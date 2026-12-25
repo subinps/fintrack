@@ -274,6 +274,7 @@ export default function AlertAppsSettingsScreen() {
             iconTone={autoProcess ? colors.income : colors.mutedForeground}
             trailing={
               <Switch
+                accessibilityLabel="Auto-draft with AI"
                 value={autoProcess}
                 onValueChange={(val) => void handleToggleAutoProcess(val)}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -441,6 +442,7 @@ export default function AlertAppsSettingsScreen() {
                 onPress={() => void toggleWhitelist(app, !enabled)}
                 trailing={
                   <Switch
+                    accessibilityLabel={`Monitor notifications from ${app.appName}`}
                     value={enabled}
                     onValueChange={(value) => void toggleWhitelist(app, value)}
                     trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

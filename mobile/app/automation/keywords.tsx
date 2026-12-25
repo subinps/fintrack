@@ -153,6 +153,7 @@ export default function KeywordFilterSettingsScreen() {
           iconTone={keywordFilterEnabled ? colors.primary : colors.mutedForeground}
           trailing={
             <Switch
+              accessibilityLabel="Filter alerts by keywords"
               value={keywordFilterEnabled}
               onValueChange={(val) => void handleToggle(val)}
               trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

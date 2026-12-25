@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   FadeInDown,
@@ -215,14 +215,18 @@ export function LiquidAuthHeroHeader({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"
-              hitSlop={8}
+              hitSlop={6}
               onPress={onBack}
               style={({ pressed }) => [
                 styles.heroBackBtn,
                 { opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              <Ionicons name="arrow-back" size={19} color="#FFFFFF" />
+              <Ionicons
+                name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+                size={Platform.OS === 'ios' ? 24 : 22}
+                color="#FFFFFF"
+              />
             </Pressable>
           ) : (
             <View style={styles.brandBadge}>
@@ -423,9 +427,9 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   heroBackBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.28)',

@@ -740,7 +740,13 @@ export function RuleEditorSheet({
                         <Ionicons name="chevron-down" size={14} color={colors.mutedForeground} />
                       </Pressable>
                       {rows.length > 2 ? (
-                        <Pressable onPress={() => setRows((cur) => cur.filter((r) => r.key !== row.key))} hitSlop={8}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove journal line ${idx + 1}`}
+                          onPress={() => setRows((cur) => cur.filter((r) => r.key !== row.key))}
+                          hitSlop={14}
+                          style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
+                        >
                           <Ionicons name="trash-outline" size={17} color={colors.expense} />
                         </Pressable>
                       ) : null}

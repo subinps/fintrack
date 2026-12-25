@@ -793,6 +793,7 @@ export default function BudgetDetailScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text variant="label">Carry over unused balance</Text>
             <Switch
+              accessibilityLabel="Carry over unused balance"
               value={editRollover}
               onValueChange={setEditRollover}
               trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

@@ -368,7 +368,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    minHeight: 40,
+    minHeight: 48,
     paddingHorizontal: space.md,
   },
   monthGrid: {
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   },
   monthCell: {
     width: '31.5%',
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: radius.sm,
     borderWidth: 1,
     alignItems: 'center',
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   weekRow: { flexDirection: 'row', alignItems: 'center' },
   dayCell: {
     flex: 1,
-    height: 42,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

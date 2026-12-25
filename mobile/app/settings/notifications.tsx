@@ -251,6 +251,7 @@ export default function NotificationsSettingsScreen() {
             iconTone={colors.primary}
             trailing={
               <Switch
+                accessibilityLabel="Daily reminder notification"
                 value={notificationsEnabled}
                 onValueChange={(value) => void toggleNotifications(value)}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -279,6 +280,7 @@ export default function NotificationsSettingsScreen() {
               divider={biometricsEnabled}
               trailing={
                 <Switch
+                  accessibilityLabel="Biometric lock"
                   value={biometricsEnabled}
                   onValueChange={(value) => void toggleBiometrics(value)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -323,6 +325,7 @@ export default function NotificationsSettingsScreen() {
                 iconTone={colors.mutedForeground}
                 trailing={
                   <Switch
+                    accessibilityLabel="Biometrics only without device passcode"
                     value={biometricsOnly}
                     onValueChange={(value) => {
                       setBiometricsOnly(value);
@@ -350,6 +353,7 @@ export default function NotificationsSettingsScreen() {
             iconTone={colors.primary}
             trailing={
               <Switch
+                accessibilityLabel="Push alerts"
                 value={pushPrefs.enabled}
                 onValueChange={(value) => void togglePushEnabled(value)}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -372,12 +376,13 @@ export default function NotificationsSettingsScreen() {
             subtitle={
               shareLiveStatusEnabled
                 ? 'Shows ongoing progress while shared receipts are processed'
-                : 'Off — only shows the final result notification'
+                : 'Off: only shows the final result notification'
             }
             icon="share-social-outline"
             iconTone={colors.primary}
             trailing={
               <Switch
+                accessibilityLabel="Live receipt processing status"
                 value={shareLiveStatusEnabled}
                 onValueChange={(value) => void toggleShareLiveStatus(value)}
                 trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

@@ -93,7 +93,10 @@ export function Button({
     flatStyle.flex !== undefined ||
     flatStyle.flexGrow !== undefined ||
     flatStyle.width !== undefined;
-  const autoHitSlop = rest.hitSlop ?? (minHeight < 44 ? { top: 6, bottom: 6, left: 4, right: 4 } : undefined);
+  const minHitPadV = Math.max(0, Math.ceil((hit.min - minHeight) / 2));
+  const autoHitSlop =
+    rest.hitSlop ??
+    (minHitPadV > 0 ? { top: minHitPadV, bottom: minHitPadV, left: 4, right: 4 } : undefined);
 
   return (
     <Animated.View style={[{ alignSelf: resolvedAlignSelf, minWidth: 0, maxWidth: '100%' }, style, animStyle]}>
@@ -193,7 +196,8 @@ export function IconButton({
     variant === 'solid' ? colors.primarySolid : variant === 'tonal' ? colors.headerIcon : 'transparent';
   const iconColor = color ?? (variant === 'solid' ? colors.onPrimary : colors.foreground);
 
-  const iconHitSlop = rest.hitSlop ?? (size < 44 ? Math.ceil((44 - size) / 2) : 6);
+  const iconHitSlop = rest.hitSlop ?? (size < hit.min ? Math.ceil((hit.min - size) / 2) : 4);
+  const iconGlyphSize = size >= 44 ? Math.min(24, Math.round(size * 0.5)) : Math.max(18, Math.round(size * 0.5));
 
   return (
     <Pressable
@@ -219,7 +223,7 @@ export function IconButton({
       ]}
       {...rest}
     >
-      <Ionicons name={icon} size={Math.round(size * 0.46)} color={iconColor} />
+      <Ionicons name={icon} size={iconGlyphSize} color={iconColor} />
       {badge && badge > 0 ? (
         <View style={[styles.badge, { backgroundColor: colors.primarySolid }]}>
           <Text variant="caption" color={colors.onPrimary} style={styles.badgeText}>

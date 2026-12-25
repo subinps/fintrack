@@ -176,12 +176,17 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   laterBtn: {
-    paddingHorizontal: space.xs,
-    paddingVertical: 6,
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.sm,
   },
   restartBtn: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 999,
     paddingHorizontal: space.md,
-    paddingVertical: 7,
   },
 });

@@ -573,7 +573,7 @@ export const motion = {
 
 export const hit = {
   min: 48,
-  icon: 44,
+  icon: 48,
 } as const;
 
 /**
