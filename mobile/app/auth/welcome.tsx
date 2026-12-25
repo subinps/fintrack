@@ -542,20 +542,35 @@ export default function WelcomeScreen() {
         ))}
       </Animated.ScrollView>
 
-      {/* Animated pagination pills */}
-      <View style={styles.dots}>
-        {SLIDES.map((slide, idx) => (
-          <CarouselDot
-            key={slide.id}
-            index={idx}
-            active={idx === page}
-            pageWidth={pageWidth}
-            scrollX={scrollX}
-            accentColor={slideAccent}
-            mutedColor={colors.mutedForeground}
-            onPress={() => goToPage(idx)}
+      {/* Animated pagination pills + Next button for discoverable tour navigation */}
+      <View style={[styles.dots, { justifyContent: 'space-between', paddingHorizontal: wide ? space.giant : space.lg, maxWidth: 480, width: '100%', alignSelf: 'center' }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          {SLIDES.map((slide, idx) => (
+            <CarouselDot
+              key={slide.id}
+              index={idx}
+              active={idx === page}
+              pageWidth={pageWidth}
+              scrollX={scrollX}
+              accentColor={slideAccent}
+              mutedColor={colors.mutedForeground}
+              onPress={() => goToPage(idx)}
+            />
+          ))}
+        </View>
+        {page < SLIDES.length - 1 ? (
+          <Button
+            label="Next"
+            variant="ghost"
+            size="sm"
+            iconRight="arrow-forward"
+            onPress={() => goToPage(page + 1)}
           />
-        ))}
+        ) : (
+          <Text variant="caption" tone="muted">
+            {SLIDES.length} of {SLIDES.length}
+          </Text>
+        )}
       </View>
 
       {/* Bottom native auth action dock */}
@@ -607,8 +622,8 @@ export default function WelcomeScreen() {
             </View>
           </View>
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Offline keeps your ledger only on this phone — it does not sync to an account. You can export it later from
-            Settings → Backups, and signing in later offers to bring it with you.
+            Offline keeps your data only on this phone. It does not sync to an account. You can export it later from
+            Settings, and signing in later offers to bring it with you.
           </Text>
 
           <Pressable
