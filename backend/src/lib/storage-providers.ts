@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { decryptSecretsAny, encryptSecrets } from '../services/automation';
 import { logger } from './logger';
 
@@ -261,8 +262,89 @@ async function telegramRemove(creds: StorageCredentials, remoteKey: string): Pro
 // ---------------------------------------------------------------------------
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const DEFAULT_DRIVE_FOLDER_NAME = 'fynd.money Receipts';
 
 export const MOBILE_STORAGE_RETURN = 'fyndmoney://settings/storage';
+
+const DRIVE_FOLDER_CACHE_TTL_MS = 60 * 60 * 1000;
+const DRIVE_FOLDER_CACHE_MAX = 500;
+const driveFolderCache = new Map<string, { folderId: string; expiresAt: number }>();
+
+function driveFolderCacheKey(refreshToken: string, folderName: string): string {
+    return crypto.createHash('sha256').update(`${refreshToken}\0${folderName}`).digest('hex');
+}
+
+function getCachedDriveFolder(key: string): string | null {
+    const entry = driveFolderCache.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt < Date.now()) {
+        driveFolderCache.delete(key);
+        return null;
+    }
+    return entry.folderId;
+}
+
+function setCachedDriveFolder(key: string, folderId: string): void {
+    if (driveFolderCache.size >= DRIVE_FOLDER_CACHE_MAX) {
+        const oldestKey = driveFolderCache.keys().next().value;
+        if (oldestKey) driveFolderCache.delete(oldestKey);
+    }
+    driveFolderCache.set(key, { folderId, expiresAt: Date.now() + DRIVE_FOLDER_CACHE_TTL_MS });
+}
+
+/**
+ * Find or create the dedicated app folder in the user's Google Drive.
+ * Under the minimal `drive.file` scope, Drive only returns folders created by this app.
+ */
+export async function ensureDriveFolder(
+    accessToken: string,
+    folderName = DEFAULT_DRIVE_FOLDER_NAME,
+    refreshToken?: string,
+): Promise<string> {
+    const cleanName = folderName.trim().slice(0, 120) || DEFAULT_DRIVE_FOLDER_NAME;
+    const cacheKey = refreshToken ? driveFolderCacheKey(refreshToken, cleanName) : null;
+    if (cacheKey) {
+        const cached = getCachedDriveFolder(cacheKey);
+        if (cached) return cached;
+    }
+
+    const escaped = cleanName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const query = `name = '${escaped}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const searchUrl = `${providerUrl('drive')}/drive/v3/files?q=${encodeURIComponent(query)}&fields=${encodeURIComponent('files(id,name)')}&pageSize=1&spaces=drive`;
+    const found = (await providerRequest(
+        searchUrl,
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+        'Google Drive access expired. Reconnect your Drive.',
+    )) as { files?: Array<{ id?: string }> };
+
+    const existingId = found.files?.[0]?.id;
+    if (existingId) {
+        if (cacheKey) setCachedDriveFolder(cacheKey, existingId);
+        return existingId;
+    }
+
+    const created = (await providerRequest(
+        `${providerUrl('drive')}/drive/v3/files?fields=id`,
+        {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                name: cleanName,
+                mimeType: 'application/vnd.google-apps.folder',
+            }),
+        },
+        'Google Drive access expired. Reconnect your Drive.',
+    )) as { id?: string };
+
+    if (!created.id) {
+        throw new StorageProviderError('Google Drive did not return a folder id.');
+    }
+    if (cacheKey) setCachedDriveFolder(cacheKey, created.id);
+    return created.id;
+}
 
 /** Only the app's own deep link is accepted as an OAuth return target. */
 export function sanitizeStorageReturnTo(value: unknown): string | null {
@@ -291,20 +373,40 @@ export async function googleDriveAccessToken(clientId: string, clientSecret: str
 
 async function driveUpload(creds: StorageCredentials, filename: string, data: Buffer, mimeType: string): Promise<{ remoteKey: string }> {
     const accessToken = await googleDriveAccessToken(creds.clientId, creds.clientSecret, creds.refreshToken);
-    const metadata: Record<string, unknown> = { name: filename, mimeType: mimeType || 'application/octet-stream' };
-    if (creds.folderId) metadata.parents = [creds.folderId];
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-    form.append('file', new Blob([new Uint8Array(data)], { type: mimeType || 'application/octet-stream' }), filename);
-    const body = (await providerRequest(
-        `${providerUrl('drive')}/upload/drive/v3/files?uploadType=multipart&fields=id`,
-        {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            body: form,
-        },
-        'Google Drive access expired. Reconnect your Drive.',
-    )) as { id?: string };
+    const safeMime = (mimeType || 'application/octet-stream').replace(/[\r\n]+/g, '').trim() || 'application/octet-stream';
+    const folderName = creds.folderName?.trim() || DEFAULT_DRIVE_FOLDER_NAME;
+    const explicitFolderId = creds.folderId?.trim() || '';
+    const folderId = explicitFolderId || (await ensureDriveFolder(accessToken, folderName, creds.refreshToken));
+
+    const sendMultipart = async (parentId: string) => {
+        const metadata: Record<string, unknown> = { name: filename, mimeType: safeMime, parents: [parentId] };
+        // Google Drive v3 uploadType=multipart requires RFC 2387 multipart/related (not multipart/form-data).
+        const boundary = `fynd_${crypto.randomBytes(16).toString('hex')}`;
+        const preamble = Buffer.from(
+            `--${boundary}\r\n` +
+                'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+                `${JSON.stringify(metadata)}\r\n` +
+                `--${boundary}\r\n` +
+                `Content-Type: ${safeMime}\r\n\r\n`,
+            'utf8',
+        );
+        const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+        const multipartBody = Buffer.concat([preamble, data, epilogue]);
+        return (await providerRequest(
+            `${providerUrl('drive')}/upload/drive/v3/files?uploadType=multipart&fields=id`,
+            {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': `multipart/related; boundary=${boundary}`,
+                },
+                body: multipartBody,
+            },
+            'Google Drive access expired. Reconnect your Drive.',
+        )) as { id?: string };
+    };
+
+    const body = await sendMultipart(folderId);
     if (!body.id) throw new StorageProviderError('Google Drive did not return a file id.');
     return { remoteKey: `gdrive:${body.id}` };
 }

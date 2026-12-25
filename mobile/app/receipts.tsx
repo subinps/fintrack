@@ -54,7 +54,7 @@ export default function ReceiptsVaultScreen() {
   const attachmentsBlocked = isLocalMode && Platform.OS === 'web';
   const enabled = !attachmentsBlocked;
 
-  const [filter, setFilter] = useState<VaultFilter>('unlinked');
+  const [filter, setFilter] = useState<VaultFilter>('all');
   const unlinkedQuery = useUnlinkedAttachments(enabled);
   const allQuery = useAllAttachments(enabled && filter === 'all');
   const usageQuery = useAttachmentUsage(enabled);

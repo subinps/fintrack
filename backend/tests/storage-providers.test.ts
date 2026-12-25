@@ -221,4 +221,103 @@ describe('google drive provider', () => {
             stub.mock.restore();
         }
     });
+
+    it('uploads files using RFC 2387 multipart/related (required by Drive v3)', async () => {
+        let capturedContentType = '';
+        let capturedAuth = '';
+        let capturedBody: Buffer | null = null;
+        const stub = stubFetch((url, init) => {
+            if (url.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'drive-at' });
+            }
+            assert.ok(String(url).includes('/upload/drive/v3/files?uploadType=multipart&fields=id'));
+            capturedContentType = init?.headers?.['Content-Type'] ?? '';
+            capturedAuth = init?.headers?.Authorization ?? '';
+            capturedBody = Buffer.isBuffer(init?.body) ? init.body : null;
+            return jsonStub(true, 200, { id: 'file_123' });
+        });
+        try {
+            const backend = backendFor('google_drive', { ...creds, folderId: 'folder_9' });
+            const { remoteKey } = await backend.upload('receipt.pdf', Buffer.from('PDFDATA'), 'application/pdf');
+            assert.equal(remoteKey, 'gdrive:file_123');
+            assert.equal(capturedAuth, 'Bearer drive-at');
+            assert.match(capturedContentType, /^multipart\/related; boundary=fynd_[a-f0-9]+$/);
+            assert.ok(capturedBody, 'upload body should be a Buffer');
+            const boundary = capturedContentType.split('boundary=')[1];
+            const text = capturedBody!.toString('utf8');
+            assert.ok(text.includes(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`));
+            assert.ok(text.includes('"name":"receipt.pdf"'));
+            assert.ok(text.includes('"parents":["folder_9"]'));
+            assert.ok(text.includes(`--${boundary}\r\nContent-Type: application/pdf\r\n\r\nPDFDATA\r\n--${boundary}--\r\n`));
+        } finally {
+            stub.mock.restore();
+        }
+    });
+
+    it('auto-creates "fynd.money Receipts" folder when folderId is absent and caches it', async () => {
+        const calls: string[] = [];
+        let uploadedMeta = '';
+        const stub = stubFetch((url, init) => {
+            const target = String(url);
+            calls.push(`${init?.method ?? 'GET'} ${target}`);
+            if (target.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'drive-at-2' });
+            }
+            if (target.includes('/drive/v3/files?q=')) {
+                return jsonStub(true, 200, { files: [] });
+            }
+            if (target.endsWith('/drive/v3/files?fields=id') && init?.method === 'POST') {
+                return jsonStub(true, 200, { id: 'auto_folder_1' });
+            }
+            if (target.includes('/upload/drive/v3/files?uploadType=multipart&fields=id')) {
+                uploadedMeta = Buffer.isBuffer(init?.body) ? init.body.toString('utf8') : '';
+                return jsonStub(true, 200, { id: 'file_auto_1' });
+            }
+            throw new Error(`unexpected ${target}`);
+        });
+        try {
+            const backend = backendFor('google_drive', { ...creds, refreshToken: 'rth-auto-create' });
+            const first = await backend.upload('one.png', Buffer.from('PNG1'), 'image/png');
+            assert.equal(first.remoteKey, 'gdrive:file_auto_1');
+            assert.ok(uploadedMeta.includes('"parents":["auto_folder_1"]'));
+            assert.equal(calls.filter((c) => c.includes('/drive/v3/files?q=')).length, 1);
+            assert.equal(calls.filter((c) => c.endsWith('/drive/v3/files?fields=id')).length, 1);
+
+            // Second upload reuses the cached folder ID without searching or creating again.
+            await backend.upload('two.png', Buffer.from('PNG2'), 'image/png');
+            assert.equal(calls.filter((c) => c.includes('/drive/v3/files?q=')).length, 1);
+            assert.equal(calls.filter((c) => c.endsWith('/drive/v3/files?fields=id')).length, 1);
+        } finally {
+            stub.mock.restore();
+        }
+    });
+
+    it('reuses an existing "fynd.money Receipts" folder without creating a duplicate', async () => {
+        const calls: string[] = [];
+        let uploadedMeta = '';
+        const stub = stubFetch((url, init) => {
+            const target = String(url);
+            calls.push(`${init?.method ?? 'GET'} ${target}`);
+            if (target.startsWith('https://oauth2.googleapis.com/token')) {
+                return jsonStub(true, 200, { access_token: 'drive-at-3' });
+            }
+            if (target.includes('/drive/v3/files?q=')) {
+                return jsonStub(true, 200, { files: [{ id: 'existing_folder_7', name: 'fynd.money Receipts' }] });
+            }
+            if (target.includes('/upload/drive/v3/files?uploadType=multipart&fields=id')) {
+                uploadedMeta = Buffer.isBuffer(init?.body) ? init.body.toString('utf8') : '';
+                return jsonStub(true, 200, { id: 'file_existing_1' });
+            }
+            throw new Error(`unexpected ${target}`);
+        });
+        try {
+            const backend = backendFor('google_drive', { ...creds, refreshToken: 'rth-existing' });
+            const res = await backend.upload('bill.jpg', Buffer.from('JPG1'), 'image/jpeg');
+            assert.equal(res.remoteKey, 'gdrive:file_existing_1');
+            assert.ok(uploadedMeta.includes('"parents":["existing_folder_7"]'));
+            assert.equal(calls.filter((c) => c.endsWith('/drive/v3/files?fields=id')).length, 0);
+        } finally {
+            stub.mock.restore();
+        }
+    });
 });
