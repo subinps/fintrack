@@ -555,6 +555,7 @@ export default function SetupModulesScreen() {
                     onPress={() => toggleModule(mod.id, !on)}
                     trailing={
                       <Switch
+                        accessibilityLabel={`${mod.title} module`}
                         value={on}
                         onValueChange={(next) => toggleModule(mod.id, next)}
                         trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -853,6 +854,7 @@ export default function SetupModulesScreen() {
                         onPress={() => toggleModule(mod.id, !on)}
                         trailing={
                           <Switch
+                            accessibilityLabel={`${mod.title} module`}
                             value={on}
                             onValueChange={(next) => toggleModule(mod.id, next)}
                             trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -1153,6 +1155,7 @@ export default function SetupModulesScreen() {
                   onPress={() => setHapticsEnabled(!hapticsEnabled)}
                   trailing={
                     <Switch
+                      accessibilityLabel="Haptic feedback"
                       value={hapticsEnabled}
                       onValueChange={setHapticsEnabled}
                       trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
@@ -1171,6 +1174,7 @@ export default function SetupModulesScreen() {
                   }
                   trailing={
                     <Switch
+                      accessibilityLabel="Smooth animations"
                       value={motionPreference !== 'reduce'}
                       onValueChange={(on) => setMotionPreference(on ? 'system' : 'reduce')}
                       trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}

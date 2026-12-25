@@ -206,7 +206,7 @@ export default function InsightsScreen() {
               </View>
               <ChartPillHistogram
                 data={topCategories.map((row) => ({
-                  label: row.name.slice(0, 7),
+                  label: row.name,
                   value: Number(row.value) / 100,
                 }))}
                 color={colors.primary}

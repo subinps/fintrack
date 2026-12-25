@@ -422,6 +422,7 @@ export default function DataBackupSettingsScreen() {
               (resetAuthMethod === 'password' ? !resetPassword.trim() : !resetChallengeToken || resetOtp.length !== 6)
             }
             onSubmit={() => void handleConfirmResetData()}
+            onCancel={() => setShowResetSheet(false)}
           />
         </View>
       </Sheet>
@@ -463,6 +464,7 @@ export default function DataBackupSettingsScreen() {
               (deleteAuthMethod === 'password' ? !deletePassword.trim() : !deleteChallengeToken || deleteOtp.length !== 6)
             }
             onSubmit={() => void handleConfirmDeleteAccount()}
+            onCancel={() => setShowDeleteSheet(false)}
           />
         </View>
       </Sheet>
@@ -488,6 +490,7 @@ function SensitiveActionAuthFields({
   submitLoading,
   submitDisabled,
   onSubmit,
+  onCancel,
 }: {
   hasPassword: boolean;
   email?: string;
@@ -506,6 +509,7 @@ function SensitiveActionAuthFields({
   submitLoading: boolean;
   submitDisabled: boolean;
   onSubmit: () => void;
+  onCancel: () => void;
 }) {
   const { colors } = useTheme();
   return (
@@ -537,6 +541,11 @@ function SensitiveActionAuthFields({
             secureTextEntry
             error={error ?? undefined}
           />
+          {submitDisabled && !submitLoading ? (
+            <Text variant="caption" tone="muted">
+              Enter your password to continue.
+            </Text>
+          ) : null}
           <Button
             label={submitLabel}
             variant="danger"
@@ -545,6 +554,7 @@ function SensitiveActionAuthFields({
             disabled={submitDisabled}
             onPress={onSubmit}
           />
+          <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
         </>
       ) : (
         <>
@@ -577,6 +587,11 @@ function SensitiveActionAuthFields({
                 maxLength={6}
                 error={error ?? undefined}
               />
+              {submitDisabled && !submitLoading ? (
+                <Text variant="caption" tone="muted">
+                  Enter the 6-digit code sent to your email to continue.
+                </Text>
+              ) : null}
               <Button
                 label={submitLabel}
                 variant="danger"
@@ -585,11 +600,15 @@ function SensitiveActionAuthFields({
                 disabled={submitDisabled}
                 onPress={onSubmit}
               />
+              <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
             </>
           ) : error ? (
             <Text variant="caption" color={colors.expense}>
               {error}
             </Text>
+          ) : null}
+          {!challengeToken ? (
+            <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
           ) : null}
         </>
       )}

@@ -197,6 +197,15 @@ export function useAccountDeletion(onDone?: () => void) {
             {formError}
           </Text>
         ) : null}
+        {hardTarget && confirmName.trim() !== hardTarget.name ? (
+          <Text variant="caption" tone="muted">
+            Type the account name exactly as shown to continue.
+          </Text>
+        ) : !isLocalMode && (challengeToken ? otp.trim().length < 6 : password.length === 0) ? (
+          <Text variant="caption" tone="muted">
+            {challengeToken ? 'Enter the 6-digit code sent to your email to continue.' : 'Enter your password to continue.'}
+          </Text>
+        ) : null}
         <Button
           label="Permanently delete"
           variant="danger"
@@ -208,6 +217,13 @@ export function useAccountDeletion(onDone?: () => void) {
             (!isLocalMode && (challengeToken ? otp.trim().length < 6 : password.length === 0))
           }
           onPress={() => void submitHardDelete()}
+        />
+        <Button
+          label="Cancel"
+          variant="ghost"
+          fullWidth
+          disabled={busy}
+          onPress={() => setHardTarget(null)}
         />
         {isLocalMode ? null : challengeToken ? (
           <Button

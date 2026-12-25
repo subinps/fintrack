@@ -34,7 +34,7 @@ export default function EditInvestmentScreen() {
 
   const { colors, currency } = useTheme();
   const editInvestment = useEditInvestment();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
   const lookupSymbol = useLookupSymbol();
   const { data: investments, isLoading } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
