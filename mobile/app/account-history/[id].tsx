@@ -59,6 +59,7 @@ export default function AccountHistoryScreen() {
       </Card>
 
       <SegmentedControl<Period>
+        variant="tabs"
         value={period}
         onChange={setPeriod}
         accessibilityLabel="History granularity"

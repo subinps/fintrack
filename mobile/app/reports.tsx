@@ -265,6 +265,7 @@ export default function ReportsScreen() {
 
       {kind !== 'BALANCE' && kind !== 'TRIAL' ? (
         <SegmentedControl<Period>
+          variant="tabs"
           options={[
             { value: 'MONTH', label: 'This month' },
             { value: 'QUARTER', label: 'This quarter' },

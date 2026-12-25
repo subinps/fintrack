@@ -31,7 +31,7 @@ const LIQUID_SUBTYPES = new Set([
 const INVEST_SUBTYPES = new Set(['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment']);
 
 /** True only for liquid ASSET accounts (bank, savings, current, cash, wallet). Credit cards are never liquid cash. */
-export function isLiquidAssetAccount(account: Pick<Account, 'type' | 'subType'>): boolean {
+export function isLiquidAssetAccount(account: { type: Account['type'] | string; subType?: string | null }): boolean {
   if (account.type !== 'ASSET') return false;
   const sub = (account.subType ?? '').trim().toLowerCase().replace(/\s+/g, '-');
   return LIQUID_SUBTYPES.has(sub);

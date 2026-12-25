@@ -25,7 +25,7 @@ import { alpha, space } from '../src/design-system/tokens';
 import { useDigest, useInsights } from '../src/hooks/useAnalytics';
 import { transactionKind, useTransactionFeed } from '../src/hooks/useQueries';
 import { DrilldownSheet, type DrilldownData } from '../src/components/DrilldownSheet';
-import { decimalToMinor, formatPercent } from '../src/lib/money';
+import { decimalToMinor, formatPaise, formatPercent } from '../src/lib/money';
 import { selectionHaptic } from '../src/lib/haptics';
 
 const TONE_ICON: Record<string, { icon: keyof typeof Ionicons.glyphMap; key: 'income' | 'warning' | 'info' }> = {
@@ -153,12 +153,38 @@ export default function InsightsScreen() {
                 NET THIS MONTH
               </Text>
               {change !== null ? (
-                <Chip
-                  label={`${change > 0 ? '+' : ''}${formatPercent(change)} spend`}
-                  icon={change > 0 ? 'arrow-up' : 'arrow-down'}
-                  tone={change > 0 ? 'expense' : 'income'}
-                  compact
-                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Inspect spending change vs last month"
+                  onPress={() => {
+                    void selectionHaptic();
+                    setDrilldown({
+                      kind: 'transactions',
+                      title: 'Spending vs last month',
+                      subtitle:
+                        previous > 0n && !privacy
+                          ? `This month: ${formatPaise(expense, { currency, locale })} vs ${formatPaise(previous, { currency, locale })} last month`
+                          : 'Spending entries recorded this month',
+                      total: expense,
+                      totalLabel: 'Spent this month',
+                      tone: change > 0 ? 'expense' : 'income',
+                      transactions: monthTx.filter((tx) => transactionKind(tx) === 'EXPENSE'),
+                      footerLabel: 'Open Activity',
+                      footerRoute: '/(tabs)/transactions',
+                    });
+                  }}
+                >
+                  <Chip
+                    label={`${change > 0 ? '+' : ''}${formatPercent(change)} spend${
+                      previous > 0n && !privacy
+                        ? ` vs ${formatPaise(previous, { currency, locale, compact: true })}`
+                        : ' vs last mo'
+                    }`}
+                    icon={change > 0 ? 'arrow-up' : 'arrow-down'}
+                    tone={change > 0 ? 'expense' : 'income'}
+                    compact
+                  />
+                </Pressable>
               ) : null}
             </View>
 

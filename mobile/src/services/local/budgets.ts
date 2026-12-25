@@ -14,6 +14,7 @@ import {
 import { ApiError, accountBalance, assertLargeAmountConfirmed, postTransfer } from './ledger';
 import { createRecurringRule } from './recurring';
 import { categoryLabel, findCategoryDef, slugify } from '../../lib/categories';
+import { isLiquidAssetAccount } from '../../lib/finance';
 
 function normaliseKeys(keys: unknown): string[] {
     if (!Array.isArray(keys)) return [];
@@ -617,9 +618,8 @@ export async function budgetSummary() {
 
 export async function safeToSpend(horizonDays = 30) {
     const data = await load();
-    const liquidTypes = ['bank', 'savings', 'current', 'wallet', 'cash', 'other'];
     const liquid = data.accounts
-        .filter((account) => account.type === 'ASSET' && !account.isArchived && liquidTypes.includes((account.subType ?? '').toLowerCase()))
+        .filter((account) => !account.isArchived && isLiquidAssetAccount(account))
         .reduce((sum, account) => sum + accountBalance(data, account.id), 0);
 
     const reservedBudgets = data.budgets.reduce((sum, budget) => {
