@@ -55,6 +55,8 @@ export interface TransactionAttachmentsSectionProps {
   onRemovePendingFile: (localId: string) => void;
   pendingLinkedIds: string[];
   onTogglePendingLinkedId: (id: string) => void;
+  /** Notifies the parent EntryScreen when an attachment upload/link is in flight. */
+  onUploadingChange?: (uploading: boolean) => void;
 }
 
 export function TransactionAttachmentsSection({
@@ -65,6 +67,7 @@ export function TransactionAttachmentsSection({
   onRemovePendingFile,
   pendingLinkedIds,
   onTogglePendingLinkedId,
+  onUploadingChange,
 }: TransactionAttachmentsSectionProps) {
   const { colors } = useTheme();
   const [isLocalMode, setIsLocalMode] = useState(false);
@@ -95,6 +98,11 @@ export function TransactionAttachmentsSection({
   const uploadAttachment = useUploadAttachment();
   const updateAttachment = useUpdateAttachment();
   const deleteAttachment = useDeleteAttachment();
+
+  const attachmentBusy = uploadAttachment.isPending || updateAttachment.isPending;
+  useEffect(() => {
+    onUploadingChange?.(attachmentBusy);
+  }, [attachmentBusy, onUploadingChange]);
 
   const [linkSheetOpen, setLinkSheetOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<TransactionAttachment | null>(null);

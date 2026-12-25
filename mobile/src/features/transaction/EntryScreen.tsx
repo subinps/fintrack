@@ -248,6 +248,9 @@ export function EntryScreen({
   const [overdraftWarning, setOverdraftWarning] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [pendingOutbox, setPendingOutbox] = useState(0);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [attachmentUploading, setAttachmentUploading] = useState(false);
+  const savingLockRef = useRef(false);
   const isOnlineNow = useIsOnline();
   const pendingSaveRef = useRef<{
     repeat: boolean;
@@ -782,7 +785,13 @@ export function EntryScreen({
     return null;
   }, [attempted, tab, intent, fromId, toId, amountValue, rows, journal, currency, locale]);
 
-  const saving = addTransaction.isPending || editTransaction.isPending;
+  const saving =
+    addTransaction.isPending ||
+    editTransaction.isPending ||
+    uploadAttachment.isPending ||
+    updateAttachment.isPending ||
+    saveStatus !== null;
+  const controlsBusy = saving || attachmentUploading;
 
   const rememberRecent = async (key: string, current: number[], id: number) => {
     const next = [id, ...current.filter((item) => item !== id)].slice(0, 4);
@@ -806,6 +815,7 @@ export function EntryScreen({
     approveAfterSave = false,
     opts: { confirmLargeAmount?: boolean; overdraftConfirmed?: boolean; idempotencyKey?: string } = {},
   ) => {
+    if (savingLockRef.current || attachmentUploading) return;
     flushPendingNumericEdits();
     setAttempted(true);
     // One idempotency key per submission chain: confirm-resends and
@@ -902,6 +912,8 @@ export function EntryScreen({
       })),
     };
 
+    savingLockRef.current = true;
+    setSaveStatus(approveAfterSave ? 'Posting…' : 'Saving…');
     try {
       if (mode === 'edit' && transactionId) {
         const edited = (await editTransaction.mutateAsync({ id: transactionId, ...body })) as
@@ -913,6 +925,7 @@ export function EntryScreen({
           return;
         }
         if (approveAfterSave) {
+          setSaveStatus('Posting…');
           await approveTransaction.mutateAsync(transactionId);
           notifySuccess('Saved and posted to ledger');
         } else {
@@ -953,14 +966,26 @@ export function EntryScreen({
 
       if (created?.id && (pendingFiles.length > 0 || pendingLinkedIds.length > 0)) {
         const attachmentErrors: string[] = [];
-        for (const item of pendingFiles) {
+        for (let i = 0; i < pendingFiles.length; i += 1) {
+          const item = pendingFiles[i];
+          setSaveStatus(
+            pendingFiles.length > 1
+              ? `Uploading receipt (${i + 1}/${pendingFiles.length})…`
+              : 'Uploading receipt…',
+          );
           try {
             await uploadAttachment.mutateAsync({ file: item.file, transactionId: created.id });
           } catch (err) {
             attachmentErrors.push(errorMessage(err, `Failed to upload ${item.file.name}`));
           }
         }
-        for (const attId of pendingLinkedIds) {
+        for (let i = 0; i < pendingLinkedIds.length; i += 1) {
+          const attId = pendingLinkedIds[i];
+          setSaveStatus(
+            pendingLinkedIds.length > 1
+              ? `Linking receipt (${i + 1}/${pendingLinkedIds.length})…`
+              : 'Linking receipt…',
+          );
           try {
             await updateAttachment.mutateAsync({ id: attId, transactionId: created.id });
           } catch (err) {
@@ -1024,6 +1049,9 @@ export function EntryScreen({
         return;
       }
       notifyError(errorMessage(error, 'Could not save that transaction'));
+    } finally {
+      savingLockRef.current = false;
+      setSaveStatus(null);
     }
   };
 
@@ -1899,6 +1927,7 @@ export function EntryScreen({
                   prev.includes(attId) ? prev.filter((id) => id !== attId) : [...prev, attId],
                 );
               }}
+              onUploadingChange={setAttachmentUploading}
             />
 
             {tab === 'advanced' || showJournal ? (
@@ -1943,25 +1972,25 @@ export function EntryScreen({
             label="Save & another"
             variant="outline"
             size="md"
-            disabled={saving || loading}
+            disabled={controlsBusy || loading}
             onPress={() => void save(true)}
           />
         ) : loaded.data?.status === 'DRAFT' && transactionId ? (
           <>
             <Button
-              label={saving ? 'Saving…' : 'Save draft'}
+              label={saveStatus ?? (attachmentUploading ? 'Uploading receipt…' : 'Save draft')}
               variant="outline"
               size="md"
-              loading={editTransaction.isPending && !approveTransaction.isPending}
-              disabled={saving || loading || approveTransaction.isPending}
+              loading={controlsBusy && !approveTransaction.isPending}
+              disabled={controlsBusy || loading || approveTransaction.isPending}
               onPress={() => void save(false, false)}
             />
             <Button
-              label={approveTransaction.isPending || saving ? 'Posting…' : 'Save & post'}
+              label={approveTransaction.isPending ? 'Posting…' : saveStatus ?? (attachmentUploading ? 'Uploading receipt…' : 'Save & post')}
               size="md"
               icon="checkmark-done-outline"
-              loading={approveTransaction.isPending || (saving && editTransaction.isPending)}
-              disabled={saving || loading || approveTransaction.isPending}
+              loading={approveTransaction.isPending || controlsBusy}
+              disabled={controlsBusy || loading || approveTransaction.isPending}
               onPress={() => void save(false, true)}
               style={styles.flex}
             />
@@ -1969,11 +1998,18 @@ export function EntryScreen({
         ) : null}
         {!(mode === 'edit' && loaded.data?.status === 'DRAFT' && transactionId) ? (
           <Button
-            label={saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Record entry'}
+            label={
+              saveStatus ??
+              (attachmentUploading
+                ? 'Uploading receipt…'
+                : mode === 'edit'
+                  ? 'Save changes'
+                  : 'Record entry')
+            }
             size="md"
             icon="checkmark"
-            loading={saving}
-            disabled={saving || loading}
+            loading={controlsBusy}
+            disabled={controlsBusy || loading}
             onPress={() => void save(false)}
             style={styles.flex}
           />
