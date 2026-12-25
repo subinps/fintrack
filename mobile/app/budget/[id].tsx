@@ -38,7 +38,10 @@ import {
   useDeleteBudget,
   useUpdateBudget,
 } from '../../src/hooks/useBudgets';
-import { useGetAccounts } from '../../src/hooks/useQueries';
+import { transactionAmount, transactionKind, useGetAccounts, useTransactionFeed } from '../../src/hooks/useQueries';
+import { relativeDay } from '../../src/lib/format';
+import { SourceBadge } from '../../src/components/SourceBadge';
+import { selectionHaptic } from '../../src/lib/haptics';
 import { currencySymbol, formatPaise, majorToMinor, minor, minorToDecimal, sanitizeAmountInput } from '../../src/lib/money';
 import { errorMessage, notify } from '../../src/lib/notify';
 
@@ -51,6 +54,8 @@ export default function BudgetDetailScreen() {
 
   const budgets = useBudgets();
   const accountsQuery = useGetAccounts();
+  const txFeed = useTransactionFeed({ limit: 300 });
+  const [inspectItem, setInspectItem] = useState<BudgetItemStatus | null>(null);
   const budget = useMemo(() => budgets.data?.find((row) => row.id === id), [budgets.data, id]);
   const otherBudgets = useMemo(() => (budgets.data ?? []).filter((row) => row.id !== id), [budgets.data, id]);
   const expenseAccounts = useMemo(
@@ -310,7 +315,7 @@ export default function BudgetDetailScreen() {
         title="Categories"
         icon="layers-outline"
         iconTone={colors.primary}
-        hint="Tap any category to edit its limit"
+        hint="Tap any category for transactions & insights"
         action={
           otherBudgets.length > 0 ? (
             <Chip label="Copy from…" compact icon="copy-outline" onPress={() => setCopySheetOpen(true)} />
@@ -333,35 +338,149 @@ export default function BudgetDetailScreen() {
             const itemSpent = minor(item.spentPaise);
             return (
               <React.Fragment key={item.id}>
-                <Pressable
-                  onPress={() => openEditItem(item)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${item.name}`}
-                  style={({ pressed }) => [{ opacity: pressed ? 0.65 : 1 }]}
-                  android_ripple={{ color: colors.borderStrong, borderless: true, radius: 20 }}
-                >
-                  <View style={{ gap: space.xs }}>
-                    <MeterRow
-                      label={item.name}
-                      valueLabel={`${fmt(itemSpent)} / ${fmt(itemLimit)}`}
-                      value={itemLimit === 0n ? 0 : Math.min(1, Number(itemSpent) / Number(itemLimit))}
-                      tone={paceColor(colors, item.pace)}
-                    />
-                    <Text variant="caption" tone="muted">
-                      {item.accountName
-                        ? `Tracks ${item.accountName}`
-                        : item.tag
-                          ? `Tracks #${item.tag}`
-                          : 'No category or tag linked yet - tap to link'}
-                    </Text>
-                  </View>
-                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                  <Pressable
+                    onPress={() => {
+                      void selectionHaptic();
+                      setInspectItem(item);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Inspect ${item.name} transactions`}
+                    style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.68 : 1 }]}
+                  >
+                    <View style={{ gap: space.xs }}>
+                      <MeterRow
+                        label={item.name}
+                        valueLabel={`${fmt(itemSpent)} / ${fmt(itemLimit)}`}
+                        value={itemLimit === 0n ? 0 : Math.min(1, Number(itemSpent) / Number(itemLimit))}
+                        tone={paceColor(colors, item.pace)}
+                      />
+                      <Text variant="caption" tone="muted">
+                        {item.accountName
+                          ? `Tracks ${item.accountName}`
+                          : item.tag
+                            ? `Tracks #${item.tag}`
+                            : 'No category or tag linked yet - tap to link'}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <IconButton
+                    icon="create-outline"
+                    label={`Edit ${item.name}`}
+                    variant="ghost"
+                    size={34}
+                    onPress={() => openEditItem(item)}
+                  />
+                </View>
                 {idx < budget.items.length - 1 ? <Divider /> : null}
               </React.Fragment>
             );
           })}
         </Card>
       )}
+
+      {/* Envelope Item Insights & Transactions Sheet */}
+      {(() => {
+        if (!inspectItem) return null;
+        const itemLimit = minor(inspectItem.limitPaise);
+        const itemSpent = minor(inspectItem.spentPaise);
+        const itemRem = itemLimit - itemSpent;
+        const itemPct = itemLimit > 0n ? Math.min(1, Number(itemSpent) / Number(itemLimit)) : 0;
+        const itemTone = paceColor(colors, inspectItem.pace);
+        const pStart = new Date(budget.periodStart).getTime();
+        const pEnd = new Date(budget.periodEnd).getTime();
+        const matchingTx = (txFeed.data ?? [])
+          .filter((tx) => {
+            const t = new Date(tx.date).getTime();
+            if (Number.isNaN(t) || t < pStart || t > pEnd) return false;
+            if (inspectItem.accountId && tx.splits.some((s) => s.accountId === inspectItem.accountId)) return true;
+            if (inspectItem.tag && (tx.tags ?? []).some((tg) => tg.toLowerCase() === inspectItem.tag!.toLowerCase())) return true;
+            return false;
+          })
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        return (
+          <Sheet
+            visible
+            onClose={() => setInspectItem(null)}
+            title={inspectItem.name}
+            description={`${matchingTx.length} ${matchingTx.length === 1 ? 'entry' : 'entries'} this period`}
+            height="80%"
+            footer={
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                {inspectItem.accountId ? (
+                  <Button
+                    label="Open ledger"
+                    variant="outline"
+                    icon="book-outline"
+                    style={{ flex: 1 }}
+                    onPress={() => {
+                      const targetId = inspectItem.accountId!;
+                      setInspectItem(null);
+                      router.push(`/ledger/${targetId}`);
+                    }}
+                  />
+                ) : null}
+                <Button
+                  label="Edit limit"
+                  icon="create-outline"
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    const target = inspectItem;
+                    setInspectItem(null);
+                    openEditItem(target);
+                  }}
+                />
+              </View>
+            }
+          >
+            <View style={{ gap: space.md }}>
+              <Card padding={space.lg} style={{ gap: space.sm }}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+                  <Money value={itemSpent} size="h1" />
+                  <Text variant="label" tone="muted" style={{ paddingBottom: 3 }}>
+                    of {fmt(itemLimit)}
+                  </Text>
+                </View>
+                <ProgressBar value={itemPct} tone={itemTone} height={10} />
+                <Text variant="caption" color={itemRem < 0n ? colors.expense : colors.income}>
+                  {itemRem < 0n ? `${fmt(-itemRem)} over limit` : `${fmt(itemRem)} left · ${budget.daysLeft}d remaining`}
+                </Text>
+              </Card>
+              {matchingTx.length === 0 ? (
+                <EmptyState compact icon="receipt-outline" title="No entries yet" body="Spending matching this category will show up here." />
+              ) : (
+                <Card padding={0}>
+                  {matchingTx.map((tx, i) => {
+                    const k = transactionKind(tx);
+                    const amt = transactionAmount(tx);
+                    return (
+                      <ListItem
+                        key={tx.id}
+                        title={tx.description || inspectItem.name}
+                        subtitle={relativeDay(tx.date, locale)}
+                        icon={k === 'INCOME' ? 'arrow-down' : 'arrow-up'}
+                        iconTone={k === 'INCOME' ? colors.income : colors.expense}
+                        divider={i < matchingTx.length - 1}
+                        chevron
+                        trailing={
+                          <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                            <Money value={k === 'EXPENSE' ? -amt : amt} signed size="body" tone={k === 'INCOME' ? 'income' : 'expense'} />
+                            <SourceBadge source={tx.source} />
+                          </View>
+                        }
+                        onPress={() => {
+                          setInspectItem(null);
+                          router.push(`/edit-transaction/${tx.id}`);
+                        }}
+                      />
+                    );
+                  })}
+                </Card>
+              )}
+            </View>
+          </Sheet>
+        );
+      })()}
 
       <Button
         label="Delete this budget"

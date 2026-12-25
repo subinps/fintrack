@@ -1,0 +1,1105 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  Button,
+  Card,
+  ChartDonut,
+  ChartLegend,
+  ChartPillHistogram,
+  Chip,
+  Dialog,
+  EmptyState,
+  ListItem,
+  Money,
+  ProgressBar,
+  SegmentedControl,
+  Sheet,
+  Text,
+  TextField,
+  paceColor,
+  useSnackbar,
+  useTheme,
+} from '../../design-system';
+import { alpha, radius, space } from '../../design-system/tokens';
+import {
+  type EditableBudgetLine,
+  type PlanLineStatus,
+  type PlanStatus,
+  toPlanLinesPayload,
+  useSavePlanLines,
+} from '../../hooks/useBudgetPlans';
+import {
+  transactionAmount,
+  transactionKind,
+  type Account,
+  type Transaction,
+} from '../../hooks/useQueries';
+import { SourceBadge } from '../../components/SourceBadge';
+import {
+  currencySymbol,
+  formatPaise,
+  formatPercent,
+  minor,
+  minorToDecimal,
+  sanitizeAmountInput,
+  type Paise,
+} from '../../lib/money';
+import { relativeDay } from '../../lib/format';
+import { categoryLabel, defaultCategoryRows, slugify } from '../../lib/categories';
+import { errorMessage, notifyError } from '../../lib/notify';
+import { selectionHaptic } from '../../lib/haptics';
+
+const cleanDecimal = (paiseStr: string, currency: string) => {
+  const val = minor(paiseStr);
+  if (val === 0n) return '';
+  const text = minorToDecimal(val, currency);
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+};
+
+const PACE_LABEL: Record<string, string> = {
+  ON_TRACK: 'On track',
+  WATCH: 'Watch pace',
+  OVER: 'Over budget',
+};
+
+const subTypeKeyOf = (account: Account) => (account.subType ? slugify(account.subType) : '');
+
+export function planLineTitle(line: PlanLineStatus): string {
+  const categoryNames = line.categoryNames ?? [];
+  return (
+    line.label ??
+    (categoryNames.length > 0 ? categoryNames.join(', ') : line.accountNames.join(', ') || 'Budget line')
+  );
+}
+
+/** Collect all transactions touching a set of account IDs inside the plan window. */
+export function filterTransactionsForAccounts(
+  transactions: Transaction[],
+  accountIds: Set<number>,
+  windowStart: string,
+  windowEnd: string,
+): Transaction[] {
+  if (accountIds.size === 0) return [];
+  const start = new Date(`${windowStart.slice(0, 10)}T00:00:00`).getTime();
+  const end = new Date(`${windowEnd.slice(0, 10)}T23:59:59.999`).getTime();
+  return transactions
+    .filter((tx) => {
+      const t = new Date(tx.date).getTime();
+      if (Number.isNaN(t) || t < start || t > end) return false;
+      return tx.splits.some((s) => accountIds.has(s.accountId));
+    })
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+function resolveLineAccountIds(line: PlanLineStatus, accounts: Account[]): Set<number> {
+  const ids = new Set<number>(line.accountIds ?? []);
+  const catKeys = new Set((line.categoryKeys ?? []).map((k) => k.trim().toLowerCase()));
+  if (catKeys.size > 0) {
+    for (const acc of accounts) {
+      if (acc.type === 'EXPENSE' && catKeys.has(subTypeKeyOf(acc))) {
+        ids.add(acc.id);
+      }
+    }
+  }
+  return ids;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Plan Line Analytics Sheet (transactions + ledger breakdown + charts)
+// ---------------------------------------------------------------------------
+
+export function PlanLineAnalyticsSheet({
+  visible,
+  plan,
+  line,
+  accounts,
+  transactions,
+  onClose,
+  onEditLine,
+}: {
+  visible: boolean;
+  plan: PlanStatus | null;
+  line: PlanLineStatus | null;
+  accounts: Account[];
+  transactions: Transaction[];
+  onClose: () => void;
+  onEditLine: (line: PlanLineStatus) => void;
+}) {
+  const router = useRouter();
+  const { colors, currency, locale } = useTheme();
+  const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (visible) setSelectedLedgerId(null);
+  }, [visible, line?.id]);
+
+  const matchedIds = useMemo(
+    () => (line ? resolveLineAccountIds(line, accounts) : new Set<number>()),
+    [line, accounts],
+  );
+
+  const lineTx = useMemo(() => {
+    if (!plan || !line) return [];
+    return filterTransactionsForAccounts(transactions, matchedIds, plan.windowStart, plan.windowEnd);
+  }, [plan, line, matchedIds, transactions]);
+
+  const ledgerBreakdown = useMemo(() => {
+    if (!line) return [];
+    const totals = new Map<number, { accountId: number; name: string; total: Paise; count: number }>();
+    const accMap = new Map(accounts.map((a) => [a.id, a]));
+    for (const tx of lineTx) {
+      const seen = new Set<number>();
+      for (const split of tx.splits) {
+        if (!matchedIds.has(split.accountId)) continue;
+        const amt = minor(split.amount);
+        const signed = amt < 0n ? -amt : amt;
+        const name = split.account?.name ?? accMap.get(split.accountId)?.name ?? `Ledger #${split.accountId}`;
+        const cur = totals.get(split.accountId);
+        if (cur) {
+          cur.total += signed;
+          if (!seen.has(split.accountId)) cur.count += 1;
+        } else {
+          totals.set(split.accountId, { accountId: split.accountId, name, total: signed, count: 1 });
+        }
+        seen.add(split.accountId);
+      }
+    }
+    const rows = [...totals.values()].sort((a, b) => Number(b.total - a.total));
+    const sum = rows.reduce((s, r) => s + r.total, 0n);
+    return rows.map((r, idx) => ({
+      ...r,
+      share: sum > 0n ? (Number(r.total) / Number(sum)) * 100 : 0,
+      color: colors.categories[idx % colors.categories.length],
+    }));
+  }, [line, lineTx, matchedIds, accounts, colors.categories]);
+
+  const visibleTx = useMemo(() => {
+    if (selectedLedgerId === null) return lineTx;
+    return lineTx.filter((tx) => tx.splits.some((s) => s.accountId === selectedLedgerId));
+  }, [lineTx, selectedLedgerId]);
+
+  if (!plan || !line) return null;
+
+  const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
+  const target = minor(line.effectiveTargetPaise);
+  const spent = minor(line.spentPaise);
+  const remaining = minor(line.remainingPaise);
+  const rolloverCarry = minor(line.rolloverCarryPaise);
+  const tone = paceColor(colors, line.pace);
+  const pct = target > 0n ? Math.min(1, Number(spent) / Number(target)) : 0;
+  const dailySafe = plan.daysLeft > 0 ? (remaining > 0n ? remaining / BigInt(plan.daysLeft) : 0n) : 0n;
+  const isDynamic = (line.categoryKeys?.length ?? 0) > 0;
+  const title = planLineTitle(line);
+  const singleAccountId = matchedIds.size === 1 ? [...matchedIds][0] : null;
+
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      description={
+        isDynamic
+          ? `Dynamic category · ${matchedIds.size} ${matchedIds.size === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+          : `${line.accountNames.length} ${line.accountNames.length === 1 ? 'ledger' : 'ledgers'} · ${plan.monthKey}`
+      }
+      height="86%"
+      footer={
+        <View style={styles.footerRow}>
+          {singleAccountId !== null ? (
+            <Button
+              label="Open ledger"
+              variant="outline"
+              icon="book-outline"
+              style={styles.flex}
+              onPress={() => {
+                onClose();
+                router.push({ pathname: '/ledger/[id]', params: { id: singleAccountId } });
+              }}
+            />
+          ) : null}
+          <Button
+            label="Edit this line"
+            icon="create-outline"
+            style={styles.flex}
+            onPress={() => onEditLine(line)}
+          />
+        </View>
+      }
+    >
+      <View style={styles.sheetGap}>
+        {/* Hero Spent vs Target */}
+        <Card padding={space.lg} style={{ gap: space.sm, borderColor: alpha(tone, 0.3) }}>
+          <View style={styles.rowBetween}>
+            <Text variant="eyebrow" tone="muted">
+              {PACE_LABEL[line.pace] ?? 'Status'}
+            </Text>
+            <Chip label={`${Math.round(line.percentUsed)}% used`} tone={tone} compact />
+          </View>
+          <View style={styles.heroAmountRow}>
+            <Money value={spent} size="h1" color={line.pace === 'OVER' ? colors.expense : colors.foreground} />
+            <Text variant="label" tone="muted" style={{ paddingBottom: 3 }}>
+              of {fmt(target)}
+            </Text>
+          </View>
+          <ProgressBar value={pct} tone={tone} height={10} />
+          <View style={styles.metricRow}>
+            <View style={[styles.metricTile, { backgroundColor: alpha(remaining < 0n ? colors.expense : colors.income, 0.08) }]}>
+              <Text variant="caption" tone="muted">
+                {remaining < 0n ? 'Over by' : 'Remaining'}
+              </Text>
+              <Money
+                value={remaining < 0n ? -remaining : remaining}
+                size="body"
+                color={remaining < 0n ? colors.expense : colors.income}
+              />
+            </View>
+            <View style={[styles.metricTile, { backgroundColor: colors.surfaceStrong }]}>
+              <Text variant="caption" tone="muted">
+                Daily safe
+              </Text>
+              <Money value={dailySafe} size="body" />
+            </View>
+            <View style={[styles.metricTile, { backgroundColor: colors.surfaceStrong }]}>
+              <Text variant="caption" tone="muted">
+                {line.percentOfIncome !== null ? 'Of income' : rolloverCarry !== 0n ? 'Rollover' : 'Entries'}
+              </Text>
+              {line.percentOfIncome !== null ? (
+                <Text variant="body" weight="600" tabular>
+                  {formatPercent(line.percentOfIncome)}
+                </Text>
+              ) : rolloverCarry !== 0n ? (
+                <Money value={rolloverCarry} size="body" />
+              ) : (
+                <Text variant="body" weight="600" tabular>
+                  {lineTx.length}
+                </Text>
+              )}
+            </View>
+          </View>
+        </Card>
+
+        {/* Ledger Breakdown Chart */}
+        {ledgerBreakdown.length > 0 ? (
+          <Card padding={space.lg} style={{ gap: space.md }}>
+            <View style={styles.rowBetween}>
+              <Text variant="title">Breakdown by ledger</Text>
+              {selectedLedgerId !== null ? (
+                <Chip label="Show all" compact onPress={() => setSelectedLedgerId(null)} />
+              ) : (
+                <Text variant="caption" tone="muted">
+                  Tap to filter
+                </Text>
+              )}
+            </View>
+            {ledgerBreakdown.length > 1 ? (
+              <>
+                <View style={styles.donutRow}>
+                  <ChartDonut
+                    size={108}
+                    thickness={12}
+                    segments={ledgerBreakdown.slice(0, 5).map((item) => ({
+                      label: item.name,
+                      value: Number(item.total) / 100,
+                      color: item.color,
+                    }))}
+                    centerLabel="Ledgers"
+                    centerValue={String(ledgerBreakdown.length)}
+                  />
+                  <View style={styles.flex}>
+                    <ChartLegend
+                      items={ledgerBreakdown.slice(0, 5).map((item) => ({
+                        label: item.name,
+                        color: item.color,
+                        value: formatPercent(item.share),
+                        onPress: () =>
+                          setSelectedLedgerId((cur) => (cur === item.accountId ? null : item.accountId)),
+                      }))}
+                    />
+                  </View>
+                </View>
+                <ChartPillHistogram
+                  data={ledgerBreakdown.slice(0, 6).map((item) => ({
+                    label: item.name.slice(0, 8),
+                    value: Number(item.total) / 100,
+                  }))}
+                  color={tone}
+                  height={50}
+                  showLabels
+                  onSelect={(_point, idx) => {
+                    const row = ledgerBreakdown[idx];
+                    if (row) setSelectedLedgerId((cur) => (cur === row.accountId ? null : row.accountId));
+                  }}
+                />
+              </>
+            ) : null}
+
+            <View style={{ gap: space.xs }}>
+              {ledgerBreakdown.map((item) => {
+                const active = selectedLedgerId === item.accountId;
+                return (
+                  <Pressable
+                    key={item.accountId}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void selectionHaptic();
+                      setSelectedLedgerId((cur) => (cur === item.accountId ? null : item.accountId));
+                    }}
+                    style={({ pressed }) => [
+                      styles.breakdownRow,
+                      {
+                        backgroundColor: active ? alpha(item.color, 0.12) : colors.surface,
+                        borderColor: active ? alpha(item.color, 0.45) : colors.border,
+                        opacity: pressed ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.dot, { backgroundColor: item.color }]} />
+                    <View style={styles.flex}>
+                      <Text variant="label" numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text variant="caption" tone="muted" tabular>
+                        {item.count} {item.count === 1 ? 'entry' : 'entries'} · {formatPercent(item.share)}
+                      </Text>
+                    </View>
+                    <Money value={item.total} size="body" />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${item.name} ledger`}
+                      hitSlop={8}
+                      onPress={(e) => {
+                        e.stopPropagation?.();
+                        onClose();
+                        router.push({ pathname: '/ledger/[id]', params: { id: item.accountId } });
+                      }}
+                    >
+                      <Ionicons name="open-outline" size={16} color={colors.mutedForeground} />
+                    </Pressable>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Transactions list */}
+        <View style={{ gap: space.sm }}>
+          <View style={styles.rowBetween}>
+            <Text variant="title">
+              {selectedLedgerId !== null
+                ? `${ledgerBreakdown.find((l) => l.accountId === selectedLedgerId)?.name ?? 'Ledger'} entries`
+                : 'Transactions in this line'}
+            </Text>
+            <Text variant="caption" tone="muted" tabular>
+              {visibleTx.length} {visibleTx.length === 1 ? 'entry' : 'entries'}
+            </Text>
+          </View>
+          {visibleTx.length === 0 ? (
+            <EmptyState
+              compact
+              icon="receipt-outline"
+              title="No spending recorded yet"
+              body="Transactions posted to this line's ledgers during this period will appear here."
+            />
+          ) : (
+            <Card padding={0}>
+              {visibleTx.map((tx, idx) => {
+                const kind = transactionKind(tx);
+                const amount = transactionAmount(tx);
+                const accNames = tx.splits
+                  .filter((s) => matchedIds.has(s.accountId))
+                  .map((s) => s.account?.name)
+                  .filter(Boolean)
+                  .join(', ');
+                return (
+                  <ListItem
+                    key={tx.id}
+                    title={tx.description || accNames || 'Transaction'}
+                    subtitle={[accNames, relativeDay(tx.date, locale)].filter(Boolean).join(' · ')}
+                    icon={kind === 'INCOME' ? 'arrow-down' : kind === 'EXPENSE' ? 'arrow-up' : 'swap-horizontal'}
+                    iconTone={kind === 'INCOME' ? colors.income : kind === 'EXPENSE' ? colors.expense : colors.primary}
+                    divider={idx < visibleTx.length - 1}
+                    chevron
+                    trailing={
+                      <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                        <Money
+                          value={kind === 'EXPENSE' ? -amount : amount}
+                          signed
+                          size="body"
+                          tone={kind === 'INCOME' ? 'income' : kind === 'EXPENSE' ? 'expense' : 'default'}
+                        />
+                        <SourceBadge source={tx.source} />
+                      </View>
+                    }
+                    onPress={() => {
+                      onClose();
+                      router.push(`/edit-transaction/${tx.id}`);
+                    }}
+                  />
+                );
+              })}
+            </Card>
+          )}
+        </View>
+      </View>
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 2. Single Plan Line Editor Sheet (edit one budget line cleanly)
+// ---------------------------------------------------------------------------
+
+export function EditPlanLineSheet({
+  visible,
+  plan,
+  line,
+  accounts,
+  onClose,
+}: {
+  visible: boolean;
+  plan: PlanStatus | null;
+  line: PlanLineStatus | null;
+  accounts: Account[];
+  onClose: () => void;
+}) {
+  const { colors, currency, locale } = useTheme();
+  const symbol = currencySymbol(currency, locale);
+  const snackbar = useSnackbar();
+  const saveLines = useSavePlanLines(plan?.id ?? null);
+
+  const [label, setLabel] = useState('');
+  const [percent, setPercent] = useState('');
+  const [target, setTarget] = useState('');
+  const [rollover, setRollover] = useState(false);
+  const [cap, setCap] = useState('');
+  const [trackMode, setTrackMode] = useState<'CATEGORIES' | 'ACCOUNTS'>('ACCOUNTS');
+  const [categoryKeys, setCategoryKeys] = useState<string[]>([]);
+  const [accountIds, setAccountIds] = useState<number[]>([]);
+  const [step, setStep] = useState<'form' | 'pickCategories' | 'pickAccounts'>('form');
+  const [search, setSearch] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const expenseAccounts = useMemo(() => accounts.filter((a) => a.type === 'EXPENSE'), [accounts]);
+  const expenseCategories = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; count: number }>();
+    for (const row of defaultCategoryRows()) {
+      if (row.type !== 'EXPENSE') continue;
+      map.set(row.key, { key: row.key, name: row.name, count: 0 });
+    }
+    for (const acc of expenseAccounts) {
+      const key = subTypeKeyOf(acc);
+      if (!key) continue;
+      const cur = map.get(key);
+      if (cur) cur.count += 1;
+      else map.set(key, { key, name: categoryLabel(acc.subType), count: 1 });
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [expenseAccounts]);
+
+  useEffect(() => {
+    if (!visible || !line) return;
+    setStep('form');
+    setSearch('');
+    setConfirmDelete(false);
+    setLabel(line.label ?? '');
+    setPercent(line.percent != null ? String(line.percent) : '');
+    setTarget(cleanDecimal(line.targetPaise || line.baseTargetPaise, currency));
+    setRollover(line.rollover);
+    setCap('');
+    const cats = line.categoryKeys ?? [];
+    setCategoryKeys(cats);
+    setAccountIds(line.accountIds ?? []);
+    setTrackMode(cats.length > 0 ? 'CATEGORIES' : 'ACCOUNTS');
+  }, [visible, line, currency]);
+
+  if (!plan || !line) return null;
+
+  const isPercentMode = plan.mode !== 'FIXED';
+  const incomePaise = minor(plan.incomePaise);
+  const previewPaise =
+    isPercentMode && percent
+      ? (incomePaise * BigInt(Math.round((Number(percent) || 0) * 100))) / 10000n
+      : null;
+
+  const toEditable = (src: PlanLineStatus): EditableBudgetLine => ({
+    key: src.id,
+    id: src.id,
+    parentId: src.parentId,
+    accountIds: src.accountIds ?? [],
+    categoryKeys: src.categoryKeys ?? [],
+    label: src.label ?? '',
+    percent: src.percent != null ? String(src.percent) : '',
+    target: cleanDecimal(src.targetPaise || src.baseTargetPaise, currency),
+    rollover: src.rollover,
+    cap: '',
+  });
+
+  const handleSave = async () => {
+    Keyboard.dismiss();
+    const updatedLine: EditableBudgetLine = {
+      key: line.id,
+      id: line.id,
+      parentId: line.parentId,
+      accountIds: trackMode === 'ACCOUNTS' ? accountIds : [],
+      categoryKeys: trackMode === 'CATEGORIES' ? categoryKeys : [],
+      label: label.trim(),
+      percent,
+      target,
+      rollover,
+      cap,
+    };
+    if (
+      updatedLine.accountIds.length === 0 &&
+      (updatedLine.categoryKeys?.length ?? 0) === 0 &&
+      !updatedLine.label
+    ) {
+      notifyError('Give this line a name or link at least one category or ledger.');
+      return;
+    }
+
+    const nextLines = plan.lines.map((entry) => (entry.id === line.id ? updatedLine : toEditable(entry)));
+    try {
+      await saveLines.mutateAsync({
+        version: plan.version,
+        lines: toPlanLinesPayload(nextLines, plan.mode, currency),
+      });
+      snackbar.show({ message: `${updatedLine.label || 'Budget line'} updated`, tone: 'income' });
+      onClose();
+    } catch (cause) {
+      notifyError(errorMessage(cause, 'Could not update that budget line'));
+    }
+  };
+
+  const handleDelete = async () => {
+    const remaining = plan.lines.filter((entry) => entry.id !== line.id).map(toEditable);
+    try {
+      await saveLines.mutateAsync({
+        version: plan.version,
+        lines: toPlanLinesPayload(remaining, plan.mode, currency),
+      });
+      setConfirmDelete(false);
+      snackbar.show({ message: `${planLineTitle(line)} removed` });
+      onClose();
+    } catch (cause) {
+      notifyError(errorMessage(cause, 'Could not remove that budget line'));
+    }
+  };
+
+  const filteredCats = expenseCategories.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const filteredAccounts = expenseAccounts.filter((a) =>
+    `${a.name} ${a.subType ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  return (
+    <>
+      <Sheet
+        visible={visible}
+        onClose={() => {
+          if (step !== 'form') {
+            setStep('form');
+            return;
+          }
+          onClose();
+        }}
+        title={
+          step === 'pickCategories'
+            ? 'Choose categories'
+            : step === 'pickAccounts'
+              ? 'Choose ledgers'
+              : `Edit ${planLineTitle(line)}`
+        }
+        description={
+          step === 'form'
+            ? `Changes apply only to this line inside ${plan.name}.`
+            : undefined
+        }
+        height={step !== 'form' ? '82%' : undefined}
+        scroll={step === 'form'}
+        footer={
+          step === 'form' ? (
+            <View style={{ gap: space.sm }}>
+              <View style={styles.footerRow}>
+                <Button
+                  label="Remove"
+                  variant="outline"
+                  icon="trash-outline"
+                  onPress={() => setConfirmDelete(true)}
+                />
+                <Button
+                  label={saveLines.isPending ? 'Saving…' : 'Save line'}
+                  icon="checkmark"
+                  loading={saveLines.isPending}
+                  disabled={saveLines.isPending}
+                  style={styles.flex}
+                  onPress={() => void handleSave()}
+                />
+              </View>
+            </View>
+          ) : (
+            <Button label="Done" size="lg" fullWidth onPress={() => setStep('form')} />
+          )
+        }
+      >
+        {step === 'pickCategories' ? (
+          <View style={styles.pickerBody}>
+            <TextField
+              placeholder="Search expense categories…"
+              value={search}
+              onChangeText={setSearch}
+              icon="search-outline"
+              autoCorrect={false}
+            />
+            <ScrollView style={styles.flex} keyboardShouldPersistTaps="always">
+              <Card padding={0}>
+                {filteredCats.map((cat, idx) => {
+                  const selected = categoryKeys.includes(cat.key);
+                  return (
+                    <ListItem
+                      key={cat.key}
+                      title={cat.name}
+                      subtitle={
+                        cat.count > 0
+                          ? `Dynamic · tracks ${cat.count} ${cat.count === 1 ? 'ledger' : 'ledgers'}`
+                          : 'Dynamic · tracks future ledgers automatically'
+                      }
+                      icon={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                      iconTone={selected ? colors.primary : colors.mutedForeground}
+                      divider={idx < filteredCats.length - 1}
+                      onPress={() =>
+                        setCategoryKeys((cur) =>
+                          cur.includes(cat.key) ? cur.filter((k) => k !== cat.key) : [...cur, cat.key],
+                        )
+                      }
+                    />
+                  );
+                })}
+              </Card>
+            </ScrollView>
+          </View>
+        ) : step === 'pickAccounts' ? (
+          <View style={styles.pickerBody}>
+            <TextField
+              placeholder="Search expense ledgers…"
+              value={search}
+              onChangeText={setSearch}
+              icon="search-outline"
+              autoCorrect={false}
+            />
+            <ScrollView style={styles.flex} keyboardShouldPersistTaps="always">
+              <Card padding={0}>
+                {filteredAccounts.map((acc, idx) => {
+                  const selected = accountIds.includes(acc.id);
+                  return (
+                    <ListItem
+                      key={acc.id}
+                      title={acc.name}
+                      subtitle={acc.subType ?? 'Expense'}
+                      icon={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                      iconTone={selected ? colors.primary : colors.mutedForeground}
+                      divider={idx < filteredAccounts.length - 1}
+                      onPress={() =>
+                        setAccountIds((cur) =>
+                          cur.includes(acc.id) ? cur.filter((id) => id !== acc.id) : [...cur, acc.id],
+                        )
+                      }
+                    />
+                  );
+                })}
+              </Card>
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={styles.sheetGap}>
+            <TextField label="Line name" placeholder="e.g. Food & Dining" value={label} onChangeText={setLabel} />
+
+            <View style={styles.fieldGap}>
+              <Text variant="eyebrow" tone="muted">
+                TRACK BY
+              </Text>
+              <SegmentedControl<'CATEGORIES' | 'ACCOUNTS'>
+                dense
+                value={trackMode}
+                onChange={setTrackMode}
+                options={[
+                  { value: 'CATEGORIES', label: 'Categories (dynamic)' },
+                  { value: 'ACCOUNTS', label: 'Specific ledgers' },
+                ]}
+              />
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                Keyboard.dismiss();
+                setSearch('');
+                setStep(trackMode === 'CATEGORIES' ? 'pickCategories' : 'pickAccounts');
+              }}
+              style={({ pressed }) => [
+                styles.pickerTrigger,
+                {
+                  backgroundColor: colors.surfaceStrong,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name={trackMode === 'CATEGORIES' ? 'layers-outline' : 'wallet-outline'}
+                size={18}
+                color={colors.primary}
+              />
+              <Text variant="label" style={styles.flex} numberOfLines={2}>
+                {trackMode === 'CATEGORIES'
+                  ? categoryKeys.length > 0
+                    ? `${categoryKeys.length} ${categoryKeys.length === 1 ? 'category' : 'categories'} selected`
+                    : 'Choose expense categories…'
+                  : accountIds.length > 0
+                    ? `${accountIds.length} ${accountIds.length === 1 ? 'ledger' : 'ledgers'} selected`
+                    : 'Choose expense ledgers…'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+            </Pressable>
+
+            {isPercentMode ? (
+              <View style={{ gap: space.xs }}>
+                <TextField
+                  label="Target (% of income)"
+                  placeholder="20"
+                  suffix="%"
+                  keyboardType="decimal-pad"
+                  value={percent}
+                  onChangeText={(t) => setPercent(sanitizeAmountInput(t))}
+                />
+                {previewPaise !== null && incomePaise > 0n ? (
+                  <Text variant="caption" tone="muted">
+                    Equals about {formatPaise(previewPaise, { currency, locale, decimals: 0 })} of this period’s income.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {plan.mode !== 'PERCENT' ? (
+              <TextField
+                label={plan.mode === 'HYBRID' ? 'Fixed target (optional)' : 'Monthly target'}
+                placeholder="0"
+                prefix={symbol}
+                keyboardType="decimal-pad"
+                amount
+                value={target}
+                onChangeText={(t) => setTarget(sanitizeAmountInput(t))}
+              />
+            ) : null}
+
+            <View style={styles.switchRow}>
+              <View style={styles.flex}>
+                <Text variant="label">Roll over unspent balance</Text>
+                <Text variant="caption" tone="muted">
+                  Carry leftover funds into next period automatically.
+                </Text>
+              </View>
+              <Switch
+                value={rollover}
+                onValueChange={setRollover}
+                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                thumbColor={colors.onPrimary}
+              />
+            </View>
+
+            {rollover ? (
+              <TextField
+                label="Rollover cap (optional)"
+                placeholder="No cap"
+                prefix={symbol}
+                keyboardType="decimal-pad"
+                amount
+                value={cap}
+                onChangeText={(t) => setCap(sanitizeAmountInput(t))}
+              />
+            ) : null}
+          </View>
+        )}
+      </Sheet>
+
+      <Dialog
+        visible={confirmDelete}
+        title={`Remove ${planLineTitle(line)}?`}
+        message="This removes the budget line from this plan. Your transactions and ledgers are not affected."
+        icon="trash-outline"
+        iconColor={colors.expense}
+        onClose={() => setConfirmDelete(false)}
+        actions={[
+          { label: 'Cancel', variant: 'outline', onPress: () => setConfirmDelete(false) },
+          {
+            label: 'Remove line',
+            variant: 'danger',
+            loading: saveLines.isPending,
+            onPress: () => void handleDelete(),
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 3. Plan Overview / Allocation / Income Insights Sheet
+// ---------------------------------------------------------------------------
+
+export function PlanOverviewAnalyticsSheet({
+  visible,
+  plan,
+  mode,
+  accounts,
+  transactions,
+  onClose,
+  onSelectLine,
+}: {
+  visible: boolean;
+  plan: PlanStatus | null;
+  mode: 'overview' | 'income' | 'allocation';
+  accounts: Account[];
+  transactions: Transaction[];
+  onClose: () => void;
+  onSelectLine: (line: PlanLineStatus) => void;
+}) {
+  const router = useRouter();
+  const { colors, currency, locale } = useTheme();
+
+  const relevantTx = useMemo(() => {
+    if (!plan) return [];
+    const start = new Date(`${plan.windowStart.slice(0, 10)}T00:00:00`).getTime();
+    const end = new Date(`${plan.windowEnd.slice(0, 10)}T23:59:59.999`).getTime();
+    return transactions
+      .filter((tx) => {
+        const t = new Date(tx.date).getTime();
+        if (Number.isNaN(t) || t < start || t > end) return false;
+        if (mode === 'income') return transactionKind(tx) === 'INCOME';
+        return transactionKind(tx) === 'EXPENSE';
+      })
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  }, [plan, transactions, mode]);
+
+  if (!plan) return null;
+
+  const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
+  const totalSpent = minor(plan.totalSpentPaise);
+  const totalTarget = minor(plan.totalTargetPaise);
+  const totalRemaining = minor(plan.totalRemainingPaise);
+  const income = minor(plan.incomePaise);
+  const unallocated = minor(plan.unallocatedPaise);
+  const dailySafe = plan.daysLeft > 0 ? (totalRemaining > 0n ? totalRemaining / BigInt(plan.daysLeft) : 0n) : 0n;
+  const overLines = plan.lines.filter((l) => l.pace === 'OVER');
+  const watchLines = plan.lines.filter((l) => l.pace === 'WATCH');
+  const spentPct = totalTarget > 0n ? Math.min(100, Math.round((Number(totalSpent) / Number(totalTarget)) * 100)) : 0;
+
+  const title =
+    mode === 'income'
+      ? `Income · ${plan.monthKey}`
+      : mode === 'allocation'
+        ? 'Plan allocation'
+        : `${plan.name} insights`;
+
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      description={
+        mode === 'income'
+          ? 'All income entries feeding this plan'
+          : mode === 'allocation'
+            ? 'How your income is distributed across lines'
+            : `${plan.daysLeft} days left · ${spentPct}% of budget used`
+      }
+      height="84%"
+    >
+      <View style={styles.sheetGap}>
+        {mode === 'income' ? (
+          <>
+            <Card padding={space.lg} style={{ gap: space.xs, borderColor: alpha(colors.income, 0.3) }}>
+              <Text variant="eyebrow" tone="muted">
+                TOTAL INCOME
+              </Text>
+              <Money value={income} size="display" color={colors.income} />
+              <Text variant="caption" tone="muted">
+                {plan.percentOfIncomeUsed > 0
+                  ? `${Math.round(plan.percentOfIncomeUsed)}% allocated to spending so far`
+                  : `${relevantTx.length} income entries this period`}
+              </Text>
+            </Card>
+            {relevantTx.length === 0 ? (
+              <EmptyState compact icon="cash-outline" title="No income logged" body="Income entries in this plan window will appear here." />
+            ) : (
+              <Card padding={0}>
+                {relevantTx.map((tx, idx) => (
+                  <ListItem
+                    key={tx.id}
+                    title={tx.description || 'Income'}
+                    subtitle={relativeDay(tx.date, locale)}
+                    icon="arrow-down"
+                    iconTone={colors.income}
+                    divider={idx < relevantTx.length - 1}
+                    chevron
+                    trailing={<Money value={transactionAmount(tx)} size="body" tone="income" />}
+                    onPress={() => {
+                      onClose();
+                      router.push(`/edit-transaction/${tx.id}`);
+                    }}
+                  />
+                ))}
+              </Card>
+            )}
+          </>
+        ) : (
+          <>
+            <Card padding={space.lg} style={{ gap: space.sm }}>
+              <View style={styles.metricRow}>
+                <View style={[styles.metricTile, { backgroundColor: colors.surfaceStrong }]}>
+                  <Text variant="caption" tone="muted">
+                    Spent
+                  </Text>
+                  <Money value={totalSpent} size="body" color={totalSpent > totalTarget ? colors.expense : colors.foreground} />
+                </View>
+                <View style={[styles.metricTile, { backgroundColor: alpha(totalRemaining < 0n ? colors.expense : colors.income, 0.08) }]}>
+                  <Text variant="caption" tone="muted">
+                    Remaining
+                  </Text>
+                  <Money value={totalRemaining} size="body" color={totalRemaining < 0n ? colors.expense : colors.income} />
+                </View>
+                <View style={[styles.metricTile, { backgroundColor: colors.surfaceStrong }]}>
+                  <Text variant="caption" tone="muted">
+                    Daily safe
+                  </Text>
+                  <Money value={dailySafe} size="body" />
+                </View>
+              </View>
+              {mode === 'allocation' ? (
+                <Text variant="caption" tone="muted">
+                  Unallocated buffer: {fmt(unallocated)} ({plan.unallocatedPercent}%)
+                </Text>
+              ) : overLines.length > 0 ? (
+                <Text variant="caption" color={colors.expense}>
+                  {overLines.length} {overLines.length === 1 ? 'line is' : 'lines are'} over budget:{' '}
+                  {overLines.map(planLineTitle).join(', ')}.
+                </Text>
+              ) : watchLines.length > 0 ? (
+                <Text variant="caption" color={colors.warning}>
+                  Keep an eye on {watchLines.map(planLineTitle).join(', ')}.
+                </Text>
+              ) : (
+                <Text variant="caption" color={colors.income}>
+                  Every budget line is on track right now.
+                </Text>
+              )}
+            </Card>
+
+            {plan.lines.length > 0 ? (
+              <Card padding={space.lg} style={{ gap: space.md }}>
+                <Text variant="title">
+                  {mode === 'allocation' ? 'Allocation split' : 'Spending share'}
+                </Text>
+                <View style={styles.donutRow}>
+                  <ChartDonut
+                    size={112}
+                    thickness={13}
+                    segments={plan.lines.slice(0, 6).map((l, i) => ({
+                      label: planLineTitle(l),
+                      value: Math.max(
+                        0,
+                        Number(minor(mode === 'allocation' ? l.effectiveTargetPaise : l.spentPaise)) / 100,
+                      ),
+                      color: colors.categories[i % colors.categories.length],
+                    }))}
+                    centerLabel={mode === 'allocation' ? 'Split' : 'Used'}
+                    centerValue={mode === 'allocation' ? `${plan.totalPercent}%` : `${spentPct}%`}
+                  />
+                  <View style={styles.flex}>
+                    <ChartLegend
+                      items={plan.lines.slice(0, 6).map((l, i) => {
+                        const raw = minor(mode === 'allocation' ? l.effectiveTargetPaise : l.spentPaise);
+                        return {
+                          label: planLineTitle(l),
+                          color: colors.categories[i % colors.categories.length],
+                          value: fmt(raw),
+                          onPress: () => onSelectLine(l),
+                        };
+                      })}
+                    />
+                  </View>
+                </View>
+              </Card>
+            ) : null}
+
+            {mode === 'overview' && relevantTx.length > 0 ? (
+              <View style={{ gap: space.sm }}>
+                <Text variant="title">Recent plan spending</Text>
+                <Card padding={0}>
+                  {relevantTx.slice(0, 15).map((tx, idx, arr) => (
+                    <ListItem
+                      key={tx.id}
+                      title={tx.description || 'Expense'}
+                      subtitle={relativeDay(tx.date, locale)}
+                      icon="arrow-up"
+                      iconTone={colors.expense}
+                      divider={idx < arr.length - 1}
+                      chevron
+                      trailing={<Money value={-transactionAmount(tx)} signed size="body" tone="expense" />}
+                      onPress={() => {
+                        onClose();
+                        router.push(`/edit-transaction/${tx.id}`);
+                      }}
+                    />
+                  ))}
+                </Card>
+              </View>
+            ) : null}
+          </>
+        )}
+      </View>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  sheetGap: { gap: space.md, paddingBottom: space.xl },
+  fieldGap: { gap: space.xs },
+  flex: { flex: 1, minWidth: 0 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  heroAmountRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
+  metricRow: { flexDirection: 'row', gap: space.xs + 2 },
+  metricTile: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: space.sm,
+    gap: 2,
+  },
+  donutRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  breakdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 2,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  footerRow: { flexDirection: 'row', gap: space.sm },
+  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  pickerBody: { flex: 1, minHeight: 0, gap: space.sm },
+  pickerTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 48,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    paddingHorizontal: space.md,
+  },
+});

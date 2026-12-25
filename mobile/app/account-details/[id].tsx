@@ -148,7 +148,7 @@ export default function AccountDetailsScreen() {
                 trailing={<Money value={row.amount} size="body" tone={row.amount >= 0n ? 'income' : 'expense'} />}
                 chevron
                 divider={index < Math.min(rows.length, 50) - 1}
-                onPress={() => router.push({ pathname: '/edit-transaction/[id]', params: { id: row.id } })}
+                onPress={() => router.push(`/edit-transaction/${row.id}`)}
               />
             ))}
           </Card>

@@ -149,6 +149,8 @@ export default function LedgerScreen() {
         const outflow = isCreditNormal ? debit : credit;
         const amount = inflow > 0n ? inflow : -outflow;
         const position = groupPosition(index, entries.length);
+        const rawTxId = Number(entry.transactionId);
+        const validTxId = Number.isInteger(rawTxId) && rawTxId > 0 ? rawTxId : null;
         return (
           <GroupedItem position={position} gapAfter={space.sm}>
             <ListItem
@@ -157,10 +159,10 @@ export default function LedgerScreen() {
               icon={amount >= 0n ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
               iconTone={amount >= 0n ? colors.income : colors.expense}
               trailing={<Money value={amount} size="body" tone={amount >= 0n ? 'income' : 'expense'} />}
-              chevron={!!entry.transactionId}
+              chevron={validTxId !== null}
               onPress={
-                entry.transactionId
-                  ? () => router.push({ pathname: '/edit-transaction/[id]', params: { id: entry.transactionId as number } })
+                validTxId !== null
+                  ? () => router.push(`/edit-transaction/${validTxId}`)
                   : undefined
               }
             />

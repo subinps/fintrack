@@ -236,6 +236,13 @@ export function EntryScreen({
   const [attempted, setAttempted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [seeded, setSeeded] = useState(mode === 'create' && !duplicateId);
+  const lastSourceIdRef = useRef(sourceId);
+  useEffect(() => {
+    if (lastSourceIdRef.current !== sourceId) {
+      lastSourceIdRef.current = sourceId;
+      if (sourceId > 0) setSeeded(false);
+    }
+  }, [sourceId]);
   // H1/P2-6 confirmations + H13 offline state.
   const [largeConfirmAmount, setLargeConfirmAmount] = useState<string | null>(null);
   const [overdraftWarning, setOverdraftWarning] = useState<string | null>(null);
@@ -439,7 +446,8 @@ export function EntryScreen({
   useEffect(() => {
     const transaction = loaded.data;
     if (seeded || !transaction) return;
-    if (accountsQuery.isLoading && !transaction.splits.every((s) => Boolean(s.account?.type))) {
+    const txSplits = Array.isArray(transaction.splits) ? transaction.splits : [];
+    if (accountsQuery.isLoading && !txSplits.every((s) => Boolean(s.account?.type))) {
       return;
     }
     setDescription(transaction.description ?? '');
@@ -448,7 +456,7 @@ export function EntryScreen({
     const loadedTags = Array.isArray(transaction.tags) ? transaction.tags.filter(Boolean) : [];
     setTagList(loadedTags);
     if (loadedTags.length > 0) setShowTags(true);
-    const seededRows: Row[] = transaction.splits.map((split) => {
+    const seededRows: Row[] = txSplits.map((split) => {
       const value = minor(split.amount);
       const row = newRow();
       return {
@@ -463,9 +471,9 @@ export function EntryScreen({
     commitRowsNow(seededRows);
 
     let openSimple = false;
-    if (transaction.splits.length === 2) {
-      const drSplit = transaction.splits.find((s) => minor(s.amount) > 0n);
-      const crSplit = transaction.splits.find((s) => minor(s.amount) < 0n);
+    if (txSplits.length === 2) {
+      const drSplit = txSplits.find((s) => minor(s.amount) > 0n);
+      const crSplit = txSplits.find((s) => minor(s.amount) < 0n);
       if (drSplit && crSplit && minor(drSplit.amount) === -minor(crSplit.amount)) {
         const drType = drSplit.account?.type ?? accountById.get(drSplit.accountId)?.type;
         const crType = crSplit.account?.type ?? accountById.get(crSplit.accountId)?.type;
@@ -1182,6 +1190,18 @@ export function EntryScreen({
             <SkeletonCard height={92} />
             <SkeletonCard height={180} />
           </>
+        ) : mode === 'edit' && (!transactionId || transactionId <= 0) ? (
+          <ErrorState
+            title="Transaction not found"
+            message="This ledger entry does not have a valid transaction link."
+            onRetry={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+          />
+        ) : sourceId > 0 && loaded.isError ? (
+          <ErrorState
+            title="Could not load this transaction"
+            message={errorMessage(loaded.error, 'Try again in a moment.')}
+            onRetry={() => void loaded.refetch()}
+          />
         ) : accountsQuery.isError ? (
           <ErrorState
             title="Could not load your accounts"

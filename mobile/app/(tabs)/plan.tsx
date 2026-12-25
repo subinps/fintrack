@@ -32,7 +32,8 @@ import { useAuth } from '../../src/context/AuthContext';
 import { TabScene } from '../../src/design-system/TabScene';
 import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
-import { useGetAccounts } from '../../src/hooks/useQueries';
+import { useGetAccounts, useTransactionFeed } from '../../src/hooks/useQueries';
+import { DrilldownSheet, type DrilldownData } from '../../src/components/DrilldownSheet';
 import {
   type BudgetStatus,
   type Goal,
@@ -44,6 +45,7 @@ import {
   useSafeToSpend,
 } from '../../src/hooks/useBudgets';
 import {
+  type PlanLineStatus,
   type PlanStatus,
   useAcknowledgeWarning,
   useBudgetPlans,
@@ -61,6 +63,12 @@ import {
   PlanLinesSheet,
   WeeklyIncomeSheet,
 } from '../../src/features/plan/PlanSheets';
+import {
+  EditPlanLineSheet,
+  PlanLineAnalyticsSheet,
+  PlanOverviewAnalyticsSheet,
+} from '../../src/features/plan/PlanAnalyticsSheets';
+import { selectionHaptic } from '../../src/lib/haptics';
 
 type Tab = 'BUDGETS' | 'GOALS' | 'BILLS';
 const PLAN_TABS: readonly Tab[] = ['BUDGETS', 'GOALS', 'BILLS'];
@@ -125,6 +133,10 @@ function PlanScreenContent() {
   const [weeklyPlan, setWeeklyPlan] = useState<PlanStatus | null>(null);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [inspectLine, setInspectLine] = useState<PlanLineStatus | null>(null);
+  const [editingLine, setEditingLine] = useState<PlanLineStatus | null>(null);
+  const [planInsightMode, setPlanInsightMode] = useState<'overview' | 'income' | 'allocation' | null>(null);
+  const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
 
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
 
@@ -135,6 +147,7 @@ function PlanScreenContent() {
   const [deletingGoal, setDeletingGoal] = useState<Goal | null>(null);
 
   const accountsQuery = useGetAccounts();
+  const txFeed = useTransactionFeed({ limit: 300 });
   const safe = useSafeToSpend(30);
   const plansQuery = useBudgetPlans();
   const planCategories = usePlanCategories();
@@ -149,6 +162,14 @@ function PlanScreenContent() {
   const deleteGoal = useDeleteGoal();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  const transactions = useMemo(() => txFeed.data ?? [], [txFeed.data]);
+  const liquidAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) => a.type === 'ASSET' && ['bank', 'savings', 'current', 'cash', 'wallet'].includes((a.subType ?? '').toLowerCase()),
+      ),
+    [accounts],
+  );
   const plans = useMemo(() => plansQuery.data ?? [], [plansQuery.data]);
   const activePlan = plans[0] ?? null;
   const envelopeBudgets = useMemo(() => budgets.data ?? [], [budgets.data]);
@@ -262,19 +283,55 @@ function PlanScreenContent() {
         </View>
         <View style={styles.statGrid}>
           {[
-            { label: 'Liquid', value: safe.data?.liquidPaise, tone: colors.assets },
-            { label: 'Budgeted', value: safe.data?.reservedBudgetPaise, tone: colors.warning },
-            { label: 'Bills due', value: safe.data?.upcomingBillsPaise, tone: colors.expense },
+            {
+              label: 'Liquid',
+              value: safe.data?.liquidPaise,
+              tone: colors.assets,
+              onPress: () =>
+                setDrilldown({
+                  kind: 'accounts',
+                  title: 'Liquid balance',
+                  subtitle: 'Bank, savings, cash & wallet ledgers',
+                  total: minor(safe.data?.liquidPaise),
+                  totalLabel: 'Available liquid',
+                  tone: 'assets',
+                  accounts: liquidAccounts,
+                  footerLabel: 'Open Accounts',
+                  footerRoute: '/(tabs)/accounts',
+                }),
+            },
+            {
+              label: 'Budgeted',
+              value: safe.data?.reservedBudgetPaise,
+              tone: colors.warning,
+              onPress: () => {
+                if (activePlan) setPlanInsightMode('overview');
+                else selectTab('BUDGETS');
+              },
+            },
+            {
+              label: 'Bills due',
+              value: safe.data?.upcomingBillsPaise,
+              tone: colors.expense,
+              onPress: () => router.push('/recurring'),
+            },
           ].map((cell) => (
-            <View
+            <Pressable
               key={cell.label}
-              style={[
+              accessibilityRole="button"
+              accessibilityLabel={`Inspect ${cell.label}`}
+              onPress={() => {
+                void selectionHaptic();
+                cell.onPress();
+              }}
+              style={({ pressed }) => [
                 styles.statTile,
                 textScale >= 1.3 ? { minWidth: 150 } : null,
                 {
                   backgroundColor: alpha(cell.tone, 0.08),
                   borderColor: alpha(cell.tone, 0.18),
                   borderWidth: StyleSheet.hairlineWidth,
+                  opacity: pressed ? 0.72 : 1,
                 },
               ]}
             >
@@ -282,7 +339,7 @@ function PlanScreenContent() {
                 {cell.label}
               </Text>
               <Money value={minor(cell.value)} size="body" color={cell.tone} />
-            </View>
+            </Pressable>
           ))}
         </View>
       </Card>
@@ -373,7 +430,15 @@ function PlanScreenContent() {
                       </View>
                     </View>
 
-                    <View style={{ gap: space.sm }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Inspect ${activePlan.name} analytics`}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setPlanInsightMode('overview');
+                      }}
+                      style={({ pressed }) => [{ gap: space.sm, opacity: pressed ? 0.78 : 1 }]}
+                    >
                       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
                         <Money value={minor(activePlan.totalSpentPaise)} size="h1" />
                         <Text variant="label" tone="muted" style={{ paddingBottom: 4 }}>
@@ -394,17 +459,24 @@ function PlanScreenContent() {
                         }
                         height={10}
                       />
-                    </View>
+                    </Pressable>
 
                     <View style={styles.statGrid}>
-                      <View
-                        style={[
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Inspect plan income transactions"
+                        onPress={() => {
+                          void selectionHaptic();
+                          setPlanInsightMode('income');
+                        }}
+                        style={({ pressed }) => [
                           styles.statTile,
                           textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
                             borderWidth: StyleSheet.hairlineWidth,
+                            opacity: pressed ? 0.72 : 1,
                           },
                         ]}
                       >
@@ -412,15 +484,22 @@ function PlanScreenContent() {
                           Income
                         </Text>
                         <Money value={minor(activePlan.incomePaise)} size="body" />
-                      </View>
-                      <View
-                        style={[
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Inspect remaining budget breakdown"
+                        onPress={() => {
+                          void selectionHaptic();
+                          setPlanInsightMode('overview');
+                        }}
+                        style={({ pressed }) => [
                           styles.statTile,
                           textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
                             borderWidth: StyleSheet.hairlineWidth,
+                            opacity: pressed ? 0.72 : 1,
                           },
                         ]}
                       >
@@ -432,15 +511,22 @@ function PlanScreenContent() {
                           size="body"
                           color={minor(activePlan.totalRemainingPaise) < 0n ? colors.expense : colors.income}
                         />
-                      </View>
-                      <View
-                        style={[
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Inspect plan allocation split"
+                        onPress={() => {
+                          void selectionHaptic();
+                          setPlanInsightMode('allocation');
+                        }}
+                        style={({ pressed }) => [
                           styles.statTile,
                           textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
                             borderWidth: StyleSheet.hairlineWidth,
+                            opacity: pressed ? 0.72 : 1,
                           },
                         ]}
                       >
@@ -448,7 +534,7 @@ function PlanScreenContent() {
                           {activePlan.mode !== 'FIXED' ? `${activePlan.totalPercent}% split` : `${activePlan.daysLeft}d left`}
                         </Text>
                         <Money value={minor(activePlan.unallocatedPaise)} size="body" tone="muted" />
-                      </View>
+                      </Pressable>
                     </View>
 
                     <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
@@ -489,12 +575,13 @@ function PlanScreenContent() {
                     <View style={{ gap: space.sm }}>
                       <SectionHeader
                         title="Plan categories"
+                        hint="Tap a category for insights & transactions"
                         icon="layers-outline"
                         iconTone={colors.primary}
                         info="budgetPlans"
                         action={
                           <Chip
-                            label="Edit lines"
+                            label="Edit all"
                             compact
                             onPress={() => {
                               setAddPlanAccountId(null);
@@ -516,24 +603,35 @@ function PlanScreenContent() {
                           const title = isDynamic ? `${baseTitle} · Dynamic (${matchedCount})` : baseTitle;
                           return (
                             <React.Fragment key={line.id}>
-                              <Pressable
-                                onPress={() => {
-                                  setAddPlanAccountId(null);
-                                  setEditingPlan(activePlan);
-                                }}
-                                style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
-                              >
-                                <MeterRow
-                                  label={
-                                    activePlan.mode !== 'FIXED' && line.percent != null
-                                      ? `${title} · ${line.percent}%`
-                                      : title
-                                  }
-                                  valueLabel={`${fmt(spent)} / ${fmt(target)}`}
-                                  value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
-                                  tone={paceColor(colors, line.pace)}
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`View ${baseTitle} analytics and transactions`}
+                                  onPress={() => {
+                                    void selectionHaptic();
+                                    setInspectLine(line);
+                                  }}
+                                  style={({ pressed }) => [{ flex: 1, minWidth: 0, opacity: pressed ? 0.72 : 1 }]}
+                                >
+                                  <MeterRow
+                                    label={
+                                      activePlan.mode !== 'FIXED' && line.percent != null
+                                        ? `${title} · ${line.percent}%`
+                                        : title
+                                    }
+                                    valueLabel={`${fmt(spent)} / ${fmt(target)}`}
+                                    value={target === 0n ? 0 : Math.min(1, Number(spent) / Number(target))}
+                                    tone={paceColor(colors, line.pace)}
+                                  />
+                                </Pressable>
+                                <IconButton
+                                  icon="create-outline"
+                                  label={`Edit ${baseTitle}`}
+                                  variant="ghost"
+                                  size={34}
+                                  onPress={() => setEditingLine(line)}
                                 />
-                              </Pressable>
+                              </View>
                               {idx < activePlan.lines.length - 1 ? <Divider /> : null}
                             </React.Fragment>
                           );
@@ -714,6 +812,42 @@ function PlanScreenContent() {
           setAddPlanAccountId(null);
         }}
       />
+
+      <PlanLineAnalyticsSheet
+        visible={inspectLine !== null}
+        plan={activePlan}
+        line={inspectLine}
+        accounts={accounts}
+        transactions={transactions}
+        onClose={() => setInspectLine(null)}
+        onEditLine={(line) => {
+          setInspectLine(null);
+          setEditingLine(line);
+        }}
+      />
+
+      <EditPlanLineSheet
+        visible={editingLine !== null}
+        plan={activePlan}
+        line={editingLine}
+        accounts={accounts}
+        onClose={() => setEditingLine(null)}
+      />
+
+      <PlanOverviewAnalyticsSheet
+        visible={planInsightMode !== null}
+        plan={activePlan}
+        mode={planInsightMode ?? 'overview'}
+        accounts={accounts}
+        transactions={transactions}
+        onClose={() => setPlanInsightMode(null)}
+        onSelectLine={(line) => {
+          setPlanInsightMode(null);
+          setInspectLine(line);
+        }}
+      />
+
+      <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
 
       <WeeklyIncomeSheet
         visible={weeklyPlan !== null}
