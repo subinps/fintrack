@@ -558,16 +558,31 @@ export default function CloudEngineSettingsScreen() {
                 contentContainerStyle={styles.filterChipsRow}
                 style={{ flexGrow: 0 }}
               >
-                {customProviders.map((item) => (
-                  <Chip
-                    key={item.id}
-                    label={item.name}
-                    icon="server-outline"
-                    compact
-                    selected={item.id === activeCustomId}
-                    onPress={() => void handleSelectCustomChip(item)}
-                  />
-                ))}
+                {customProviders.map((item, idx) => {
+                  const hasDupName = customProviders.filter((c) => c.name === item.name).length > 1;
+                  const shortHost = (() => {
+                    try {
+                      return item.baseUrl ? new URL(item.baseUrl).hostname.replace(/^www\./, '') : '';
+                    } catch {
+                      return '';
+                    }
+                  })();
+                  const chipLabel = hasDupName
+                    ? shortHost
+                      ? `${item.name} · ${shortHost}`
+                      : `${item.name} ${idx + 1}`
+                    : item.name;
+                  return (
+                    <Chip
+                      key={item.id}
+                      label={chipLabel}
+                      icon="server-outline"
+                      compact
+                      selected={item.id === activeCustomId}
+                      onPress={() => void handleSelectCustomChip(item)}
+                    />
+                  );
+                })}
                 <Chip
                   label="New"
                   icon="add-outline"

@@ -73,17 +73,29 @@ function AccentSwatch({
         accessibilityLabel={`${label} accent colour`}
         android_ripple={{ color: alpha(swatch, 0.24), borderless: true, radius: 24 }}
         onPress={onPress}
-        style={[
-          styles.swatchRing,
-          {
-            borderColor: selected ? swatch : 'transparent',
-            backgroundColor: selected ? alpha(swatch, 0.16) : colors.surface,
-          },
-        ]}
+        style={{ alignItems: 'center', gap: 4, minWidth: 48 }}
       >
-        <View style={[styles.swatchCircle, { backgroundColor: swatch }]}>
-          {selected ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+        <View
+          style={[
+            styles.swatchRing,
+            {
+              borderColor: selected ? swatch : 'transparent',
+              backgroundColor: selected ? alpha(swatch, 0.16) : colors.surface,
+            },
+          ]}
+        >
+          <View style={[styles.swatchCircle, { backgroundColor: swatch }]}>
+            {selected ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+          </View>
         </View>
+        <Text
+          variant="eyebrow"
+          color={selected ? colors.foreground : colors.mutedForeground}
+          numberOfLines={1}
+          style={{ fontSize: 10, letterSpacing: 0.1 }}
+        >
+          {label}
+        </Text>
       </Pressable>
     </Animated.View>
   );

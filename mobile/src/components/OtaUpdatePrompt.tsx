@@ -23,6 +23,10 @@ export function OtaUpdatePrompt() {
   const [dismissed, setDismissed] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const lastCheckRef = useRef(0);
+  const diag = getOtaDiagnostics();
+  const versionLabel = diag.shortUpdateId
+    ? `v${diag.appVersion} (${diag.shortUpdateId})`
+    : `v${diag.appVersion}`;
 
   const runCheck = useCallback(async (force = false) => {
     const diag = getOtaDiagnostics();
@@ -92,7 +96,7 @@ export function OtaUpdatePrompt() {
         </View>
         <View style={styles.textWrap}>
           <Text variant="label" numberOfLines={2}>
-            Update ready
+            Update ready · {versionLabel}
           </Text>
           <Text variant="caption" tone="muted" numberOfLines={2}>
             Restart to apply the latest changes
