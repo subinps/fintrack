@@ -6,14 +6,12 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   FadeIn,
-  FadeInDown,
-  FadeInUp,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -22,16 +20,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ACCENT_PRESETS,
-  Card,
   EmptyState,
-  ListItem,
-  Screen,
+  SwipeDeck,
   Text,
-  TextField,
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { alpha, floatingClearance, radius, space } from '../../src/design-system/tokens';
+import { alpha, floatingClearance, fontFamily, radius, space } from '../../src/design-system/tokens';
 import {
   useAttachmentUsage,
   useGetSessions,
@@ -69,7 +64,6 @@ interface SettingEntry {
   subtitle: string;
   keywords: string;
   icon: keyof typeof Ionicons.glyphMap;
-  iconTone: string;
   route: string;
   value?: string;
   statusTone?: string;
@@ -84,13 +78,12 @@ interface HubCategoryDef {
   subtitle: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
-  toneKey: 'primary' | 'income' | 'investments' | 'warning' | 'info' | 'mutedForeground';
   itemIds?: readonly string[];
 }
 
-const RAIL_WIDTH = 80;
-const RAIL_ITEM_HEIGHT = 68;
-const RAIL_SPRING = { damping: 22, stiffness: 280, mass: 0.72 };
+const RAIL_WIDTH = 72;
+const RAIL_ITEM_HEIGHT = 64;
+const RAIL_SPRING = { damping: 24, stiffness: 320, mass: 0.65 };
 
 const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
   {
@@ -101,7 +94,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Splits, bills, receipts and quick tools',
     icon: 'calendar-outline',
     activeIcon: 'calendar',
-    toneKey: 'primary',
     itemIds: ['splits', 'recurring', 'receipts', 'reconcile', 'globalSearch', 'notifications'],
   },
   {
@@ -112,7 +104,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Banks, cards, investments and categories',
     icon: 'wallet-outline',
     activeIcon: 'wallet',
-    toneKey: 'income',
     itemIds: ['accounts', 'investments', 'debts', 'chartOfAccounts', 'categories'],
   },
   {
@@ -123,7 +114,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Trends, statements and tax summary',
     icon: 'bar-chart-outline',
     activeIcon: 'bar-chart',
-    toneKey: 'investments',
     itemIds: ['insights', 'analytics', 'reports', 'tax'],
   },
   {
@@ -134,7 +124,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Assistant, alert capture and imports',
     icon: 'sparkles-outline',
     activeIcon: 'sparkles',
-    toneKey: 'info',
     itemIds: [
       'aiAgent',
       'capturedQueue',
@@ -154,7 +143,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Widgets, starter packs and layout',
     icon: 'layers-outline',
     activeIcon: 'layers',
-    toneKey: 'mutedForeground',
     itemIds: ['widgets', 'guidedSetup', 'trash'],
   },
   {
@@ -164,37 +152,112 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
     subtitle: 'Appearance, lock, sync and backups',
     icon: 'settings-outline',
     activeIcon: 'settings',
-    toneKey: 'primary',
   },
 ];
 
-function TrailingMeta({ label, dotColor }: { label?: string; dotColor?: string }) {
+function NativeRow({
+  title,
+  subtitle,
+  icon,
+  highlight = false,
+  trailingLabel,
+  dotColor,
+  showDivider,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  highlight?: boolean;
+  trailingLabel?: string;
+  dotColor?: string;
+  showDivider: boolean;
+  onPress: () => void;
+}) {
   const { colors } = useTheme();
-  if (!label && !dotColor) return null;
+
   return (
-    <View style={styles.trailingValue}>
-      {dotColor ? <View style={[styles.statusDot, { backgroundColor: dotColor }]} /> : null}
-      {label ? (
-        <Text
-          variant="caption"
-          tone="muted"
-          numberOfLines={1}
-          style={{ color: colors.mutedForeground, maxWidth: 88 }}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${subtitle}`}
+      android_ripple={{ color: alpha(colors.foreground, 0.06) }}
+      onPress={() => {
+        void selectionHaptic();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.rowPressable,
+        pressed && { backgroundColor: alpha(colors.foreground, 0.04) },
+      ]}
+    >
+      <View style={styles.rowInner}>
+        <View
+          style={[
+            styles.rowIconWrap,
+            {
+              backgroundColor: highlight
+                ? alpha(colors.primary, 0.14)
+                : alpha(colors.foreground, 0.055),
+            },
+          ]}
         >
-          {label}
-        </Text>
+          <Ionicons
+            name={icon}
+            size={18}
+            color={highlight ? colors.primary : colors.foreground}
+          />
+        </View>
+        <View style={styles.rowText}>
+          <Text
+            variant="body"
+            weight="600"
+            numberOfLines={2}
+            style={styles.rowTitle}
+          >
+            {title}
+          </Text>
+          <Text variant="caption" tone="muted" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        </View>
+        <View style={styles.rowRight}>
+          {dotColor ? <View style={[styles.statusDot, { backgroundColor: dotColor }]} /> : null}
+          {trailingLabel ? (
+            <Text
+              variant="caption"
+              tone="muted"
+              numberOfLines={1}
+              style={{ maxWidth: 82 }}
+            >
+              {trailingLabel}
+            </Text>
+          ) : null}
+          <Ionicons
+            name="chevron-forward"
+            size={15}
+            color={alpha(colors.mutedForeground, 0.65)}
+          />
+        </View>
+      </View>
+      {showDivider ? (
+        <View
+          style={[
+            styles.rowDivider,
+            { backgroundColor: alpha(colors.foreground, 0.07) },
+          ]}
+        />
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
 function RailActiveIndicator({
   index,
-  tone,
+  accentColor,
   reduceMotion,
 }: {
   index: number;
-  tone: string;
+  accentColor: string;
   reduceMotion: boolean;
 }) {
   const y = useSharedValue(index * RAIL_ITEM_HEIGHT);
@@ -224,13 +287,13 @@ function RailActiveIndicator({
       <View
         style={[
           styles.railIndicatorPill,
-          { backgroundColor: alpha(tone, 0.14) },
+          { backgroundColor: alpha(accentColor, 0.13) },
         ]}
       />
       <View
         style={[
           styles.railIndicatorBar,
-          { backgroundColor: tone },
+          { backgroundColor: accentColor },
         ]}
       />
     </Animated.View>
@@ -268,9 +331,6 @@ function SettingsScreenContent() {
   const inviteCount = splitInvites.data?.length ?? 0;
   const pendingAlerts = captureStatus.pendingCount + captureStatus.proposalCount;
 
-  // Anchored master-detail rail (adapted from open-ui: Revolut 1365871322 ambient tab
-  // morph, Superlist 1374177408 category pill transition, Family 1842126978 anchored
-  // crossfade). Falls back to a horizontal pill strip on very narrow screens or >=1.5x font.
   const [selectedCategory, setSelectedCategory] = useState<CategoryId>(() => {
     const normalized = section?.toLowerCase();
     if (normalized === 'settings') return 'settings';
@@ -280,7 +340,6 @@ function SettingsScreenContent() {
     if (normalized === 'more' || normalized === 'extras') return 'extras';
     return 'everyday';
   });
-  const [switchDir, setSwitchDir] = useState<'down' | 'up' | 'none'>('none');
   const [search, setSearch] = useState('');
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -372,13 +431,17 @@ function SettingsScreenContent() {
     return false;
   });
 
-  const initials = (user?.name ?? 'F')
-    .split(' ')
+  const displayName = user?.name?.trim() || (isLocalMode ? 'Offline vault' : 'Your account');
+  const displaySubtitle = isLocalMode
+    ? 'Stored privately on this device'
+    : user?.email?.trim() || 'Cloud synced';
+  const initials = displayName
+    .split(/\s+/)
     .map((part: string) => part[0])
     .filter(Boolean)
     .slice(0, 2)
     .join('')
-    .toUpperCase();
+    .toUpperCase() || 'F';
 
   const accentLabel = ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper';
   const modeLabel = mode === 'amoled' ? 'AMOLED' : mode.charAt(0).toUpperCase() + mode.slice(1);
@@ -405,7 +468,6 @@ function SettingsScreenContent() {
         subtitle: 'Theme, accent, font & text size',
         keywords: 'theme dark light amoled color copper font text size density animations',
         icon: 'color-palette-outline',
-        iconTone: colors.primary,
         route: '/settings/appearance',
         value: `${modeLabel} · ${accentLabel}`,
       },
@@ -415,7 +477,6 @@ function SettingsScreenContent() {
         subtitle: 'Currency, grouping & start screen',
         keywords: 'currency inr usd lakhs millions privacy mask haptics start tab home',
         icon: 'globe-outline',
-        iconTone: colors.income,
         route: '/settings/preferences',
         value: privacy ? `${currency} · Hidden` : currency,
       },
@@ -425,7 +486,6 @@ function SettingsScreenContent() {
         subtitle: 'Show or hide tabs and features',
         keywords: 'tabs navigation bottom bar modules budgets investments debts splits customize hub',
         icon: 'options-outline',
-        iconTone: colors.investments,
         route: '/customize-navigation',
         value: `${activeModulesCount}/${MODULES_META.length}`,
       },
@@ -435,7 +495,6 @@ function SettingsScreenContent() {
         subtitle: 'API keys, alert apps & filters',
         keywords: 'ai gemini openai openrouter claude key capture notifications alerts otp',
         icon: 'sparkles-outline',
-        iconTone: colors.equity,
         route: '/automation/settings',
         value: aiReady === null ? undefined : aiReady ? 'Ready' : 'Optional',
         statusTone: aiReady === null ? undefined : aiReady ? colors.income : undefined,
@@ -446,7 +505,6 @@ function SettingsScreenContent() {
         subtitle: 'Biometrics & push reminders',
         keywords: 'biometric fingerprint face unlock push notifications reminder lock',
         icon: 'lock-closed-outline',
-        iconTone: colors.warning,
         route: '/settings/notifications',
         value: pushPrefs.enabled ? 'On' : 'Paused',
         statusTone: pushPrefs.enabled ? colors.income : undefined,
@@ -457,7 +515,6 @@ function SettingsScreenContent() {
         subtitle: 'Access keys for Claude, ChatGPT & Muse',
         keywords: 'mcp oauth token api claude desktop cursor chatgpt muse audit',
         icon: 'git-network-outline',
-        iconTone: colors.info,
         route: '/connect-ai',
         hidden: isLocalMode,
       },
@@ -467,7 +524,6 @@ function SettingsScreenContent() {
         subtitle: isLocalMode ? 'Stored privately on device' : 'Quota, Drive or Telegram',
         keywords: 'storage drive google telegram quota receipts files backup',
         icon: 'cloud-upload-outline',
-        iconTone: colors.primary,
         route: '/settings/storage',
         value: storageLabel,
         statusTone:
@@ -481,7 +537,6 @@ function SettingsScreenContent() {
         subtitle: isLocalMode ? 'Export JSON or clear device' : 'Export JSON, reset or delete',
         keywords: 'export import json backup reset wipe delete account',
         icon: 'server-outline',
-        iconTone: colors.expense,
         route: '/settings/data-backup',
       },
       {
@@ -490,7 +545,6 @@ function SettingsScreenContent() {
         subtitle: isLocalMode ? 'On-device SQLCipher vault' : 'Profile, password & sign-in',
         keywords: 'profile name password timezone google devices sessions sign out',
         icon: 'person-circle-outline',
-        iconTone: colors.info,
         route: '/settings/account',
         value: isLocalMode
           ? 'Local'
@@ -503,13 +557,7 @@ function SettingsScreenContent() {
       accentLabel,
       activeModulesCount,
       aiReady,
-      colors.equity,
-      colors.expense,
       colors.income,
-      colors.info,
-      colors.investments,
-      colors.primary,
-      colors.warning,
       currency,
       isLocalMode,
       modeLabel,
@@ -538,7 +586,10 @@ function SettingsScreenContent() {
                     (item): item is HubScreenDef =>
                       Boolean(item) && !hubLayout.hiddenScreens.includes(item!.id),
                   );
-          const count = def.id === 'settings' ? visibleSettings.length + 1 : items.length + (def.id === 'extras' ? 1 : 0);
+          const count =
+            def.id === 'settings'
+              ? visibleSettings.length + 1
+              : items.length + (def.id === 'extras' ? 1 : 0);
           return { ...def, items, count };
         })
         .filter((cat) => cat.count > 0),
@@ -550,20 +601,16 @@ function SettingsScreenContent() {
     categories.findIndex((cat) => cat.id === selectedCategory),
   );
   const activeCategory = categories[activeIndex] ?? categories[0];
-  const prevCategory = activeIndex > 0 ? categories[activeIndex - 1] : null;
   const nextCategory = activeIndex < categories.length - 1 ? categories[activeIndex + 1] : null;
 
   const selectCategory = useCallback(
     (id: CategoryId) => {
       if (id === activeCategory?.id) return;
-      const curIdx = categories.findIndex((cat) => cat.id === activeCategory?.id);
-      const nextIdx = categories.findIndex((cat) => cat.id === id);
-      setSwitchDir(nextIdx > curIdx ? 'down' : 'up');
       setSelectedCategory(id);
       void selectionHaptic();
       paneScrollRef.current?.scrollTo({ y: 0, animated: false });
     },
-    [activeCategory?.id, categories],
+    [activeCategory?.id],
   );
 
   const normalizedQuery = search.trim().toLowerCase();
@@ -635,54 +682,8 @@ function SettingsScreenContent() {
     [router],
   );
 
-  const renderHubRow = (item: HubScreenDef, idx: number, total: number, compact = false) => {
-    const actionable = getActionableBadge(item);
-    return (
-      <ListItem
-        key={item.id}
-        title={item.title}
-        subtitle={getItemSubtitle(item)}
-        subtitleNumberOfLines={compact ? 2 : 1}
-        titleNumberOfLines={compact ? 2 : 1}
-        icon={item.icon}
-        iconTone={colors[item.toneKey]}
-        trailing={
-          actionable.label ? (
-            <TrailingMeta label={actionable.label} dotColor={actionable.dotColor} />
-          ) : undefined
-        }
-        chevron
-        divider={idx < total - 1}
-        onPress={() => openHubItem(item)}
-      />
-    );
-  };
-
-  const renderSettingRow = (item: SettingEntry, idx: number, total: number, compact = false) => (
-    <ListItem
-      key={item.id}
-      title={item.title}
-      subtitle={item.subtitle}
-      subtitleNumberOfLines={compact ? 2 : 1}
-      titleNumberOfLines={compact ? 2 : 1}
-      icon={item.icon}
-      iconTone={item.iconTone}
-      trailing={<TrailingMeta label={item.value} dotColor={item.statusTone} />}
-      chevron
-      divider={idx < total - 1}
-      onPress={() => router.push(item.route as never)}
-    />
-  );
-
   const paneBottomPadding = Math.max(insets.bottom, space.xs + 2) + floatingClearance.tab;
-  const activeTone = activeCategory ? colors[activeCategory.toneKey] : colors.primary;
-  const paneEntering = reduceMotion
-    ? undefined
-    : switchDir === 'down'
-      ? FadeInDown.duration(180)
-      : switchDir === 'up'
-        ? FadeInUp.duration(180)
-        : FadeIn.duration(160);
+  const sidePadding = screenWidth < 360 ? space.md : space.lg;
 
   const onRefresh = useCallback(() => {
     void impactHaptic(ImpactFeedbackStyle.Light);
@@ -690,82 +691,83 @@ function SettingsScreenContent() {
     void captureStatus.reload();
   }, [captureStatus, isLocalMode, refetchUser]);
 
-  const attentionBanner =
+  const attentionRow =
     !isSearching && pendingAlerts > 0 ? (
-      <Card padding={0}>
-        <ListItem
-          title={`${pendingAlerts} captured ${pendingAlerts === 1 ? 'alert' : 'alerts'} waiting`}
-          subtitle="Tap to review draft entries"
-          subtitleNumberOfLines={1}
-          icon="notifications-outline"
-          iconTone={colors.warning}
-          chevron
-          onPress={() => router.push('/automation')}
-        />
-      </Card>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          void selectionHaptic();
+          router.push('/automation');
+        }}
+        style={[
+          styles.attentionPill,
+          { backgroundColor: alpha(colors.warning, 0.14) },
+        ]}
+      >
+        <Ionicons name="notifications" size={14} color={colors.warning} />
+        <Text variant="caption" weight="600" color={colors.warning} style={{ flex: 1 }}>
+          {pendingAlerts} captured {pendingAlerts === 1 ? 'alert' : 'alerts'} ready to review
+        </Text>
+        <Ionicons name="chevron-forward" size={14} color={colors.warning} />
+      </Pressable>
     ) : !isSearching && inviteCount > 0 ? (
-      <Card padding={0}>
-        <ListItem
-          title={`${inviteCount} split group ${inviteCount === 1 ? 'invite' : 'invites'}`}
-          subtitle="Tap to view and join"
-          subtitleNumberOfLines={1}
-          icon="people-outline"
-          iconTone={colors.primary}
-          chevron
-          onPress={() => router.push('/splits')}
-        />
-      </Card>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          void selectionHaptic();
+          router.push('/splits');
+        }}
+        style={[
+          styles.attentionPill,
+          { backgroundColor: alpha(colors.primary, 0.14) },
+        ]}
+      >
+        <Ionicons name="people" size={14} color={colors.primary} />
+        <Text variant="caption" weight="600" color={colors.primary} style={{ flex: 1 }}>
+          {inviteCount} split {inviteCount === 1 ? 'invite' : 'invites'} waiting
+        </Text>
+        <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+      </Pressable>
     ) : null;
 
   const paneBody = activeCategory ? (
-    <Animated.View key={activeCategory.id} entering={paneEntering} style={styles.paneStack}>
-      <View
-        style={[
-          styles.categoryHero,
-          {
-            backgroundColor: colors.card,
-            borderColor: alpha(activeTone, 0.2),
-          },
-        ]}
-      >
-        <LinearGradient
-          colors={[alpha(activeTone, 0.14), alpha(activeTone, 0.03), 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-        <View
-          style={[
-            styles.heroIconWrap,
-            { backgroundColor: alpha(activeTone, 0.16) },
-          ]}
-        >
-          <Ionicons name={activeCategory.activeIcon} size={20} color={activeTone} />
-        </View>
-        <View style={styles.heroText}>
-          <View style={styles.heroTitleRow}>
-            <Text variant="title" numberOfLines={2} style={{ flexShrink: 1 }}>
-              {activeCategory.title}
-            </Text>
-            <View style={[styles.countPill, { backgroundColor: alpha(activeTone, 0.14) }]}>
-              <Text variant="caption" weight="700" color={activeTone}>
-                {activeCategory.count}
-              </Text>
-            </View>
-          </View>
-          <Text variant="caption" tone="muted" numberOfLines={2}>
-            {activeCategory.subtitle}
+    <Animated.View
+      key={activeCategory.id}
+      entering={reduceMotion ? undefined : FadeIn.duration(150)}
+      style={styles.paneStack}
+    >
+      {/* Clean typographic header directly on canvas, zero box borders */}
+      <View style={styles.paneHeader}>
+        <View style={styles.paneTitleRow}>
+          <Text variant="h2" numberOfLines={2} style={styles.paneTitle}>
+            {activeCategory.title}
+          </Text>
+          <Text variant="caption" tone="muted" tabular>
+            {activeCategory.count}
           </Text>
         </View>
+        <Text variant="caption" tone="muted" numberOfLines={2}>
+          {activeCategory.subtitle}
+        </Text>
       </View>
 
+      {attentionRow}
+
       {activeCategory.id === 'settings' ? (
-        <Card padding={0}>
-          {visibleSettings.map((item, idx) =>
-            renderSettingRow(item, idx, visibleSettings.length + 1, !useHorizontalRail),
-          )}
-          <ListItem
+        <View>
+          {visibleSettings.map((item, idx) => (
+            <NativeRow
+              key={item.id}
+              title={item.title}
+              subtitle={item.subtitle}
+              icon={item.icon}
+              trailingLabel={item.value}
+              dotColor={item.statusTone}
+              showDivider={idx < visibleSettings.length}
+              onPress={() => router.push(item.route as never)}
+            />
+          ))}
+          <NativeRow
             title={
               updateDownloaded
                 ? 'Restart to apply update'
@@ -774,85 +776,69 @@ function SettingsScreenContent() {
                   : 'Check for updates'
             }
             subtitle={updateStatusNote ?? `v${otaDiag.appVersion} · ${otaDiag.channel}`}
-            subtitleNumberOfLines={2}
-            titleNumberOfLines={2}
             icon={updateDownloaded ? 'sparkles-outline' : 'refresh-circle-outline'}
-            iconTone={updateDownloaded ? colors.income : colors.mutedForeground}
-            trailing={updateDownloaded ? <TrailingMeta dotColor={colors.income} /> : undefined}
-            chevron
+            highlight={updateDownloaded}
+            dotColor={updateDownloaded ? colors.income : undefined}
+            showDivider={false}
             onPress={() => void handleCheckForUpdates()}
           />
-        </Card>
+        </View>
       ) : (
-        <Card padding={0}>
-          {activeCategory.items.map((item, idx) =>
-            renderHubRow(
-              item,
-              idx,
-              activeCategory.items.length + (activeCategory.id === 'extras' ? 1 : 0),
-              !useHorizontalRail,
-            ),
-          )}
+        <View>
+          {activeCategory.items.map((item, idx) => {
+            const badge = getActionableBadge(item);
+            const total = activeCategory.items.length + (activeCategory.id === 'extras' ? 1 : 0);
+            const isPrimarySpot = item.id === 'aiAgent' || item.id === 'splits' || item.id === 'insights';
+            return (
+              <NativeRow
+                key={item.id}
+                title={item.title}
+                subtitle={getItemSubtitle(item)}
+                icon={item.icon}
+                highlight={isPrimarySpot || Boolean(badge.dotColor)}
+                trailingLabel={badge.label}
+                dotColor={badge.dotColor}
+                showDivider={idx < total - 1}
+                onPress={() => openHubItem(item)}
+              />
+            );
+          })}
           {activeCategory.id === 'extras' ? (
-            <ListItem
+            <NativeRow
               title="Customize tabs & Hub"
               subtitle="Pin tabs, hide modules or reorder groups"
-              subtitleNumberOfLines={2}
-              titleNumberOfLines={2}
               icon="options-outline"
-              iconTone={colors.primary}
-              chevron
+              highlight
+              showDivider={false}
               onPress={() => router.push('/customize-navigation')}
             />
           ) : null}
-        </Card>
+        </View>
       )}
 
-      {prevCategory || nextCategory ? (
-        <View style={styles.pagerRow}>
-          {prevCategory ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Previous section: ${prevCategory.title}`}
-              onPress={() => selectCategory(prevCategory.id)}
-              style={({ pressed }) => [
-                styles.pagerChip,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Ionicons name="arrow-back" size={14} color={colors.mutedForeground} />
-              <Text variant="caption" tone="muted" numberOfLines={1}>
-                {prevCategory.shortLabel}
-              </Text>
-            </Pressable>
-          ) : (
-            <View />
-          )}
-          {nextCategory ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Next section: ${nextCategory.title}`}
-              onPress={() => selectCategory(nextCategory.id)}
-              style={({ pressed }) => [
-                styles.pagerChip,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Text variant="caption" weight="600" color={colors[nextCategory.toneKey]} numberOfLines={1}>
-                {nextCategory.shortLabel}
-              </Text>
-              <Ionicons name="arrow-forward" size={14} color={colors[nextCategory.toneKey]} />
-            </Pressable>
-          ) : null}
-        </View>
+      {nextCategory ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Next section: ${nextCategory.title}`}
+          onPress={() => selectCategory(nextCategory.id)}
+          style={({ pressed }) => [
+            styles.nextSectionLink,
+            {
+              borderTopColor: alpha(colors.foreground, 0.07),
+              opacity: pressed ? 0.65 : 1,
+            },
+          ]}
+        >
+          <Text variant="caption" tone="muted">
+            Up next
+          </Text>
+          <View style={styles.nextSectionRight}>
+            <Text variant="caption" weight="600" color={colors.primary}>
+              {nextCategory.shortLabel}
+            </Text>
+            <Ionicons name="arrow-forward" size={14} color={colors.primary} />
+          </View>
+        </Pressable>
       ) : null}
 
       {activeCategory.id === 'settings' ? (
@@ -908,12 +894,17 @@ function SettingsScreenContent() {
   ) : null;
 
   return (
-    <Screen
-      title="Hub"
-      scroll={false}
-      onSwipeRight={!isSearching ? swipePrevTab : undefined}
-      contentStyle={styles.screenContent}
-      right={
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top,
+        },
+      ]}
+    >
+      <SwipeDeck onSwipeRight={!isSearching ? swipePrevTab : undefined}>
+        {/* Compact unified profile top bar, eliminates dead header space */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Account, profile and security"
@@ -921,242 +912,227 @@ function SettingsScreenContent() {
             void selectionHaptic();
             router.push('/settings/account');
           }}
-          hitSlop={8}
-          style={[
-            styles.avatarBtn,
-            {
-              backgroundColor: colors.primarySoft,
-              borderColor: alpha(colors.primary, 0.28),
-            },
+          style={({ pressed }) => [
+            styles.profileHeader,
+            { paddingHorizontal: sidePadding },
+            pressed && { opacity: 0.78 },
           ]}
         >
-          <Text variant="caption" weight="700" tone="primary">
-            {initials}
-          </Text>
           <View
             style={[
-              styles.avatarBtnDot,
-              {
-                backgroundColor: isLocalMode ? colors.warning : colors.income,
-                borderColor: colors.background,
-              },
+              styles.avatar,
+              { backgroundColor: alpha(colors.primary, 0.16) },
             ]}
-          />
-        </Pressable>
-      }
-      headerExtra={
-        <View style={styles.headerExtra}>
-          <TextField
-            icon="search"
-            placeholder="Search any feature or setting…"
-            value={search}
-            onChangeText={setSearch}
-            accessibilityLabel="Search settings and tools"
-            autoCorrect={false}
-            returnKeyType="search"
-            trailing={
-              search ? (
-                <Pressable
-                  onPress={closeSearch}
-                  hitSlop={12}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear settings search"
-                >
-                  <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
-                </Pressable>
-              ) : undefined
-            }
-          />
-        </View>
-      }
-    >
-      {isSearching ? (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ gap: space.lg, paddingBottom: paneBottomPadding }}
-        >
-          {filteredHubItems.length === 0 && filteredSettings.length === 0 ? (
-            <EmptyState
-              icon="search-outline"
-              title="No matches found"
-              body="Try searching for splits, alerts, tax, reports, theme, currency, or backup."
-              actionLabel="Clear search"
-              onAction={closeSearch}
-            />
-          ) : (
-            <>
-              {filteredHubItems.length > 0 ? (
-                <View style={styles.resultGroup}>
-                  <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
-                    FEATURES
-                  </Text>
-                  <Card padding={0}>
-                    {filteredHubItems.map((item, idx) =>
-                      renderHubRow(item, idx, filteredHubItems.length),
-                    )}
-                  </Card>
-                </View>
-              ) : null}
-              {filteredSettings.length > 0 ? (
-                <View style={styles.resultGroup}>
-                  <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
-                    SETTINGS
-                  </Text>
-                  <Card padding={0}>
-                    {filteredSettings.map((item, idx) =>
-                      renderSettingRow(item, idx, filteredSettings.length),
-                    )}
-                  </Card>
-                </View>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
-      ) : useHorizontalRail ? (
-        <View style={styles.horizontalShell}>
-          {attentionBanner}
-          <ScrollView
-            horizontal
-            accessibilityRole="tablist"
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalRail}
-            style={{ flexGrow: 0 }}
           >
-            {categories.map((cat) => {
-              const selected = cat.id === activeCategory?.id;
-              const tone = colors[cat.toneKey];
-              const dot = categoryDotColor(cat.id);
-              return (
-                <Pressable
-                  key={cat.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={`${cat.title}, ${cat.count} items`}
-                  onPress={() => selectCategory(cat.id)}
-                  style={[
-                    styles.horizontalPill,
-                    {
-                      backgroundColor: selected ? alpha(tone, 0.16) : colors.card,
-                      borderColor: selected ? alpha(tone, 0.5) : colors.border,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={selected ? cat.activeIcon : cat.icon}
-                    size={16}
-                    color={selected ? tone : colors.mutedForeground}
-                  />
-                  <Text
-                    variant="caption"
-                    weight={selected ? '700' : '500'}
-                    color={selected ? tone : colors.foreground}
-                  >
-                    {cat.shortLabel}
-                  </Text>
-                  {dot ? <View style={[styles.statusDot, { backgroundColor: dot }]} /> : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <ScrollView
-            ref={paneScrollRef}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: paneBottomPadding }}
-            refreshControl={
-              <RefreshControl
-                refreshing={userRefreshing}
-                onRefresh={onRefresh}
-                tintColor={colors.primary}
-                colors={[colors.primary]}
-                progressBackgroundColor={colors.card}
-              />
-            }
-          >
-            {paneBody}
-          </ScrollView>
-        </View>
-      ) : (
-        <View style={styles.splitOuter}>
-          {attentionBanner}
-          <View style={styles.splitRow}>
-            {/* Left anchored category sidebar rail */}
+            <Text variant="label" weight="700" color={colors.primary}>
+              {initials}
+            </Text>
             <View
               style={[
-                styles.railCard,
+                styles.avatarDot,
                 {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
+                  backgroundColor: isLocalMode ? colors.warning : colors.income,
+                  borderColor: colors.background,
                 },
               ]}
-            >
-              <ScrollView
-                accessibilityRole="tablist"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ paddingBottom: paneBottomPadding }}
-              >
-                <View style={styles.railInner}>
-                  {activeCategory ? (
-                    <RailActiveIndicator
-                      index={activeIndex}
-                      tone={activeTone}
-                      reduceMotion={reduceMotion}
-                    />
-                  ) : null}
-                  {categories.map((cat) => {
-                    const selected = cat.id === activeCategory?.id;
-                    const tone = colors[cat.toneKey];
-                    const dot = categoryDotColor(cat.id);
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected }}
-                        accessibilityLabel={`${cat.title}, ${cat.count} items`}
-                        onPress={() => selectCategory(cat.id)}
-                        style={({ pressed }) => [
-                          styles.railItem,
-                          { opacity: pressed && !selected ? 0.7 : 1 },
-                        ]}
-                      >
-                        <View style={styles.railIconBox}>
-                          <Ionicons
-                            name={selected ? cat.activeIcon : cat.icon}
-                            size={20}
-                            color={selected ? tone : colors.mutedForeground}
-                          />
-                          {dot ? (
-                            <View
-                              style={[
-                                styles.railDot,
-                                { backgroundColor: dot, borderColor: colors.card },
-                              ]}
-                            />
-                          ) : null}
-                        </View>
-                        <Text
-                          variant="caption"
-                          weight={selected ? '700' : '500'}
-                          numberOfLines={1}
-                          color={selected ? tone : colors.mutedForeground}
-                          style={styles.railLabel}
-                        >
-                          {cat.shortLabel}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-            </View>
+            />
+          </View>
 
-            {/* Right scrolling feature pane */}
+          <View style={styles.profileText}>
+            <View style={styles.profileNameRow}>
+              <Text variant="title" numberOfLines={1} style={styles.profileName}>
+                {displayName}
+              </Text>
+              <View
+                style={[
+                  styles.syncTag,
+                  {
+                    backgroundColor: isLocalMode
+                      ? alpha(colors.warning, 0.14)
+                      : alpha(colors.primary, 0.12),
+                  },
+                ]}
+              >
+                <Text
+                  variant="eyebrow"
+                  color={isLocalMode ? colors.warning : colors.primary}
+                  style={styles.syncTagText}
+                >
+                  {isLocalMode ? 'LOCAL' : 'SYNCED'}
+                </Text>
+              </View>
+            </View>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {displaySubtitle}
+            </Text>
+          </View>
+
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={alpha(colors.mutedForeground, 0.7)}
+          />
+        </Pressable>
+
+        {/* Borderless tonal search pill */}
+        <View style={[styles.searchWrap, { paddingHorizontal: sidePadding }]}>
+          <View
+            style={[
+              styles.searchPill,
+              { backgroundColor: alpha(colors.foreground, 0.065) },
+            ]}
+          >
+            <Ionicons name="search" size={17} color={colors.mutedForeground} />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search features & settings"
+              placeholderTextColor={colors.mutedForeground}
+              accessibilityLabel="Search settings and tools"
+              autoCorrect={false}
+              returnKeyType="search"
+              style={[
+                styles.searchInput,
+                { color: colors.foreground },
+              ]}
+            />
+            {search ? (
+              <Pressable
+                onPress={closeSearch}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Clear settings search"
+              >
+                <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.topDivider,
+            { backgroundColor: alpha(colors.foreground, 0.08) },
+          ]}
+        />
+
+        {isSearching ? (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingHorizontal: sidePadding,
+              paddingTop: space.md,
+              paddingBottom: paneBottomPadding,
+              gap: space.lg,
+            }}
+          >
+            {filteredHubItems.length === 0 && filteredSettings.length === 0 ? (
+              <EmptyState
+                icon="search-outline"
+                title="No matches found"
+                body="Try searching for splits, alerts, tax, reports, theme, currency, or backup."
+                actionLabel="Clear search"
+                onAction={closeSearch}
+              />
+            ) : (
+              <>
+                {filteredHubItems.length > 0 ? (
+                  <View>
+                    <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
+                      FEATURES
+                    </Text>
+                    {filteredHubItems.map((item, idx) => (
+                      <NativeRow
+                        key={item.id}
+                        title={item.title}
+                        subtitle={getItemSubtitle(item)}
+                        icon={item.icon}
+                        showDivider={idx < filteredHubItems.length - 1}
+                        onPress={() => openHubItem(item)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+                {filteredSettings.length > 0 ? (
+                  <View>
+                    <Text variant="eyebrow" tone="muted" style={styles.resultLabel}>
+                      SETTINGS
+                    </Text>
+                    {filteredSettings.map((item, idx) => (
+                      <NativeRow
+                        key={item.id}
+                        title={item.title}
+                        subtitle={item.subtitle}
+                        icon={item.icon}
+                        trailingLabel={item.value}
+                        dotColor={item.statusTone}
+                        showDivider={idx < filteredSettings.length - 1}
+                        onPress={() => router.push(item.route as never)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            )}
+          </ScrollView>
+        ) : useHorizontalRail ? (
+          <View style={styles.horizontalShell}>
+            <ScrollView
+              horizontal
+              accessibilityRole="tablist"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.horizontalRail,
+                { paddingHorizontal: sidePadding },
+              ]}
+              style={{ flexGrow: 0 }}
+            >
+              {categories.map((cat) => {
+                const selected = cat.id === activeCategory?.id;
+                const dot = categoryDotColor(cat.id);
+                return (
+                  <Pressable
+                    key={cat.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${cat.title}, ${cat.count} items`}
+                    onPress={() => selectCategory(cat.id)}
+                    style={[
+                      styles.horizontalPill,
+                      {
+                        backgroundColor: selected
+                          ? alpha(colors.primary, 0.14)
+                          : alpha(colors.foreground, 0.055),
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={selected ? cat.activeIcon : cat.icon}
+                      size={16}
+                      color={selected ? colors.primary : colors.mutedForeground}
+                    />
+                    <Text
+                      variant="caption"
+                      weight={selected ? '700' : '500'}
+                      color={selected ? colors.primary : colors.foreground}
+                    >
+                      {cat.shortLabel}
+                    </Text>
+                    {dot ? <View style={[styles.statusDot, { backgroundColor: dot }]} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
             <ScrollView
               ref={paneScrollRef}
-              style={styles.paneScroll}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingBottom: paneBottomPadding }}
+              contentContainerStyle={{
+                paddingHorizontal: sidePadding,
+                paddingTop: space.xs,
+                paddingBottom: paneBottomPadding,
+              }}
               refreshControl={
                 <RefreshControl
                   refreshing={userRefreshing}
@@ -1170,9 +1146,105 @@ function SettingsScreenContent() {
               {paneBody}
             </ScrollView>
           </View>
-        </View>
-      )}
-    </Screen>
+        ) : (
+          <View style={styles.splitRow}>
+            {/* Flush edge-integrated sidebar rail, no boxed border */}
+            <View
+              style={[
+                styles.railColumn,
+                {
+                  backgroundColor: alpha(colors.foreground, 0.025),
+                  borderRightColor: alpha(colors.foreground, 0.08),
+                },
+              ]}
+            >
+              <ScrollView
+                accessibilityRole="tablist"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                  paddingTop: space.xs,
+                  paddingBottom: paneBottomPadding,
+                }}
+              >
+                <View style={styles.railInner}>
+                  {activeCategory ? (
+                    <RailActiveIndicator
+                      index={activeIndex}
+                      accentColor={colors.primary}
+                      reduceMotion={reduceMotion}
+                    />
+                  ) : null}
+                  {categories.map((cat) => {
+                    const selected = cat.id === activeCategory?.id;
+                    const dot = categoryDotColor(cat.id);
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${cat.title}, ${cat.count} items`}
+                        onPress={() => selectCategory(cat.id)}
+                        style={({ pressed }) => [
+                          styles.railItem,
+                          { opacity: pressed && !selected ? 0.65 : 1 },
+                        ]}
+                      >
+                        <View style={styles.railIconBox}>
+                          <Ionicons
+                            name={selected ? cat.activeIcon : cat.icon}
+                            size={20}
+                            color={selected ? colors.primary : colors.mutedForeground}
+                          />
+                          {dot ? (
+                            <View
+                              style={[
+                                styles.railDot,
+                                { backgroundColor: dot, borderColor: colors.background },
+                              ]}
+                            />
+                          ) : null}
+                        </View>
+                        <Text
+                          variant="caption"
+                          weight={selected ? '700' : '500'}
+                          numberOfLines={1}
+                          color={selected ? colors.primary : colors.mutedForeground}
+                          style={styles.railLabel}
+                        >
+                          {cat.shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+            </View>
+
+            {/* Open borderless native list pane */}
+            <ScrollView
+              ref={paneScrollRef}
+              style={styles.paneScroll}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingTop: space.md,
+                paddingBottom: paneBottomPadding,
+              }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={userRefreshing}
+                  onRefresh={onRefresh}
+                  tintColor={colors.primary}
+                  colors={[colors.primary]}
+                  progressBackgroundColor={colors.card}
+                />
+              }
+            >
+              {paneBody}
+            </ScrollView>
+          </View>
+        )}
+      </SwipeDeck>
+    </View>
   );
 }
 
@@ -1185,46 +1257,86 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screenContent: {
+  root: {
     flex: 1,
+  },
+  profileHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.md,
+    paddingTop: space.sm,
+    paddingBottom: space.sm + 2,
+    minHeight: 60,
   },
-  headerExtra: {
-    paddingTop: 2,
-  },
-  avatarBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
-  avatarBtnDot: {
+  avatarDot: {
     position: 'absolute',
     right: -1,
     bottom: -1,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1.5,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 2,
   },
-  splitOuter: {
+  profileText: {
     flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  profileNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+  },
+  profileName: {
+    flexShrink: 1,
+    fontFamily: fontFamily.semibold,
+  },
+  syncTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
+  },
+  syncTagText: {
+    fontSize: 9.5,
+    letterSpacing: 0.4,
+  },
+  searchWrap: {
+    paddingBottom: space.sm + 2,
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.sm,
+    height: 42,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.md,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: fontFamily.regular,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  topDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   splitRow: {
     flex: 1,
     flexDirection: 'row',
-    gap: space.sm + 2,
     minHeight: 0,
   },
-  railCard: {
+  railColumn: {
     width: RAIL_WIDTH,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
+    borderRightWidth: StyleSheet.hairlineWidth,
     flexShrink: 0,
   },
   railInner: {
@@ -1239,8 +1351,8 @@ const styles = StyleSheet.create({
   },
   railIndicatorPill: {
     position: 'absolute',
-    top: 5,
-    bottom: 5,
+    top: 4,
+    bottom: 4,
     left: 6,
     right: 6,
     borderRadius: radius.md,
@@ -1248,8 +1360,8 @@ const styles = StyleSheet.create({
   railIndicatorBar: {
     position: 'absolute',
     left: 0,
-    top: 16,
-    bottom: 16,
+    top: 15,
+    bottom: 15,
     width: 3,
     borderTopRightRadius: 3,
     borderBottomRightRadius: 3,
@@ -1259,7 +1371,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   railIconBox: {
     position: 'relative',
@@ -1278,13 +1390,14 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   railLabel: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 10.5,
+    lineHeight: 13,
     textAlign: 'center',
   },
   horizontalShell: {
     flex: 1,
-    gap: space.sm,
+    gap: space.xs,
+    paddingTop: space.sm,
   },
   horizontalRail: {
     gap: space.xs + 2,
@@ -1297,87 +1410,105 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
-    borderWidth: 1,
   },
   paneScroll: {
     flex: 1,
     minWidth: 0,
   },
   paneStack: {
-    gap: space.sm + 2,
+    gap: space.xs,
   },
-  categoryHero: {
+  paneHeader: {
+    paddingHorizontal: space.md,
+    paddingBottom: space.sm,
+    gap: 2,
+  },
+  paneTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  paneTitle: {
+    flexShrink: 1,
+    fontFamily: fontFamily.bold,
+  },
+  attentionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm + 2,
+    gap: space.xs + 2,
+    marginHorizontal: space.md,
+    marginBottom: space.xs,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  heroIconWrap: {
-    width: 38,
-    height: 38,
+    paddingVertical: space.sm,
     borderRadius: radius.md,
+  },
+  rowPressable: {
+    paddingLeft: space.md,
+    paddingRight: space.md,
+  },
+  rowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: 12,
+    minHeight: 56,
+  },
+  rowIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  heroText: {
+  rowText: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 1,
   },
-  heroTitleRow: {
+  rowTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  rowRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.xs,
-  },
-  countPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
+    gap: 6,
     flexShrink: 0,
   },
-  pagerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.sm,
-    paddingTop: 2,
-  },
-  pagerChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 48,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  trailingValue: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 34 + space.md,
   },
   statusDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
-  resultGroup: {
-    gap: space.xs + 2,
-  },
   resultLabel: {
-    paddingHorizontal: space.sm,
+    paddingBottom: space.xs,
     letterSpacing: 0.7,
+  },
+  nextSectionLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    paddingHorizontal: space.md,
+    marginTop: space.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  nextSectionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   footer: {
     alignItems: 'center',
-    gap: 6,
-    paddingTop: space.xs,
+    gap: 4,
+    paddingTop: space.md,
+    paddingHorizontal: space.md,
   },
   footerLinks: {
     flexDirection: 'row',
