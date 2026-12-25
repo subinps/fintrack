@@ -137,9 +137,7 @@ export const Card = React.memo(function Card({
     variant === 'outline'
       ? alpha(colors.foreground, dark ? 0.14 : 0.10)
       : variant === 'solid' || variant === 'tonal'
-        ? accent
-          ? alpha(accent, 0.24)
-          : alpha(colors.foreground, dark ? 0.06 : 0.04)
+        ? alpha(colors.foreground, dark ? 0.08 : 0.05)
         : 'transparent';
   const surfaceBorderWidth =
     variant === 'outline' ? 1 : variant === 'solid' || variant === 'tonal' ? StyleSheet.hairlineWidth : 0;
@@ -154,8 +152,7 @@ export const Card = React.memo(function Card({
           borderColor: surfaceBorderColor,
           borderWidth: surfaceBorderWidth,
           padding: effectivePadding,
-          ...(accent && effectivePadding > 0 ? { paddingLeft: effectivePadding + space.xs } : null),
-          ...(variant === 'solid' || variant === 'tonal' ? shadow(1) : {}),
+          ...(accent && effectivePadding > 0 ? { paddingLeft: effectivePadding + space.sm } : null),
         },
         hasWrapper
           ? [innerCardStyle, fillsParent ? { flexGrow: 1 } : null]

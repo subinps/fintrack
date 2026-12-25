@@ -142,7 +142,6 @@ const HUB_CATEGORY_DEFS: readonly HubCategoryDef[] = [
       'aiMemories',
       'import',
       'automations',
-      'connectAi',
     ],
   },
   {
@@ -961,23 +960,11 @@ function SettingsScreenContent() {
             styles.headerZone,
             {
               backgroundColor: colors.card,
-              borderColor: alpha(colors.primary, 0.22),
+              borderColor: alpha(colors.foreground, 0.08),
               marginHorizontal: sidePadding,
             },
           ]}
         >
-          <LinearGradient
-            colors={[
-              alpha(colors.primary, 0.22),
-              alpha(colors.info, 0.1),
-              alpha(colors.card, 0.96),
-            ]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-          />
-
           <View style={[styles.profileHeader, { paddingHorizontal: space.md }]}>
             <Pressable
               accessibilityRole="button"

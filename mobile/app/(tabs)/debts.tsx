@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Button,
@@ -195,16 +194,8 @@ function DebtsScreenContent() {
             style={{
               gap: space.xs,
               overflow: 'hidden',
-              borderColor: alpha(tone, 0.22),
             }}
           >
-            <LinearGradient
-              colors={[alpha(tone, 0.14), alpha(colors.primary, 0.05), 'transparent']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
             <Text variant="eyebrow" tone="muted">
               {isPeople ? 'NET ACROSS PEOPLE' : isDebt ? 'TOTAL OUTSTANDING' : 'TOTAL TO COLLECT'}
             </Text>

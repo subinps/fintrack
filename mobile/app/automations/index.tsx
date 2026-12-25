@@ -202,8 +202,8 @@ export default function AutomationsScreen() {
           </View>
           <ProgressBar value={guide.doneCount / 3} tone={colors.primary} />
           <Text variant="caption" tone="muted">
-            {guide.hasOne ? '✓' : '○'} Create a script · {guide.hasRun ? '✓' : '○'} Dry-run or trigger it ·{' '}
-            {guide.hasLive ? '✓' : '○'} Switch one live
+            {guide.hasOne ? 'Done' : 'Step 1'}: Create a script · {guide.hasRun ? 'Done' : 'Step 2'}: Dry-run or trigger it ·{' '}
+            {guide.hasLive ? 'Done' : 'Step 3'}: Switch one live
           </Text>
         </Card>
       ) : null}

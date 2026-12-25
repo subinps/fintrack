@@ -302,16 +302,30 @@ function normalizeCustomProvider(raw: Partial<CustomAiProvider> & { id?: string 
   };
 }
 
+function dedupeCustomProviders(items: CustomAiProvider[]): CustomAiProvider[] {
+  const seen = new Set<string>();
+  const out: CustomAiProvider[] = [];
+  for (const item of items) {
+    const key = `${item.name.trim().toLowerCase()}::${item.baseUrl.trim().replace(/\/+$/, '').toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export async function getCustomProviders(): Promise<CustomAiProvider[]> {
   try {
     const raw = await SecureStore.getItemAsync(CUSTOM_PROVIDERS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed
-          .filter((item): item is Partial<CustomAiProvider> => Boolean(item && typeof item === 'object'))
-          .slice(0, 20)
-          .map(normalizeCustomProvider);
+        return dedupeCustomProviders(
+          parsed
+            .filter((item): item is Partial<CustomAiProvider> => Boolean(item && typeof item === 'object'))
+            .slice(0, 20)
+            .map(normalizeCustomProvider),
+        );
       }
     }
   } catch {

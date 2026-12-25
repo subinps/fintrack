@@ -60,7 +60,7 @@ export default function TrashScreen() {
   return (
     <ScreenList
       title="Trash"
-      eyebrow={rows.length === 0 ? 'Empty' : `${rows.length} voided`}
+      eyebrow="Recently deleted"
       info="trash"
       refreshing={isRefetching}
       onRefresh={() => void refetch()}
@@ -73,7 +73,12 @@ export default function TrashScreen() {
       estimatedItemSize={76}
       keyExtractor={(row) => String(row.id)}
       header={
-        rows.length > 0 ? <SectionHeader title="Voided transactions" hint="Restoring rewrites the ledger entry" /> : null
+        rows.length > 0 ? (
+          <SectionHeader
+            title={`Voided transactions (${rows.length})`}
+            hint="Restoring rewrites the ledger entry"
+          />
+        ) : null
       }
       empty={
         error ? (

@@ -421,6 +421,12 @@ export function ChartDonut({
   return (
     <Animated.View
       entering={reduceMotion ? undefined : FadeIn.duration(320)}
+      accessibilityRole="image"
+      accessibilityLabel={
+        privacy
+          ? 'Allocation chart, balances hidden'
+          : `${centerLabel ? `${centerLabel}: ` : ''}${centerValue ?? 'Allocation chart'}`
+      }
       style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
     >
       <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
@@ -457,7 +463,7 @@ export function ChartDonut({
         ) : null}
         {centerValue ? (
           <Text variant="h3" tabular monoSize="title" numberOfLines={1} adjustsFontSizeToFit>
-            {centerValue}
+            {privacy ? '••••' : centerValue}
           </Text>
         ) : null}
       </View>
@@ -536,13 +542,13 @@ export function ChartBars({
               {activeRow.label}
             </Text>
             <Text variant="caption" tone="income" tabular>
-              +{formatValue ? formatValue(activeRow.income) : Math.round(activeRow.income)}
+              {privacy ? '••••' : `+${formatValue ? formatValue(activeRow.income) : Math.round(activeRow.income)}`}
             </Text>
             <Text variant="caption" tone="muted">
               ·
             </Text>
             <Text variant="caption" tone="expense" tabular>
-              -{formatValue ? formatValue(activeRow.expense) : Math.round(activeRow.expense)}
+              {privacy ? '••••' : `-${formatValue ? formatValue(activeRow.expense) : Math.round(activeRow.expense)}`}
             </Text>
           </View>
         ) : (
@@ -787,6 +793,12 @@ export function ChartPillHistogram({
     <View style={{ gap: space.xs }}>
       <View
         style={{ height, width: '100%' }}
+        accessibilityRole="image"
+        accessibilityLabel={
+          privacy
+            ? 'Category breakdown chart, balances hidden'
+            : `Category breakdown chart with ${data.length} bars`
+        }
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => Boolean(onSelect) || data.length > 0}
         onResponderRelease={(e) => {
@@ -997,7 +1009,13 @@ export function ChartLegend({
           <Pressable
             key={item.label}
             accessibilityRole="button"
-            accessibilityLabel={`Inspect ${item.label}`}
+            accessibilityLabel={
+              item.value
+                ? privacy
+                  ? `Inspect ${item.label}, balances hidden`
+                  : `Inspect ${item.label} (${item.value})`
+                : `Inspect ${item.label}`
+            }
             onPress={() => {
               void selectionHaptic();
               item.onPress?.();
@@ -1014,7 +1032,7 @@ export function ChartLegend({
             </Text>
             {item.value ? (
               <Text variant="label" tabular monoSize="caption">
-                {item.value}
+                {privacy ? '••%' : item.value}
               </Text>
             ) : null}
           </Pressable>
@@ -1026,7 +1044,7 @@ export function ChartLegend({
             </Text>
             {item.value ? (
               <Text variant="label" tabular monoSize="caption">
-                {item.value}
+                {privacy ? '••%' : item.value}
               </Text>
             ) : null}
           </View>

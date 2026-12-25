@@ -1,12 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
+  Chip,
   EmptyState,
   ListItem,
+  LocalPrivacyScope,
   Money,
   Sheet,
   Text,
@@ -93,7 +95,12 @@ export function DrilldownSheet({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { colors, locale } = useTheme();
+  const { colors, locale, privacy } = useTheme();
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    setRevealed(false);
+  }, [data?.title, data?.kind]);
 
   if (!data) return null;
 
@@ -124,6 +131,18 @@ export function DrilldownSheet({
       }
     >
       <View style={{ gap: space.md }}>
+        {privacy ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Chip
+              label={revealed ? 'Hide balances' : 'Tap to reveal'}
+              icon={revealed ? 'eye-off-outline' : 'eye-outline'}
+              compact
+              selected={revealed}
+              onPress={() => setRevealed((v) => !v)}
+            />
+          </View>
+        ) : null}
+        <LocalPrivacyScope revealed={revealed}>
         {data.total !== undefined ? (
           <View
             style={[
@@ -262,6 +281,7 @@ export function DrilldownSheet({
             })}
           </Card>
         )}
+        </LocalPrivacyScope>
       </View>
     </Sheet>
   );

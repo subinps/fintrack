@@ -3,7 +3,6 @@ import { Keyboard, Pressable, RefreshControl, StyleSheet, View, useWindowDimensi
 import { ScrollView } from 'react-native-gesture-handler';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { FlashList } from '@shopify/flash-list';
 import {
   AppBarAction,
@@ -517,9 +516,13 @@ function ActivityScreenContent() {
             />
           )}
         />
-        {activeFilterCount > 0 || search ? (
-          <Chip label="Clear" icon="close" compact onPress={resetAllFilters} />
-        ) : null}
+        <Chip
+          label="Clear"
+          icon="close"
+          compact
+          disabled={activeFilterCount === 0 && !search}
+          onPress={resetAllFilters}
+        />
       </ChipRow>
 
       <View
@@ -532,20 +535,8 @@ function ActivityScreenContent() {
             borderWidth: StyleSheet.hairlineWidth,
             overflow: 'hidden',
           },
-          shadow(1),
         ]}
       >
-        <LinearGradient
-          colors={[
-            alpha(colors.income, dark ? 0.12 : 0.08),
-            alpha(colors.primary, dark ? 0.05 : 0.03),
-            alpha(colors.expense, dark ? 0.1 : 0.06),
-          ]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
         <Stat label="IN" value={flow.income} tone={colors.income} stacked={largeFont} />
         {!largeFont ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
         <Stat label="OUT" value={flow.expense} tone={colors.expense} stacked={largeFont} />

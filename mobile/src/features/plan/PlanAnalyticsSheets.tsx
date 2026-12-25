@@ -14,6 +14,7 @@ import {
   Dialog,
   EmptyState,
   ListItem,
+  LocalPrivacyScope,
   Money,
   ProgressBar,
   SegmentedControl,
@@ -161,12 +162,16 @@ export function PlanLineAnalyticsSheet({
   onEditLine: (line: PlanLineStatus) => void;
 }) {
   const router = useRouter();
-  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const { colors, currency, locale, privacy, textScale, screenWidth } = useTheme();
   const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
+  const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
-    if (visible) setSelectedLedgerId(null);
+    if (visible) {
+      setSelectedLedgerId(null);
+      setRevealed(false);
+    }
   }, [visible, line?.id]);
 
   const matchedIds = useMemo(
@@ -267,6 +272,18 @@ export function PlanLineAnalyticsSheet({
       }
     >
       <View style={styles.sheetGap}>
+        {privacy ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Chip
+              label={revealed ? 'Hide balances' : 'Tap to reveal'}
+              icon={revealed ? 'eye-off-outline' : 'eye-outline'}
+              compact
+              selected={revealed}
+              onPress={() => setRevealed((v) => !v)}
+            />
+          </View>
+        ) : null}
+        <LocalPrivacyScope revealed={revealed}>
         {/* Hero Spent vs Target */}
         <Card padding={space.lg} style={{ gap: space.sm, borderColor: alpha(tone, 0.3) }}>
           <View style={styles.rowBetween}>
@@ -541,6 +558,7 @@ export function PlanLineAnalyticsSheet({
             </Card>
           )}
         </View>
+        </LocalPrivacyScope>
       </View>
     </Sheet>
   );
@@ -1076,8 +1094,13 @@ export function PlanOverviewAnalyticsSheet({
   onSelectLine: (line: PlanLineStatus) => void;
 }) {
   const router = useRouter();
-  const { colors, currency, locale, textScale, screenWidth } = useTheme();
+  const { colors, currency, locale, privacy, textScale, screenWidth } = useTheme();
   const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
+  const [overviewRevealed, setOverviewRevealed] = useState(false);
+
+  useEffect(() => {
+    if (visible) setOverviewRevealed(false);
+  }, [visible, mode]);
 
   const relevantTx = useMemo(() => {
     if (!plan) return [];
@@ -1128,6 +1151,18 @@ export function PlanOverviewAnalyticsSheet({
       height="84%"
     >
       <View style={styles.sheetGap}>
+        {privacy ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Chip
+              label={overviewRevealed ? 'Hide balances' : 'Tap to reveal'}
+              icon={overviewRevealed ? 'eye-off-outline' : 'eye-outline'}
+              compact
+              selected={overviewRevealed}
+              onPress={() => setOverviewRevealed((v) => !v)}
+            />
+          </View>
+        ) : null}
+        <LocalPrivacyScope revealed={overviewRevealed}>
         {mode === 'income' ? (
           <>
             <Card padding={space.lg} style={{ gap: space.xs, borderColor: alpha(colors.income, 0.3) }}>
@@ -1269,6 +1304,7 @@ export function PlanOverviewAnalyticsSheet({
             ) : null}
           </>
         )}
+        </LocalPrivacyScope>
       </View>
     </Sheet>
   );

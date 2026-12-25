@@ -289,14 +289,13 @@ export function DraftsInboxView() {
                 selected={allVisibleSelected}
                 onPress={toggleSelectAll}
               />
-              {selectedCount > 0 && !allVisibleSelected ? (
-                <Chip
-                  label="Clear"
-                  icon="close-circle-outline"
-                  compact
-                  onPress={() => setSelectedIds(new Set())}
-                />
-              ) : null}
+              <Chip
+                label="Clear"
+                icon="close-circle-outline"
+                compact
+                disabled={selectedCount === 0 || allVisibleSelected}
+                onPress={() => setSelectedIds(new Set())}
+              />
             </View>
           ) : null}
         </Card>

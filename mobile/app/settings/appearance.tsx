@@ -16,6 +16,7 @@ import {
   SelectField,
   TEXT_SIZE_OPTIONS,
   Text,
+  switchColors,
   useTheme,
   type AccentId,
   type DensityMode,
@@ -24,6 +25,7 @@ import {
   type TextSizePreset,
 } from '../../src/design-system';
 import { type ThemeMode } from '../../src/design-system/ThemeProvider';
+import { ensureAllFontPresetsLoaded } from '../../src/design-system/fontLoader';
 import { alpha, motion, radius, space } from '../../src/design-system/tokens';
 import { selectionHaptic } from '../../src/lib/haptics';
 
@@ -150,6 +152,9 @@ export default function AppearanceSettingsScreen() {
   }));
 
   const currentAccent = ACCENT_PRESETS.find((p) => p.id === accent)?.label ?? 'Copper';
+  React.useEffect(() => {
+    void ensureAllFontPresetsLoaded();
+  }, []);
   const entering = (index: number) =>
     reduceMotion ? undefined : FadeInDown.duration(240).delay(index * 45).easing(EASE_OUT);
 
@@ -340,8 +345,7 @@ export default function AppearanceSettingsScreen() {
                   void selectionHaptic();
                   setMotionPreference((next ? 'reduce' : 'system') as MotionPreference);
                 }}
-                trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                thumbColor={colors.onPrimary}
+                {...switchColors(colors, dark, motionPreference === 'reduce')}
               />
             }
           />

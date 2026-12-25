@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   FadeIn,
@@ -112,19 +111,12 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
           styles.card,
           {
             backgroundColor: dark ? colors.popover : colors.card,
-            borderColor: alpha(colors.borderStrong, dark ? 0.95 : 0.85),
+            borderColor: alpha(colors.borderStrong, dark ? 0.85 : 0.75),
             ...shadow(2),
           },
           cardAnim,
         ]}
       >
-        <LinearGradient
-          colors={[alpha(tone, dark ? 0.14 : 0.08), 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.7 }}
-          pointerEvents="none"
-          style={styles.headerGlow}
-        />
         <View style={[styles.topAccent, { backgroundColor: tone }]} />
 
         <ScrollView
