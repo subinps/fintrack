@@ -88,7 +88,7 @@ function shortDate(value: string, locale: string) {
 function PlanScreenContent() {
   const router = useRouter();
   const { isLocalMode } = useAuth();
-  const { colors, currency, locale, privacy, reduceMotion, screenWidth } = useTheme();
+  const { colors, currency, locale, privacy, reduceMotion, screenWidth, textScale } = useTheme();
   const compact = screenWidth < 360;
   const snackbar = useSnackbar();
 
@@ -270,6 +270,7 @@ function PlanScreenContent() {
               key={cell.label}
               style={[
                 styles.statTile,
+                textScale >= 1.3 ? { minWidth: 150 } : null,
                 {
                   backgroundColor: alpha(cell.tone, 0.08),
                   borderColor: alpha(cell.tone, 0.18),
@@ -399,6 +400,7 @@ function PlanScreenContent() {
                       <View
                         style={[
                           styles.statTile,
+                          textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
@@ -414,6 +416,7 @@ function PlanScreenContent() {
                       <View
                         style={[
                           styles.statTile,
+                          textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),
@@ -433,6 +436,7 @@ function PlanScreenContent() {
                       <View
                         style={[
                           styles.statTile,
+                          textScale >= 1.3 ? { minWidth: 150 } : null,
                           {
                             backgroundColor: colors.surface,
                             borderColor: alpha(colors.foreground, 0.06),

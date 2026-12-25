@@ -7,7 +7,7 @@ import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { SwipeDeck } from './SwipeDeck';
 import { ScreenBar, ScreenHeader, useScreenChrome, type ScreenProps } from './Screen';
-import { space } from './tokens';
+import { floatingClearance, space } from './tokens';
 import { ImpactFeedbackStyle, impactHaptic } from '../lib/haptics';
 import { fallbackRouteForPath, TAB_ROOT_PATHS, useNativeBackHandler } from '../lib/navigationBack';
 
@@ -133,7 +133,9 @@ export function ScreenList<T>({
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           contentContainerStyle={{
             paddingHorizontal: side,
-            paddingBottom: insideTab ? space.giant + space.xxl : insets.bottom + space.giant,
+            paddingBottom: insideTab
+              ? Math.max(insets.bottom, space.xs + 2) + floatingClearance.tab
+              : insets.bottom + floatingClearance.stack,
           }}
           ItemSeparatorComponent={
             itemGap ? () => <View style={{ height: itemGap }} /> : undefined

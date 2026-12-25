@@ -24,7 +24,7 @@ import { SwipeDeck } from './SwipeDeck';
 import { useTheme } from './ThemeProvider';
 import { useIsInsideTab } from './TabScene';
 import { Text, computeScaledFontMetrics } from './Text';
-import { fontFamily, space, typeScale } from './tokens';
+import { floatingClearance, fontFamily, space, typeScale } from './tokens';
 import { ImpactFeedbackStyle, impactHaptic, selectionHaptic } from '../lib/haptics';
 import { fallbackRouteForPath, TAB_ROOT_PATHS, useNativeBackHandler } from '../lib/navigationBack';
 
@@ -404,8 +404,8 @@ export function Screen({
                   {
                     paddingBottom:
                       (insideTab
-                        ? Math.max(insets.bottom, space.xs + 2) + 156
-                        : insets.bottom + space.giant + space.xl) +
+                        ? Math.max(insets.bottom, space.xs + 2) + floatingClearance.tab
+                        : insets.bottom + floatingClearance.stack) +
                       extraPaddingBottom,
                   },
                   scrollContentStyle,

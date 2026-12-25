@@ -161,7 +161,7 @@ export default function AddAccountScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Type" hint="Decides how the balance counts in reports" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           {TYPES.map((entry) => (
             <Chip
               key={entry}
@@ -174,7 +174,7 @@ export default function AddAccountScreen() {
               }}
             />
           ))}
-        </ScrollView>
+        </View>
       </View>
 
       <View style={{ gap: space.sm }}>

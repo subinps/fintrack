@@ -576,6 +576,18 @@ export const hit = {
   icon: 44,
 } as const;
 
+/**
+ * Bottom scroll clearance so the last row can scroll clear of the floating
+ * controls. Tab scenes stack the Add FAB (16 offset + 56 tall) and the
+ * floating AI button above it (about 150 top edge); stack screens only carry
+ * the AI button (about 92 top edge plus safe area). Tester evidence: rows,
+ * figures and Delete buttons sat under both buttons on every main tab.
+ */
+export const floatingClearance = {
+  tab: 168,
+  stack: 112,
+} as const;
+
 export function elevation(name: ThemeName, level: 1 | 2): {
   shadowColor: string;
   shadowOpacity: number;
