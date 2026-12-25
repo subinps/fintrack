@@ -36,10 +36,10 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-10 px-5",
-        sm: "h-8 gap-1.5 px-3.5 text-xs",
+        sm: "h-9 gap-1.5 px-3.5 text-xs",
         lg: "h-12 px-6 text-sm",
         icon: "h-11 w-11 rounded-[14px]",
-        "icon-sm": "h-9 w-9 rounded-[12px] [&_svg]:size-4",
+        "icon-sm": "h-10 w-10 rounded-[12px] [&_svg]:size-4",
       },
     },
     defaultVariants: {
