@@ -10,17 +10,17 @@ const ROUTE_META: Record<string, { title: string; description: string }> = {
   '/': {
     title: 'fynd.money - finds where your money went.',
     description:
-      'fynd.money finds where your money went: double-entry personal ledger, live net worth, budgets, AI receipt drafting and account balances on your own server.',
+      'Double-entry personal finance on web & Android: live net worth, rollover envelopes & income budget plans, AI receipt scanning, shared bills, and MCP tools for AI assistants.',
   },
   '/landing': {
     title: 'fynd.money - finds where your money went.',
     description:
-      'fynd.money finds where your money went: double-entry personal ledger, live net worth, budgets, AI receipt drafting and account balances on your own server.',
+      'Double-entry personal finance on web & Android: live net worth, rollover envelopes & income budget plans, AI receipt scanning, shared bills, and MCP tools for AI assistants.',
   },
   '/welcome': {
     title: 'fynd.money - finds where your money went.',
     description:
-      'fynd.money finds where your money went: double-entry personal ledger, live net worth, budgets, AI receipt drafting and account balances on your own server.',
+      'Double-entry personal finance on web & Android: live net worth, rollover envelopes & income budget plans, AI receipt scanning, shared bills, and MCP tools for AI assistants.',
   },
   '/login': {
     title: 'Sign in · fynd.money',

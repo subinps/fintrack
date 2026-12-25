@@ -661,7 +661,7 @@ Note: OAuth sign-in creates its own token from the consent scopes and write mode
     group: 'On your phone',
     eyebrow: 'Android and iPhone, online or on-device',
     intro: [
-      'The Fynd.Money app for Android and iPhone is built with React Native (Expo). The tabs are Home, Transactions, Plan, Accounts, Investments, Debts and Settings, the same books and data as the website when you sign in to the same account.',
+      'The Fynd.Money app for Android and iPhone is built with React Native (Expo). The default bottom tabs are Home, Activity, Plan, Wealth and Hub (and you can also show Invest or Debts in the bottom bar or open every tool from the Hub sidebar) backed by the same books and data as the website when you sign in.',
       'It adds things a phone is good at: reading bank and payment notifications to suggest drafts, sharing a payment confirmation from another app into Fynd.Money, a Quick Entry action and home-screen widget, receipt photos, fingerprint or face lock, and a daily reminder.',
       'There is also an on-device mode. Choose it if you want your ledger to live only on the phone in an encrypted SQLCipher database, with no server account needed. You can import a CSV of accounts and later move the ledger into a server account if you decide to sync.',
     ],

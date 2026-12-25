@@ -475,7 +475,7 @@ export function ReportsSpecimen() {
     <div className="px-4 py-4">
       <div className="flex items-baseline justify-between">
         <p className="ed-label text-[10px]">Cash flow · FY 2026–27</p>
-        <span className="ed-chip text-[9.5px]">CSV · PDF</span>
+        <span className="ed-chip text-[9.5px]">CSV · Excel</span>
       </div>
       <table className="mt-3 w-full border-collapse">
         <caption className="sr-only">Monthly cash flow</caption>

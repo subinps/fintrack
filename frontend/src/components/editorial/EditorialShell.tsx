@@ -204,7 +204,7 @@ export function EditorialShell({
               links={[
                 { label: 'User guide & FAQ', to: '/guide' },
                 { label: 'Connect AI (MCP)', to: '/guide#mcp' },
-                { label: 'Overview', to: '/landing#ledger' },
+                { label: 'Overview', to: '/landing#overview' },
                 { label: 'Budgets & goals', to: '/landing#budgets' },
                 { label: 'Investments', to: '/landing#investments' },
                 { label: 'Shared splits', to: '/landing#shared' },

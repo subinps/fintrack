@@ -28,7 +28,7 @@ const STEPS = [
     id: 'quick-add',
     label: 'Quick add',
     icon: ReceiptText,
-    caption: 'Log an expense in seconds — amount, category, and account.',
+    caption: 'Log an expense in seconds: amount, category, and account.',
   },
   {
     id: 'synced',
@@ -173,6 +173,7 @@ function SyncedView() {
 }
 
 function OverviewView() {
+  const reduceMotion = useReducedMotion();
   const sparkPath = 'M 0 38 L 28 34 L 56 36 L 84 26 L 112 28 L 140 18 L 168 20 L 196 10 L 224 12 L 252 5';
   const areaPath = `${sparkPath} L 252 46 L 0 46 Z`;
 
@@ -215,16 +216,27 @@ function OverviewView() {
             </linearGradient>
           </defs>
           <path d={areaPath} fill="url(#demo-nw-fill)" />
-          <path
+          <motion.path
             d={sparkPath}
             fill="none"
             stroke="hsl(var(--primary))"
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
+            initial={reduceMotion ? false : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
           />
           <circle cx="252" cy="5" r="3.5" fill="hsl(var(--primary))" />
-          <circle cx="252" cy="5" r="7" fill="hsl(var(--primary))" fillOpacity="0.2" />
+          <motion.circle
+            cx="252"
+            cy="5"
+            r="7"
+            fill="hsl(var(--primary))"
+            fillOpacity="0.24"
+            animate={reduceMotion ? undefined : { r: [6, 9, 6], fillOpacity: [0.28, 0.1, 0.28] }}
+            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+          />
         </svg>
       </div>
 
@@ -252,7 +264,7 @@ function OverviewView() {
   );
 }
 
-const STATE_VIEWS = [QuickAddView, SyncedView, OverviewView];
+const STATE_VIEWS = [QuickAddView, SyncedView, OverviewView] as const;
 
 export function ProductDemo({ className }: { className?: string }) {
   const reduceMotion = useReducedMotion();
@@ -274,8 +286,8 @@ export function ProductDemo({ className }: { className?: string }) {
     setHoldUntil(Date.now() + TAP_HOLD_MS);
   };
 
-  const ActiveView = STATE_VIEWS[step];
   const active = STEPS[step];
+  const ActiveView = STATE_VIEWS[step];
 
   return (
     <figure className={cn('m-0', className)}>
