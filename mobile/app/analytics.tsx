@@ -20,7 +20,7 @@ import {
 import { space } from '../src/design-system/tokens';
 import { useGetTransactions, type Transaction } from '../src/hooks/useQueries';
 import { DrilldownSheet, type DrilldownData } from '../src/components/DrilldownSheet';
-import { minor, sumPaise, type Paise } from '../src/lib/money';
+import { formatPaise, minor, sumPaise, type Paise } from '../src/lib/money';
 
 const MONTHS = 6;
 
@@ -201,7 +201,7 @@ export default function AnalyticsScreen() {
                   expense: toMajor(Number(month.expense)),
                 }))}
                 formatValue={(value) =>
-                  new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
+                  formatPaise(minor(Math.round(value * 100)), { currency, locale, decimals: 0 })
                 }
                 onPressIndex={openMonth}
               />
@@ -234,7 +234,7 @@ export default function AnalyticsScreen() {
                 height={156}
                 color={net >= 0n ? colors.income : colors.expense}
                 formatValue={(value) =>
-                  new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(value)
+                  formatPaise(minor(Math.round(value * 100)), { currency, locale, decimals: 0 })
                 }
               />
             </Card>
@@ -256,11 +256,7 @@ export default function AnalyticsScreen() {
                       color: category.color,
                     }))}
                     centerLabel="spent"
-                    centerValue={new Intl.NumberFormat(locale, {
-                      style: 'currency',
-                      currency,
-                      maximumFractionDigits: 0,
-                    }).format(toMajor(Number(analytics.expense)))}
+                    centerValue={formatPaise(analytics.expense, { currency, locale, decimals: 0 })}
                   />
                   <ChartPillHistogram
                     data={analytics.topCategories.map((category) => ({

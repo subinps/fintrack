@@ -211,7 +211,7 @@ describe('recurring rules', () => {
             method: 'POST',
             token: user.token,
         });
-        // H5: SKIP skips past occurrences only — today's occurrence still posts.
+        // H5: SKIP skips past occurrences only - today's occurrence still posts.
         assert.equal(run.body.data.posted, 1);
         assert.ok(run.body.data.skipped >= 3);
         assert.equal(await accountBalance(user, user.accounts.bank), before - 5000n);

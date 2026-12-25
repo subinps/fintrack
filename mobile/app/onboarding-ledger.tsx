@@ -33,6 +33,7 @@ import { useGetAccounts } from '../src/hooks/useQueries';
 import { useAuth } from '../src/context/AuthContext';
 import api, { getAccessToken, getApiBaseUrl } from '../src/lib/api';
 import { selectionHaptic, successHaptic } from '../src/lib/haptics';
+import { formatPaise, majorToMinor } from '../src/lib/money';
 import {
   BANK_SUGGESTIONS,
   buildStarterTemplateCsv,
@@ -52,9 +53,9 @@ import {
 const GUIDED_STEPS = [
   { id: 'templates', label: 'Start', icon: 'compass-outline' as const },
   { id: 'accounts', label: 'Accounts', icon: 'wallet-outline' as const },
-  { id: 'ledgers', label: 'Ledgers', icon: 'pricetags-outline' as const },
+  { id: 'ledgers', label: 'Categories', icon: 'pricetags-outline' as const },
   { id: 'investments', label: 'Invest', icon: 'trending-up-outline' as const },
-  { id: 'finish', label: 'Finish', icon: 'checkmark-done-outline' as const },
+  { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
 ] as const;
 
 const IMPORT_STEPS = [
@@ -115,7 +116,7 @@ const nextDraftKey = (prefix: string) => `${prefix}-${draftKeySeq++}`;
 export default function LedgerOnboardingScreen() {
   const router = useRouter();
   const { fromSettings } = useLocalSearchParams<{ fromSettings?: string }>();
-  const { colors, currency, dark, screenWidth, density } = useTheme();
+  const { colors, currency, locale, dark, screenWidth, density } = useTheme();
   const { isLocalMode } = useAuth();
   const snackbar = useSnackbar();
   const queryClient = useQueryClient();
@@ -771,9 +772,9 @@ export default function LedgerOnboardingScreen() {
       subtitle: 'Tap any row to set its current balance or change account type using the dropdown.',
     },
     ledgers: {
-      title: 'Suggested ledgers',
-      eyebrow: `Step 3 of ${activeSteps.length} · Chart of Accounts`,
-      subtitle: 'Pick everyday categories or create custom Expense, Income, Asset, Liability & Equity ledgers.',
+      title: 'Suggested categories',
+      eyebrow: `Step 3 of ${activeSteps.length} · Categories`,
+      subtitle: 'Pick everyday categories or create custom expense, income, asset, and liability categories.',
     },
     investments: {
       title: 'Add investments?',
@@ -962,7 +963,12 @@ export default function LedgerOnboardingScreen() {
                     const parsedBal = bal ? Number.parseFloat(bal.replace(/,/g, '')) : 0;
                     const balanceDisplay =
                       Number.isFinite(parsedBal) && parsedBal > 0
-                        ? `${bank.subType === 'credit-card' ? '-' : ''}${currencySymbol}${parsedBal.toLocaleString('en-IN')}`
+                        ? formatPaise(
+                            bank.subType === 'credit-card'
+                              ? -majorToMinor(String(Math.abs(parsedBal)), currency)
+                              : majorToMinor(String(Math.abs(parsedBal)), currency),
+                            { currency, locale, decimals: 0 },
+                          )
                         : 'Set balance';
                     const tone =
                       bank.subType === 'credit-card'
@@ -1259,7 +1265,7 @@ export default function LedgerOnboardingScreen() {
                           <ListItem
                             key={inv.key}
                             title={inv.name || 'Untitled holding'}
-                            subtitle={`${INV_TYPE_LABELS[inv.subType]}${inv.symbol ? ` · ${inv.symbol}` : ''}${unitsNum > 0 ? ` · ${unitsNum} units` : ''}${unitPrice !== null ? ` · ₹${unitPrice.toFixed(2)}/u` : ''}`}
+                            subtitle={`${INV_TYPE_LABELS[inv.subType]}${inv.symbol ? ` · ${inv.symbol}` : ''}${unitsNum > 0 ? ` · ${unitsNum} units` : ''}${unitPrice !== null ? ` · ${currencySymbol}${unitPrice.toFixed(2)}/u` : ''}`}
                             icon="trending-up-outline"
                             iconTone={colors.investments}
                             divider={idx < investments.length - 1}
@@ -1271,7 +1277,11 @@ export default function LedgerOnboardingScreen() {
                                   color={totalVal > 0 ? colors.foreground : colors.primaryStrong}
                                 >
                                   {totalVal > 0
-                                    ? `${currencySymbol}${Math.round(totalVal).toLocaleString('en-IN')}`
+                                    ? formatPaise(majorToMinor(String(Math.round(totalVal)), currency), {
+                                        currency,
+                                        locale,
+                                        decimals: 0,
+                                      })
                                     : 'Edit'}
                                 </Text>
                                 <IconButton
@@ -1453,7 +1463,7 @@ export default function LedgerOnboardingScreen() {
         <Button
           label={safeStepIdx === 0 ? 'Skip & do later' : 'Back'}
           variant="outline"
-          style={{ flex: 1 }}
+          style={{ flex: 1, minWidth: 96 }}
           onPress={() => {
             if (safeStepIdx === 0) void exitOnboarding();
             else goToStep(safeStepIdx - 1);
@@ -1462,13 +1472,13 @@ export default function LedgerOnboardingScreen() {
         <Button
           label={
             saving
-              ? 'Creating ledger…'
+              ? 'Saving setup…'
               : currentStep.id === 'import'
                 ? importSummary
                   ? 'Done & launch'
-                  : 'Finish for now'
+                  : 'Done for now'
                 : isLastStep
-                  ? 'Create & launch'
+                  ? 'Done & launch'
                   : currentStep.id === 'investments' && !wantsInvestments
                     ? 'Skip & continue'
                     : 'Next step'

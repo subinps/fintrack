@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
  * Small durable key/value store for offline plumbing (outbox, entry drafts,
  * persisted query cache). SecureStore values are size-limited on iOS, so
  * these live in app-private files on native and localStorage on web.
- * Nothing here is a credential — tokens stay in SecureStore.
+ * Nothing here is a credential - tokens stay in SecureStore.
  */
 export interface PersistentKv {
     getItem(key: string): Promise<string | null>;

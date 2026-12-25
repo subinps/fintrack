@@ -131,7 +131,7 @@ async function promoteRedirectedBase(canonicalBase: string): Promise<void> {
  */
 export const refreshHttp = axios.create({ timeout: 15_000 });
 
-/** Decode a JWT's `exp` (seconds since epoch) without verifying it — expiry checks only. */
+/** Decode a JWT's `exp` (seconds since epoch) without verifying it - expiry checks only. */
 export function decodeJwtExp(token: string | null | undefined): number | null {
     if (!token) return null;
     const parts = token.split('.');
@@ -347,7 +347,7 @@ api.interceptors.response.use(
 
         // access tokens carry a token-version claim; password change/reset,
         // suspension and logout revoke them immediately (401 TOKEN_REVOKED).
-        // Treat it like any 401 — one refresh attempt — but if the replayed
+        // Treat it like any 401 - one refresh attempt - but if the replayed
         // request is revoked again, the session is over: end it instead of
         // looping or leaving a zombie signed-in UI.
         const errorCodeValue = (error.response?.data as { code?: string } | undefined)?.code;
@@ -386,7 +386,7 @@ api.interceptors.response.use(
                     // session has ended and that is the error worth surfacing.
                     return Promise.reject(refreshError);
                 }
-                // refresh failed for network/5xx reasons — preserve the
+                // refresh failed for network/5xx reasons - preserve the
                 // ORIGINAL error so the user sees "you're offline"-shaped
                 // feedback instead of a confusing refresh failure, and keep
                 // the stored tokens (refreshAccessToken only ends the session
@@ -441,12 +441,12 @@ export function refreshAccessToken(): Promise<string> {
 
             const { accessToken, refreshToken: rotatedRefreshToken } = response.data;
             await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
-            // Bearer refresh rotates — every /auth/refresh response carries
+            // Bearer refresh rotates - every /auth/refresh response carries
             // a NEW refreshToken and the presented one is single-use (30s
             // grace for in-flight retries). Persist the rotated token before
             // any replay so the next refresh presents the current one; the
             // single-flight above keeps concurrent 401s from racing the
-            // rotation. Older servers omit the field — keep the stored token.
+            // rotation. Older servers omit the field - keep the stored token.
             if (rotatedRefreshToken) {
                 await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, rotatedRefreshToken);
             }
@@ -454,7 +454,7 @@ export function refreshAccessToken(): Promise<string> {
         } catch (refreshError) {
             const refreshStatus = (refreshError as AxiosError)?.response?.status;
             // 401/403 covers REFRESH_TOKEN_REUSE (rotated-out token replayed
-            // past grace — the family is revoked server-side) and
+            // past grace - the family is revoked server-side) and
             // TOKEN_REVOKED: the session is over either way.
             if (refreshStatus === 401 || refreshStatus === 403) {
                 await endSession();
@@ -471,7 +471,7 @@ export function refreshAccessToken(): Promise<string> {
 /**
  * Foreground/startup refresh check: if the stored access token expires
  * within `thresholdSeconds` (or is already gone while a refresh token
- * exists), refresh it now. Offline failures are swallowed — the caller keeps
+ * exists), refresh it now. Offline failures are swallowed - the caller keeps
  * the existing session and the interceptor will retry on the next 401.
  * Returns the usable access token, or null when no refresh happened.
  */

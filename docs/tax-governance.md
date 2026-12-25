@@ -10,7 +10,7 @@ governed like data with an expiry date, not like constants.
 
 Every financial year's table set carries a `lastReviewed` date, exposed in the
 tax summary response and shown in the tax view. It is the date a maintainer
-last checked the tables against the enacted Finance Act for that year — not
+last checked the tables against the enacted Finance Act for that year - not
 the date the code last changed. If the date is older than the most recent
 Finance Act, treat the estimate as stale.
 
@@ -28,7 +28,7 @@ Finance Act, treat the estimate as stale.
 4. **Add or update regression cases** for the changed boundaries: rebate
    cliff and marginal relief, capital-gains exemption threshold, and at
    least one old-vs-new regime comparison where the regimes differ.
-5. **Check the estimator's disclaimers still match reality** — the summary is
+5. **Check the estimator's disclaimers still match reality** - the summary is
    a planning estimate, not filing advice, and says so.
 
 ## Sources
@@ -36,7 +36,7 @@ Finance Act, treat the estimate as stale.
 Review against primary sources: the Finance Act text and CBDT notifications
 for rates and thresholds, and the Income-tax Department's published slab
 tables for presentation. Review sites and news summaries are leads, not
-sources — if a number cannot be traced to the Act or a CBDT release, it does
+sources - if a number cannot be traced to the Act or a CBDT release, it does
 not go into the tables.
 
 ## When the review is overdue

@@ -81,7 +81,7 @@ Host these routes at `https://fynd.money` (wired in `frontend/src/App.tsx`):
 
 Security practices to declare:
 - **Data encrypted in transit**: Yes (HTTPS / TLS).
-- **Users can request data deletion**: Yes — in-app (`Settings → Account → Delete account`, OTP-verified) and via `https://fynd.money/delete-account` / `admin@fynd.money`.
+- **Users can request data deletion**: Yes - in-app (`Settings → Account → Delete account`, OTP-verified) and via `https://fynd.money/delete-account` / `admin@fynd.money`.
 - **Passwords & refresh tokens**: Hashed (bcrypt cost 12 for passwords; SHA-256 hashed rotating refresh tokens).
 - **Sensitive user credentials (AI BYOK keys, storage credentials)**: Encrypted at rest with AES-256-GCM (`ENCRYPTION_KEY`).
 

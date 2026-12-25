@@ -349,8 +349,8 @@ function KeyEditorDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="COMPACT">Compact (recommended — ~2.5K tokens via find_tools + call_tool)</SelectItem>
-                  <SelectItem value="FULL">Full (all 165 tools upfront — higher token use)</SelectItem>
+                  <SelectItem value="COMPACT">Compact (recommended - ~2.5K tokens via find_tools + call_tool)</SelectItem>
+                  <SelectItem value="FULL">Full (all 165 tools upfront - higher token use)</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-[11px] text-muted-foreground">
@@ -1111,7 +1111,7 @@ export function ConnectAiTab() {
               onClick={() => {
                 clearAudit.mutate(undefined, {
                   onSuccess: (res) => {
-                    toast.success(`Cleared ${res.deletedCount} MCP log${res.deletedCount === 1 ? '' : 's'} — a tombstone entry records the clear`);
+                    toast.success(`Cleared ${res.deletedCount} MCP log${res.deletedCount === 1 ? '' : 's'} - a tombstone entry records the clear`);
                     setClearConfirmOpen(false);
                   },
                   onError: () => toast.error('Could not clear MCP logs'),

@@ -35,7 +35,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
         // Allowlist, not denylist: JWT_SECRET also signs purpose-bound tokens
         // (google_state, google_exchange, mcp_oauth_req, mcp_google_ctx, delete
         // challenges, admin step-up). Any of those presented as a Bearer token
-        // must never become a session — several carry no user id, and an
+        // must never become a session - several carry no user id, and an
         // undefined id silently drops Prisma userId filters, exposing every
         // user's rows. Only a real access token with a user id passes.
         if (

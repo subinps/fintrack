@@ -1,5 +1,5 @@
 /**
- * Demo seed — safe for shared dev/demo databases.
+ * Demo seed - safe for shared dev/demo databases.
  *
  * Deletes ONLY the demo accounts (`demo@fynd.money` and `vijayan.demo@fynd.money`)
  * and recreates rich, realistic double-entry data synced with the latest schema
@@ -488,7 +488,7 @@ async function main() {
   await group('Insurance', 4, 2, { accounts: [expenseCats.Insurance] }, home);
 
   const living = await group('Everyday', 23, 1);
-  // Dynamic category lines — any new account created under food/groceries/subscriptions/entertainment is tracked automatically!
+  // Dynamic category lines - any new account created under food/groceries/subscriptions/entertainment is tracked automatically!
   await group('Food & Groceries', 14, 0, { categoryKeys: ['food', 'groceries'], rollover: true }, living);
   await group('Transport', 4, 1, { accounts: [expenseCats['Transport & Fuel']] }, living);
   await group('Shopping', 5, 2, { accounts: [expenseCats.Shopping], rollover: true }, living);

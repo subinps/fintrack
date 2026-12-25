@@ -249,7 +249,7 @@ export function utcDayStart(date: Date): Date {
 /**
  * StoredDate helpers. Transaction dates are stored pseudo-UTC: the UTC
  * fields ARE the user's wall-clock fields. Bucketing must read the stored
- * fields directly — applying a timezone conversion on top double-shifts
+ * fields directly - applying a timezone conversion on top double-shifts
  * evening transactions into the next day/month.
  */
 export function storedDateParts(stored: Date): { year: number; month: number; day: number } {
@@ -263,6 +263,6 @@ export function storedDayKey(stored: Date): string {
     const { year, month, day } = storedDateParts(stored);
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
-/** SQL expression for the stored month key — no AT TIME ZONE on stored dates. */
+/** SQL expression for the stored month key - no AT TIME ZONE on stored dates. */
 export const STORED_MONTH_SQL = `to_char(t."date", 'YYYY-MM')`;
 export const STORED_DAY_SQL = `to_char(t."date", 'YYYY-MM-DD')`;

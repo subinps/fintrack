@@ -25,7 +25,7 @@ export function PrivacyPage() {
             Privacy <em>policy.</em>
           </>
         }
-        lede="How fynd.money handles your financial ledger, mobile permissions, optional receipt storage, BYOK AI keys, and data deletion — whether you use fynd.money, self-host it, or stay fully offline."
+        lede="How fynd.money handles your financial ledger, mobile permissions, optional receipt storage, BYOK AI keys, and data deletion - whether you use fynd.money, self-host it, or stay fully offline."
         meta={
           <>
             <span className="ed-chip">Updated December 19, 2026</span>
@@ -92,7 +92,7 @@ export function PrivacyPage() {
           </p>
           <p className="ed-prose mt-3">
             Instance administrators using the <code>/admin</code> console can view operational metrics (signup counts,
-            system load, error rates, storage usage, and active session counts) — they do not have console access to
+            system load, error rates, storage usage, and active session counts) - they do not have console access to
             your transactions, amounts, categories, receipts, or AI chats.
           </p>
         </DocSection>
@@ -124,7 +124,7 @@ export function PrivacyPage() {
           <ul className="ed-prose list-disc space-y-2 pl-5">
             <li>You can export your complete ledger data as JSON at any time from Profile / Settings, or export reports as XLSX/CSV.</li>
             <li>Automated retention sweeps prune expired OTP codes, stale sessions, old audit logs, and trash according to server configuration.</li>
-            <li>You can permanently delete your hosted account and all associated records in-app or by email — see our{' '}
+            <li>You can permanently delete your hosted account and all associated records in-app or by email - see our{' '}
               <Link to="/delete-account" className="ed-link">
                 Account Deletion page
               </Link>{' '}

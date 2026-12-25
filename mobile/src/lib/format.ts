@@ -1,5 +1,25 @@
 import { formatPaise, minor, minorToDecimal, Paise } from './money';
 
+/** Humanize raw account or category subType slugs (`credit-card` -> `Credit card`). */
+export function humanizeSubType(subType?: string | null, fallback = ''): string {
+  const clean = (subType ?? '').trim();
+  if (!clean) return fallback;
+  const spaced = clean.replace(/[-_]+/g, ' ').toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Format a plan `YYYY-MM` key into a readable month and year (`December 2026`). */
+export function formatMonthKey(monthKey: string, locale = 'en-IN'): string {
+  const [yr, mo] = monthKey.split('-').map(Number);
+  if (Number.isFinite(yr) && Number.isFinite(mo) && mo >= 1 && mo <= 12) {
+    return new Date(yr, mo - 1, 1).toLocaleDateString(locale, {
+      month: 'long',
+      year: 'numeric',
+    });
+  }
+  return monthKey;
+}
+
 /**
  * Legacy formatting helpers kept for older screens. All API amounts are minor units (paise), so a
  * value goes straight into the BigInt formatter - no parseFloat, no divide-by-100 drift.

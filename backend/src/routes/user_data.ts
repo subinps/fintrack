@@ -517,7 +517,7 @@ router.post('/import', authenticateToken, strictLimiter, handleJsonUpload, async
         }
         const data = parsed.data;
 
-        // duplicate ids in the file would collapse in the remap maps — reject.
+        // duplicate ids in the file would collapse in the remap maps - reject.
         const accountIds = data.accounts.map((a) => a.id);
         if (new Set(accountIds).size !== accountIds.length) {
             return res.status(400).json({ error: 'Backup contains duplicate account ids.' });

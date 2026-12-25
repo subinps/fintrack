@@ -40,7 +40,7 @@ import {
   useRecurringSuggestions,
 } from '../src/hooks/useRecurring';
 import { transactionAmount, transactionKind, useGetAccounts, useGetTransaction } from '../src/hooks/useQueries';
-import { decimalToMinor, minor, Paise } from '../src/lib/money';
+import { decimalToMinor, formatPaise, minor, Paise } from '../src/lib/money';
 import { errorMessage, notify } from '../src/lib/notify';
 import { RuleEditorSheet } from '../src/features/recurring/RuleEditorSheet';
 
@@ -479,11 +479,7 @@ export default function RecurringScreen() {
                   height={152}
                   color={lowest < 0n ? colors.expense : colors.primary}
                   formatValue={(value) =>
-                    new Intl.NumberFormat(locale, {
-                      style: 'currency',
-                      currency,
-                      maximumFractionDigits: 0,
-                    }).format(value)
+                    formatPaise(minor(Math.round(value * 100)), { currency, locale, decimals: 0 })
                   }
                 />
               </Card>

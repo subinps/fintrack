@@ -520,14 +520,14 @@ function ImportWizard({ accountId, accounts, onDone }: { accountId: number; acco
                 <p>{overdraftWarning}</p>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={overdraftConfirmed} onChange={(event) => setOverdraftConfirmed(event.target.checked)} />
-                  Post anyway — the account may go below zero
+                  Post anyway - the account may go below zero
                 </label>
               </div>
             )}
             {largeRows.length > 0 && (
               <div role="alert" className="space-y-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
                 <p>
-                  {largeRows.length} row{largeRows.length === 1 ? '' : 's'} at or above ₹10,00,000 (highlighted below). Check them against the statement before importing — a misread column can post crore-scale entries.
+                  {largeRows.length} row{largeRows.length === 1 ? '' : 's'} at or above ₹10,00,000 (highlighted below). Check them against the statement before importing - a misread column can post crore-scale entries.
                 </p>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={largeConfirmed} onChange={(event) => setLargeConfirmed(event.target.checked)} />

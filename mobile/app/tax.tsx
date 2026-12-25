@@ -18,7 +18,7 @@ import {
 } from '../src/design-system';
 import { space } from '../src/design-system/tokens';
 import { useCapitalGains, useTaxSummary } from '../src/hooks/useFinance';
-import { decimalToMinor, formatPercent } from '../src/lib/money';
+import { decimalToMinor, formatPaise, formatPercent } from '../src/lib/money';
 
 export default function TaxScreen() {
   const router = useRouter();
@@ -26,10 +26,7 @@ export default function TaxScreen() {
   const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const tax = useTaxSummary();
   const gains = useCapitalGains();
-  const fmt = (paise: bigint) =>
-    new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(
-      Number(paise) / 100,
-    );
+  const fmt = (paise: bigint) => formatPaise(paise, { currency, locale, decimals: 0 });
 
   const data = tax.data;
   const estimated = decimalToMinor(data?.estimatedTax);

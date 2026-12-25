@@ -2,7 +2,7 @@
  * DB-backed regression tests for the 2026-12-19 auth hardening
  * (C2, H3, H4, M1, M2, M4, M5, M6, L1, L18). Follows the harness pattern;
  * requires a real test database (DATABASE_URL) and was NOT run in the
- * authoring sandbox — run with: node --import tsx --test tests/security-auth-db.test.ts
+ * authoring sandbox - run with: node --import tsx --test tests/security-auth-db.test.ts
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';

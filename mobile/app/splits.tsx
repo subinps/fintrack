@@ -34,7 +34,7 @@ import {
   useSplitGroups,
   useSplitInvites,
 } from '../src/hooks/useSplits';
-import { minor, Paise } from '../src/lib/money';
+import { formatPaise, minor, Paise } from '../src/lib/money';
 import { errorMessage, notify } from '../src/lib/notify';
 import { useAuth } from '../src/context/AuthContext';
 
@@ -346,12 +346,7 @@ export default function SplitsScreen() {
                       <Text variant="caption" tone="muted" numberOfLines={2}>
                         {group.memberCount} {group.memberCount === 1 ? 'person' : 'people'} ·{' '}
                         {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'} ·{' '}
-                        {new Intl.NumberFormat(locale, {
-                          style: 'currency',
-                          currency,
-                          maximumFractionDigits: 0,
-                        }).format(Number(minor(group.totalPaise)) / 100)}{' '}
-                        total
+                        {formatPaise(minor(group.totalPaise), { currency, locale, decimals: 0 })} total
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>

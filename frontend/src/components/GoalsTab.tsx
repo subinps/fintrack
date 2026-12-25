@@ -400,7 +400,7 @@ export function GoalsTab() {
         <section role="alert" className="panel px-6 py-10 text-center">
           <h2 className="text-[15px] font-semibold text-foreground">Couldn’t load your goals</h2>
           <p className="mx-auto mt-1 max-w-[420px] text-[12.5px] text-muted-foreground">
-            The goals list failed to load, so nothing here is missing — the request didn’t complete. Try again.
+            The goals list failed to load, so nothing here is missing - the request didn’t complete. Try again.
           </p>
           <Button size="sm" className="mt-4 pill-glow" onClick={() => void goalsQuery.refetch()} disabled={goalsQuery.isFetching}>
             {goalsQuery.isFetching ? 'Retrying…' : 'Try again'}

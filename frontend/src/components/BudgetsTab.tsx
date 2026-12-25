@@ -756,10 +756,10 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
                 Use a <span className="font-medium text-foreground">sub-line</span> to split one big budget into smaller caps without double-counting:
               </p>
               <div className="rounded-sm border border-border bg-background/70 px-3 py-2 font-mono text-[11.5px] leading-relaxed text-foreground">
-                <div>Food &amp; Dining <span className="text-muted-foreground">— ₹15,000 (or ₹0 to auto-sum)</span></div>
+                <div>Food &amp; Dining <span className="text-muted-foreground">- ₹15,000 (or ₹0 to auto-sum)</span></div>
                 <div className="ml-4 border-l-2 border-primary/35 pl-2.5 text-muted-foreground">
-                  <div><span className="text-foreground">Groceries</span> — ₹9,000</div>
-                  <div><span className="text-foreground">Dining Out</span> — ₹6,000</div>
+                  <div><span className="text-foreground">Groceries</span> - ₹9,000</div>
+                  <div><span className="text-foreground">Dining Out</span> - ₹6,000</div>
                 </div>
               </div>
               <p className="text-[11px]">

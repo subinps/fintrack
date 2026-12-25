@@ -92,7 +92,7 @@ function auditData(input: AuditEntryInput) {
 /**
  * Writes the audit row and THROWS on failure. Callers running inside a
  * $transaction pass their tx client so the action and its audit record commit
- * or roll back together — there is no crash window with an unaudited action.
+ * or roll back together - there is no crash window with an unaudited action.
  */
 export async function recordAdminAuditTx(client: AuditClient, input: AuditEntryInput): Promise<void> {
     await client.adminAuditLog.create({ data: auditData(input) as Record<string, unknown> });

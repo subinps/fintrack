@@ -14,7 +14,7 @@ const DISMISSED_VERSION_KEY = 'dismissed_update_version';
  * Launch-time update prompt (audit docs item 5): fetches the public
  * `GET /api/app/versions` once per launch and compares it with the running
  * build's version (`Constants.expoConfig.version`, the same source the
- * design screen shows). Server mode only — a local-mode ledger has no server
+ * design screen shows). Server mode only - a local-mode ledger has no server
  * to ask, and the check must never block or break startup, so every failure
  * is silent. A dismissed soft prompt stays dismissed for that version; a
  * below-minimum build is prompted on every launch.

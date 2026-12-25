@@ -198,7 +198,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
     if (!parsed.ok) return res.status(400).json(parsed.error);
     if (!(await assertAccountsOwned(req.user!.id, parsed.data.items))) return badRequest(res, 'One of the accounts does not belong to you', 'ACCOUNT_NOT_FOUND');
     // items created with a new budget get fresh ids, so a parentId here can
-    // only point at another budget's item — reject instead of persisting a corrupt tree.
+    // only point at another budget's item - reject instead of persisting a corrupt tree.
     if ((parsed.data.items ?? []).some((item) => item.parentId)) {
         return badRequest(res, 'Parent categories must belong to the same budget; add the parent first, then nest items under it', 'PARENT_NOT_FOUND');
     }

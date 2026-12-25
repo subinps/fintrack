@@ -17,7 +17,7 @@ export class LedgerError extends Error {
     }
 }
 
-/** ₹10 lakh in paise — at/above this, an explicit confirmation is required. */
+/** ₹10 lakh in paise - at/above this, an explicit confirmation is required. */
 export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
 export const MAX_LEDGER_LINES = 100;
 
@@ -134,7 +134,7 @@ export async function assertOverdraftConfirmed(
     opts: { excludeTransactionId?: number; status?: string } = {},
 ): Promise<{ accountId: number; accountName: string; balanceAfterPaise: string }[]> {
     if (opts.status === 'DRAFT' || opts.status === 'VOIDED') return [];
-    // A confirmed posting discards the warnings anyway — skip the balance
+    // A confirmed posting discards the warnings anyway - skip the balance
     // aggregates entirely (they are the quadratic term in bulk imports).
     if (confirmOverdraft === true) return [];
     const warnings = await overdraftWarnings(client, userId, lines, opts);
@@ -372,7 +372,7 @@ export async function updateTransaction(input: UpdateTransactionInput) {
         if (existing.status === 'VOIDED') {
             throw new LedgerError(409, 'TRANSACTION_VOIDED', 'A voided transaction cannot be edited. Restore it first.');
         }
-        // reconciled lines are proof against a bank statement — block edits
+        // reconciled lines are proof against a bank statement - block edits
         // that would change amount/account unless explicitly un-reconciling.
         const reconciledLines = existing.splits.filter((s) => s.reconciledAt != null || s.statementRunId != null);
         const statusChange = input.status !== undefined && input.status !== existing.status;

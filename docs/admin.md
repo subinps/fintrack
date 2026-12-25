@@ -24,11 +24,11 @@ There are three ways to create the first admin:
 
 Reading the panel needs nothing extra. Writing privileged state does: role changes, session revocation, account deletion, settings changes and a forced retention run all send `X-Admin-Step-Up`, and the response without it is `403 STEP_UP_REQUIRED`.
 
-The token comes from `POST /api/admin/step-up` with either the account password (if the admin has one) or a 6-digit code from `POST /api/admin/step-up/otp`. It is signed for that user id, expires after 5 minutes (`backend/src/lib/admin-stepup.ts`), and is never stored server side — the account's `lastStrongAuthAt` is what records the event. Every step-up is written to the audit log.
+The token comes from `POST /api/admin/step-up` with either the account password (if the admin has one) or a 6-digit code from `POST /api/admin/step-up/otp`. It is signed for that user id, expires after 5 minutes (`backend/src/lib/admin-stepup.ts`), and is never stored server side - the account's `lastStrongAuthAt` is what records the event. Every step-up is written to the audit log.
 
 ## What an admin can and cannot see
 
-Can see: account metadata (email, name, role, status, verification flag, whether a password is set, created/last-active timestamps, timezone), device/session rows (device label, IP, last active), counts of accounts, transactions, attachments, AI tool calls, and total attachment bytes — plus aggregate request metrics, storage totals and server health.
+Can see: account metadata (email, name, role, status, verification flag, whether a password is set, created/last-active timestamps, timezone), device/session rows (device label, IP, last active), counts of accounts, transactions, attachments, AI tool calls, and total attachment bytes - plus aggregate request metrics, storage totals and server health.
 
 Cannot see: transaction amounts, descriptions, categories, account names, budgets, splits, AI conversation content, attachment contents or any other financial record. The user detail endpoint selects only the columns above (`backend/src/routes/admin.ts`), and `backend/tests/admin-panel.test.ts` asserts that no hash, token or financial field appears in a user payload.
 
@@ -37,7 +37,7 @@ Cannot see: transaction amounts, descriptions, categories, account names, budget
 | Route | Purpose | Step-up |
 | --- | --- | --- |
 | `GET /api/admin/me` | Who am I, which step-up methods are available | no |
-| `POST /api/admin/step-up`, `/step-up/otp` | Mint a step-up token | — |
+| `POST /api/admin/step-up`, `/step-up/otp` | Mint a step-up token | - |
 | `GET /api/admin/dashboard/stats?days=` | Signups, DAU/WAU/MAU, platforms, storage, recent audit entries, plus a `today` block: signups, 5xx count and rate, p95, job-queue lag and AI tool calls for the last 24 hours | no |
 | `GET /api/admin/users` | Paged list: `page`, `pageSize`, `search`, `role`, `status`, `sort`, `order` | no |
 | `GET /api/admin/users/:id` | Metadata, counts and sessions for one account | no |
@@ -74,17 +74,17 @@ Stored as JSON rows in `SystemSetting` and cached for 10 seconds (`backend/src/l
 
 ## Audit trail
 
-Every privileged write goes through `recordAdminAudit` (`backend/src/lib/admin-audit.ts`) and lands in `AdminAuditLog`: actor id and email (denormalised so the trail survives a deletion), action, target type/id, a metadata object, IP and time. Writes are fire-and-forget with a logged warning on failure, so a broken audit table cannot block an emergency action — but that also means a failed write is only visible in the logs.
+Every privileged write goes through `recordAdminAudit` (`backend/src/lib/admin-audit.ts`) and lands in `AdminAuditLog`: actor id and email (denormalised so the trail survives a deletion), action, target type/id, a metadata object, IP and time. Writes are fire-and-forget with a logged warning on failure, so a broken audit table cannot block an emergency action - but that also means a failed write is only visible in the logs.
 
 Retention: 365 days by default, or `retention.auditDays` from the panel (30 to 3650).
 
 ## Request metrics
 
-Each request touches a `Map` and nothing else — no database write on the hot path (`backend/src/lib/admin-metrics.ts`). Every minute the pending buckets are flushed as rollup rows in `RequestMetricMinute`, keyed by minute, route **pattern** (`/api/users/:id`, not `/api/users/abc`), and status class; unknown routes collapse into `unmatched`, so cardinality is bounded. The traffic page reads those rows, so the numbers survive a restart; only the current, unflushed minute can lag by up to 60 seconds. Retention prunes them at `retention.metricsDays` (default 30, 1 to 365).
+Each request touches a `Map` and nothing else - no database write on the hot path (`backend/src/lib/admin-metrics.ts`). Every minute the pending buckets are flushed as rollup rows in `RequestMetricMinute`, keyed by minute, route **pattern** (`/api/users/:id`, not `/api/users/abc`), and status class; unknown routes collapse into `unmatched`, so cardinality is bounded. The traffic page reads those rows, so the numbers survive a restart; only the current, unflushed minute can lag by up to 60 seconds. Retention prunes them at `retention.metricsDays` (default 30, 1 to 365).
 
-The rollups are aggregate only: counts, error counts, total/max milliseconds and a fixed histogram over `LATENCY_BUCKETS_MS`. No IP, user id, query string or path parameter is stored, so the table cannot be used to reconstruct who did what. Latency percentiles are histogram estimates, not exact values — p95 comes from the bucket edges (5 ms … 5000 ms), which is why the panel reports `5000 ms` for anything slower than five seconds.
+The rollups are aggregate only: counts, error counts, total/max milliseconds and a fixed histogram over `LATENCY_BUCKETS_MS`. No IP, user id, query string or path parameter is stored, so the table cannot be used to reconstruct who did what. Latency percentiles are histogram estimates, not exact values - p95 comes from the bucket edges (5 ms … 5000 ms), which is why the panel reports `5000 ms` for anything slower than five seconds.
 
-The buffer and the flush job are per instance: two replicas each write their own rollups and the page sums them, which is correct — but a request's latency is only ever recorded by the replica that served it.
+The buffer and the flush job are per instance: two replicas each write their own rollups and the page sums them, which is correct - but a request's latency is only ever recorded by the replica that served it.
 
 ## Retention sweeps
 

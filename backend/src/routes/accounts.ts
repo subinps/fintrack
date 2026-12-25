@@ -442,7 +442,7 @@ router.post('/:id/hard-delete/send-otp', authenticateToken, otpSendLimiter, asyn
     }
 });
 
-// Delete account. Default: blocked (409) when the account has ledger splits —
+// Delete account. Default: blocked (409) when the account has ledger splits -
 // archive instead. ?mode=hard (or body.mode='hard') requires step-up + typing
 // the account name, voids (never deletes) its transactions in one DB
 // transaction, removes attachment files, and tombstones the account row so

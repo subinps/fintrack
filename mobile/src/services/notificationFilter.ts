@@ -6,7 +6,7 @@ export const NOTIFICATION_IGNORED_KEYWORDS_KEY = 'notification_ignored_keywords'
 
 /**
  * Sensitive/security keywords that are ALWAYS ignored before queueing, logging,
- * or sending anything to AI — even if the include-keyword filter is turned off
+ * or sending anything to AI - even if the include-keyword filter is turned off
  * or a message also contains payment words (e.g. a 3DS card OTP for a purchase).
  */
 export const DEFAULT_SAFETY_IGNORED_KEYWORDS: readonly string[] = [
@@ -374,7 +374,7 @@ export function findMatchingIgnoredKeyword(
  * 1. Never capture fynd.money's own notifications or explicitly ignored apps.
  * 2. Only selected (whitelisted) apps are ever captured.
  * 3. ALWAYS drop built-in safety keywords (OTP, CVV, PINs, passcodes, 2FA, etc.)
- *    before queuing, logging, or calling AI — never bypassed by include rules.
+ *    before queuing, logging, or calling AI - never bypassed by include rules.
  * 4. Drop any user-configured ignored keywords before queuing/logging/AI.
  * 5. Drop non-transaction junk (reminders, promos, failed alerts, mandate updates).
  * 6. When include keyword filtering is enabled and keywords are set, at least one must match.

@@ -13,8 +13,8 @@ export interface NetWorthTotals {
 }
 
 /**
- * Signed bucketing: a liability with a debit (positive) balance is overpaid —
- * money owed *to* the user — so it counts as an asset, and an asset with a
+ * Signed bucketing: a liability with a debit (positive) balance is overpaid -
+ * money owed *to* the user - so it counts as an asset, and an asset with a
  * credit (negative) balance counts as a liability. Never absolute values.
  */
 export const netWorthTotalsFromBalances = (accounts: { id: number; type: string }[], balances: Map<number, number>): NetWorthTotals => {

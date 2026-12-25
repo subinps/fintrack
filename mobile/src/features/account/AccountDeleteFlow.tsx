@@ -172,7 +172,7 @@ export function useAccountDeletion(onDone?: () => void) {
         />
         {isLocalMode ? (
           <Text variant="caption" tone="muted">
-            Local mode: typing the account name is the confirmation — there is no server password on this device.
+            Local mode: typing the account name is the confirmation - there is no server password on this device.
           </Text>
         ) : challengeToken ? (
           <TextField

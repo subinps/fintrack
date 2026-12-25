@@ -160,7 +160,7 @@ export default function ConnectAiScreen() {
       snackbar.show({
         message: res.maskedEmail
           ? `Verification code sent to ${res.maskedEmail}`
-          : 'Verification code emailed — check your inbox',
+          : 'Verification code emailed - check your inbox',
       });
     } catch (error) {
       const body = (error as { response?: { data?: { error?: string } } })?.response?.data;
@@ -334,9 +334,9 @@ export default function ConnectAiScreen() {
           </Card>
         </View>
         <NeedsServer
-          feature="MCP access"
-          title="External MCP needs a server"
-          body="Connect a server account to use Claude Desktop, Cursor, or ChatGPT with your ledger."
+          feature="AI app connectors"
+          title="External AI apps need a synced account"
+          body="Connect a server account to use Claude Desktop, Cursor, or ChatGPT with your accounts (advanced MCP connector)."
           actionLabel="Open Settings"
           actionIcon="settings-outline"
           onAction={() => router.push('/settings')}
@@ -347,7 +347,7 @@ export default function ConnectAiScreen() {
 
   return (
     <Screen
-      title="Connect AI"
+      title="Connect AI apps"
       refreshing={tokens.isRefetching || setup.isRefetching}
       onRefresh={() => {
         void Promise.all([tokens.refetch(), setup.refetch(), settings.refetch()]);
@@ -384,7 +384,7 @@ export default function ConnectAiScreen() {
 
       {setup.data ? (
         <View style={{ gap: space.xs }}>
-          <SectionHeader title="MCP server" />
+          <SectionHeader title="AI connector endpoint" hint="Model Context Protocol (advanced)" />
           <Card padding={0}>
             <ListItem
               title="Endpoint"
@@ -398,10 +398,10 @@ export default function ConnectAiScreen() {
                   variant="ghost"
                   size="sm"
                   icon="share-outline"
-                  onPress={() => void share(setup.data!.url, 'MCP endpoint')}
+                  onPress={() => void share(setup.data!.url, 'AI connector endpoint')}
                 />
               }
-              onPress={() => void share(setup.data!.url, 'MCP endpoint')}
+              onPress={() => void share(setup.data!.url, 'AI connector endpoint')}
             />
           </Card>
           <Text variant="caption" tone="muted" style={styles.sectionNote}>
@@ -511,7 +511,7 @@ export default function ConnectAiScreen() {
         visible={Boolean(created)}
         onClose={() => setCreated(null)}
         title="Copy token now"
-        description="Shown once — paste it into your MCP client."
+        description="Shown once - paste it into your MCP client."
       >
         {created ? (
           <View style={{ gap: space.md }}>

@@ -34,7 +34,7 @@ export function PageHeader({
           <span className="eyebrow">Net worth · this month</span>
           <InfoButton
             label="Overview"
-            summary="Your net worth, this month's cash flow, and key alerts — calculated automatically from your recorded transactions."
+            summary="Your net worth, this month's cash flow, and key alerts - calculated automatically from your recorded transactions."
             steps={PAGE_HELP.overview.steps}
             tip={PAGE_HELP.overview.tip}
             shortcut="?"
@@ -45,7 +45,7 @@ export function PageHeader({
           Your money, in one calm, honest view.
         </h1>
         <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-          All your accounts, debts, and this month&apos;s spending in one clear number — so every decision starts from real numbers.
+          All your accounts, debts, and this month&apos;s spending in one clear number - so every decision starts from real numbers.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -373,7 +373,7 @@ export function PulseGrid({
       />
       <PulseCard
         tone="save"
-        value={savingsRate === null ? '—' : formatPctCapped(savingsRate, 0).text}
+        value={savingsRate === null ? '-' : formatPctCapped(savingsRate, 0).text}
         change={savingsChange}
         series={rates}
         hint={savingsRate === null ? 'no income yet' : 'target 30%'}

@@ -82,15 +82,15 @@ export default function AiSafetySettingsScreen() {
         <View style={{ gap: space.sm }}>
           <ChoiceCard
             title="Save as Draft"
-            subtitle="Review drafted entries in Activity and tap Post to Ledger when ready."
+            subtitle="Review drafted entries in Activity and approve before they update balances."
             icon="document-text-outline"
             badge="Recommended"
             selected={writeMode === 'DRAFT'}
             onPress={() => void handleModeChange('DRAFT')}
           />
           <ChoiceCard
-            title="Post directly"
-            subtitle="Immediately update account balances as Completed transactions."
+            title="Save immediately"
+            subtitle="Immediately update account balances as completed entries."
             icon="checkmark-done-outline"
             selected={writeMode === 'DIRECT'}
             onPress={() => void handleModeChange('DIRECT')}

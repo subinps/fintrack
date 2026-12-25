@@ -538,7 +538,7 @@ function transactionPayload(data: TransactionInput) {
   };
 }
 
-/** True when the request never got a response (offline, DNS, timeout) — the outbox case. */
+/** True when the request never got a response (offline, DNS, timeout) - the outbox case. */
 function isNetworkFailure(error: unknown): boolean {
   const candidate = error as { response?: unknown; code?: string };
   if (candidate?.response) return false;

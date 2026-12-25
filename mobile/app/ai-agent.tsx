@@ -2064,7 +2064,7 @@ export default function AiAgentScreen() {
     setEngineConfig((prev) => (prev ? { ...prev, writeMode: nextMode } : prev));
     await setAiAgentPreferences({ writeMode: nextMode });
     snackbar.show({
-      message: nextMode === 'DIRECT' ? 'Switched to Direct post' : 'Switched to Draft mode',
+      message: nextMode === 'DIRECT' ? 'Switched to Save immediately' : 'Switched to Review drafts',
       tone: 'default',
     });
   }, [engineConfig?.writeMode, snackbar]);
@@ -2117,7 +2117,7 @@ export default function AiAgentScreen() {
                 numberOfLines={1}
               >
                 {engineInfo?.ready
-                  ? `${engineConfig?.writeMode === 'DIRECT' ? 'Direct post' : 'Draft mode'}${isLocalMode ? ' · Local' : ''}`
+                  ? `${engineConfig?.writeMode === 'DIRECT' ? 'Save immediately' : 'Review drafts'}${isLocalMode ? ' · Local' : ''}`
                   : 'Connect an AI key'}
               </Text>
             </View>
@@ -2235,7 +2235,7 @@ export default function AiAgentScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Toggle Draft or Direct post mode"
+            accessibilityLabel="Toggle review drafts or save immediately mode"
             onPress={() => {
               if (!engineInfo?.ready) {
                 router.push('/automation/engine-cloud');

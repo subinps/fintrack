@@ -189,7 +189,7 @@ export const FEATURE_HELP = {
     summary:
       'Track stocks, mutual funds, ETFs, crypto, gold, and bonds with unit counts, average buy price, and unrealized gain or loss.',
     bullets: [
-      'Buying an investment is a Transfer from your bank to the investment ledger — never counted as an expense.',
+      'Buying an investment is a Transfer from your bank to the investment ledger - never counted as an expense.',
       'Refresh prices on demand to compare current market value against cost basis.',
     ],
     tip: 'Recording unit counts accurately keeps FIFO capital gains inside Tax accurate automatically.',

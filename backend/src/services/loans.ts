@@ -263,7 +263,7 @@ export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
         }
 
         // Months paid comes from schedule dates (elapsed time since the loan's
-        // first ledger entry), not from principal repaid — early EMIs are
+        // first ledger entry), not from principal repaid - early EMIs are
         // interest-heavy and understate elapsed time.
         const start = firstSplitDate.get(account.id);
         let monthsPaid: number | null = null;

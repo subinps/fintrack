@@ -24,7 +24,7 @@ export default function LocalMigrationDialog() {
             notifyError(
                 errorMessage(
                     error,
-                    'The import did not finish. Your offline ledger is untouched — you can export it from Settings → Backups and import it there.',
+                    'The import did not finish. Your offline ledger is untouched - you can export it from Settings → Backups and import it there.',
                 ),
             );
         } finally {

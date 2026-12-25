@@ -6,8 +6,8 @@ import { logger } from './logger';
  *
  * Failures are keyed by (email, ip): an attacker spraying one victim's email
  * from their own address builds backoff for that pair only, so the legitimate
- * user signing in from elsewhere is not locked out. Backoff is progressive —
- * short delays first, growing with each further failure — rather than a hard
+ * user signing in from elsewhere is not locked out. Backoff is progressive -
+ * short delays first, growing with each further failure - rather than a hard
  * account lock. Storage is the LoginAttempt table, so counts survive restarts
  * and are shared across instances; the per-IP express limiter stays as the
  * outer bound.

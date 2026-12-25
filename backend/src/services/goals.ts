@@ -57,7 +57,7 @@ function buildGoalProgress(
             requiredMonthly = remaining > 0n ? (remaining + BigInt(monthsLeft) - 1n) / BigInt(monthsLeft) : 0n;
         }
         if (!done && monthsLeft === 0 && remaining > 0n) status = 'BEHIND';
-        // pace-based BEHIND — saving slower than required is behind now,
+        // pace-based BEHIND - saving slower than required is behind now,
         // not only in the deadline month. Goals younger than a month have no pace yet.
         if (!done && monthsLeft > 0 && requiredMonthly != null && requiredMonthly > 0n) {
             const ageMonths = Math.floor((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000));

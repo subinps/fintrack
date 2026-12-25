@@ -418,7 +418,7 @@ export const HUB_SCREENS: readonly HubScreenDef[] = [
     title: 'Connect AI apps',
     subtitle: 'Link Claude, ChatGPT or Muse (optional)',
     keywords: 'mcp oauth token api claude chatgpt muse cursor',
-    serverOnlyNote: 'Needs a synced account — tap to learn more',
+    serverOnlyNote: 'Needs a synced account - tap to learn more',
     route: '/connect-ai',
     icon: 'hardware-chip-outline',
     toneKey: 'info',

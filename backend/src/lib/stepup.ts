@@ -87,7 +87,7 @@ export interface StepUpVerification {
 
 /**
  * Verifies a step-up token for exactly this action and target. Single-use
- * tokens are claimed atomically here, so a replay — even a concurrent one —
+ * tokens are claimed atomically here, so a replay - even a concurrent one -
  * is rejected.
  */
 export async function verifyBoundStepUpToken(

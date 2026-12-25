@@ -1214,7 +1214,7 @@ export default function SetupModulesScreen() {
             label={
               isLastStep
                 ? isInitialSetup
-                  ? 'Finish & open fynd.money'
+                  ? 'Done & open fynd.money'
                   : 'Save preferences'
                 : 'Next step'
             }

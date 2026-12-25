@@ -665,7 +665,7 @@ export default function SplitGroupScreen() {
                       }}
                     >
                       <Text variant="eyebrow" tone="muted">
-                        BOOKS SYNC
+                        ACTIVITY SYNC
                       </Text>
                       <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
                         {actionEntries.length}
@@ -725,7 +725,7 @@ export default function SplitGroupScreen() {
                     }}
                   >
                     <Text variant="eyebrow" tone="muted">
-                      BOOKS SYNC
+                      ACTIVITY SYNC
                     </Text>
                     <Text variant="title" color={actionEntries.length > 0 ? colors.primary : colors.foreground}>
                       {actionEntries.length}

@@ -218,7 +218,7 @@ export interface BalanceSheetCore {
 
 /**
  * Signed balance-sheet core. Totals are signed sums, never absolute values: an
- * overpaid liability (debit balance — money owed *to* the user) is reclassified
+ * overpaid liability (debit balance - money owed *to* the user) is reclassified
  * as an asset, and an overdrawn asset (credit balance) as a liability, so the
  * sheet stays balanced and net worth moves the right way.
  */

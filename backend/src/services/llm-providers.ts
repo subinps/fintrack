@@ -560,7 +560,7 @@ function nvidiaAccountAccessError(status: number, triedModels: string[], upstrea
             : `model "${triedModels[0] ?? NVIDIA_DEFAULT_MODEL}"`;
     return new Error(
         `NVIDIA NIM returned ${status} for ${tried} (${upstreamError}). ` +
-            'NVIDIA lists models in its catalog that are not enabled for every account — ' +
+            'NVIDIA lists models in its catalog that are not enabled for every account - ' +
             'enable "Public API Endpoints" for your API key at build.nvidia.com/settings/api-keys, ' +
             'or pick a model your account can call via "Fetch models".',
     );

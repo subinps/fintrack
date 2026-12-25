@@ -389,7 +389,7 @@ router.post('/commit', authenticateToken, async (req: AuthRequest, res) => {
 
         const matchedRowIndexes = new Set<number>();
         if (mode === 'statement') {
-            // client-supplied matchSplitId is re-validated at commit — the
+            // client-supplied matchSplitId is re-validated at commit - the
             // split must belong to this account, be COMPLETED, and equal the row
             // amount (or sit within tolerance with confirmMatch). Anything else
             // imports as a new row instead of clearing the wrong split.

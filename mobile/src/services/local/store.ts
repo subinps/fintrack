@@ -575,7 +575,7 @@ export async function openEncryptedNativeDb(): Promise<NativeSqliteHandle> {
             return database;
         } catch {
             // DB exists on disk without matching SecureStore key (e.g. key store cleared):
-            // quarantine the unreadable file instead of deleting it — if the
+            // quarantine the unreadable file instead of deleting it - if the
             // key ever comes back (restore, keychain sync) the ledger is recoverable,
             // and the user is told via the recovery surface rather than finding an
             // empty ledger. Never fall back to plaintext storage.
@@ -806,8 +806,8 @@ export async function load(): Promise<Db> {
                     setRecoveryState({
                         kind: 'corrupt',
                         detail: restoredFromBackup
-                            ? 'The on-device ledger could not be read, so the last good backup was loaded. The unreadable data was kept aside — export it before continuing if you need it.'
-                            : 'The on-device ledger could not be read. The unreadable data was kept aside instead of being overwritten — export it, restore a backup, or start fresh.',
+                            ? 'The on-device ledger could not be read, so the last good backup was loaded. The unreadable data was kept aside - export it before continuing if you need it.'
+                            : 'The on-device ledger could not be read. The unreadable data was kept aside instead of being overwritten - export it, restore a backup, or start fresh.',
                         at: new Date().toISOString(),
                         quarantineKey,
                         hasBackup: restoredFromBackup,
@@ -845,7 +845,7 @@ export function persist(): Promise<void> {
             setRecoveryState({
                 kind: 'persist-failed',
                 detail:
-                    'Changes could not be saved on this device (storage may be full). Export a backup now — unsaved changes will be lost when the app closes.',
+                    'Changes could not be saved on this device (storage may be full). Export a backup now - unsaved changes will be lost when the app closes.',
                 at: new Date().toISOString(),
                 hasBackup: Boolean(lastGoodPayload),
             });
@@ -926,7 +926,7 @@ export async function restoreFromBackup(): Promise<boolean> {
 
 /**
  * Accept the current in-memory ledger (backup-restored or empty) as the new
- * starting point (M49 recovery action). The quarantined copy is kept — it is
+ * starting point (M49 recovery action). The quarantined copy is kept - it is
  * still the user's data and can be exported later.
  */
 export async function acknowledgeRecoveryStartFresh(): Promise<void> {
@@ -957,7 +957,7 @@ const MIN_SAFE_PAISE = BigInt(Number.MIN_SAFE_INTEGER);
  * are integer paise (`/^-?\d+$/` strings, safe-integer numbers, or bigints).
  * `"12.50"` and `"abc"` are errors here, never silently rounded or zeroed.
  * Amounts beyond the safe-integer range are rejected because the local store
- * keeps paise in JS numbers — accepting them would corrupt balances.
+ * keeps paise in JS numbers - accepting them would corrupt balances.
  */
 export function parseIntegerPaise(value: unknown): number {
     const reject = (): never => {
