@@ -13,7 +13,7 @@ export function scrollToHashTarget(hash: string): boolean {
   if (!id) return false;
   const target = document.getElementById(id);
   if (!target) return false;
-  target.scrollIntoView({ behavior: 'auto', block: 'start' });
+  target.scrollIntoView({ behavior: 'instant', block: 'start' });
   const heading =
     target instanceof HTMLHeadingElement
       ? target

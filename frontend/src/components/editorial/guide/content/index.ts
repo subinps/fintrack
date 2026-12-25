@@ -3,6 +3,7 @@ import { START_FEATURES } from './start';
 import { MONEY_FEATURES } from './money';
 import { BOOKS_FEATURES } from './books';
 import { AUTOMATE_FEATURES } from './automate';
+import { FINSCRIPT_FEATURES } from './finscript';
 import { TRUST_FEATURES } from './trust';
 
 export const GUIDE_GROUPS = [
@@ -22,6 +23,7 @@ export const GUIDE_FEATURES: GuideFeature[] = [
   ...MONEY_FEATURES.slice(1),
   ...BOOKS_FEATURES,
   ...AUTOMATE_FEATURES.filter((feature) => feature.group === 'Automate and AI'),
+  ...FINSCRIPT_FEATURES,
   ...AUTOMATE_FEATURES.filter((feature) => feature.group === 'On your phone'),
   ...TRUST_FEATURES,
 ];
