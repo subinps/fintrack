@@ -25,6 +25,9 @@ export const SPA_ROUTES: ReadonlySet<string> = new Set([
     '/welcome',
     '/api-docs',
     '/finscript',
+    '/guide',
+    '/docs',
+    '/faq',
 ]);
 
 /** Real pages that must never be indexed: auth flows and the admin panel. */
