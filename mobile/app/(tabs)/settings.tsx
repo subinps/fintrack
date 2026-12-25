@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Circle } from 'react-native-svg';
 import Animated, {
   FadeIn,
   useAnimatedStyle,
@@ -954,35 +953,30 @@ function SettingsScreenContent() {
       ]}
     >
       <SwipeDeck onSwipeRight={!isSearching ? swipePrevTab : undefined}>
-        {/* Curved gradient profile header card, soft ambient arcs + SVG avatar */}
+        {/* Floating 4-corner rounded gradient profile header card */}
         <View
           style={[
             styles.headerZone,
             {
               backgroundColor: colors.card,
-              borderColor: alpha(colors.primary, 0.2),
+              borderColor: alpha(colors.primary, 0.22),
+              marginHorizontal: sidePadding,
             },
           ]}
         >
           <LinearGradient
             colors={[
-              alpha(colors.primary, 0.26),
-              alpha(colors.info, 0.12),
-              alpha(colors.background, 0.2),
+              alpha(colors.primary, 0.22),
+              alpha(colors.info, 0.1),
+              alpha(colors.card, 0.96),
             ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
-          <View pointerEvents="none" style={styles.headerDecor}>
-            <Svg width="220" height="160" viewBox="0 0 220 160">
-              <Circle cx="192" cy="14" r="78" fill={colors.primary} opacity="0.11" />
-              <Circle cx="145" cy="-12" r="52" fill={colors.info} opacity="0.09" />
-            </Svg>
-          </View>
 
-          <View style={[styles.profileHeader, { paddingHorizontal: sidePadding }]}>
+          <View style={[styles.profileHeader, { paddingHorizontal: space.md }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change profile icon"
@@ -1055,7 +1049,7 @@ function SettingsScreenContent() {
           </View>
 
           {/* Search pill + sidebar toggle tucked neatly inside curved header */}
-          <View style={[styles.searchRow, { paddingHorizontal: sidePadding }]}>
+          <View style={[styles.searchRow, { paddingHorizontal: space.md }]}>
             {!isSearching && !forceHorizontalRail ? (
               <Pressable
                 accessibilityRole="button"
@@ -1369,15 +1363,11 @@ const styles = StyleSheet.create({
   },
   headerZone: {
     overflow: 'hidden',
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    borderBottomWidth: 1,
+    borderRadius: radius.xl,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    marginTop: space.xs,
     marginBottom: space.xs,
-  },
-  headerDecor: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
   },
   profileHeader: {
     flexDirection: 'row',
