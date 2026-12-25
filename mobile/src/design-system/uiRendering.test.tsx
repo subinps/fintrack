@@ -881,9 +881,21 @@ describe('UI rendering and native interaction components', () => {
   });
 
   it('controls FloatingAiButton visibility across routes and navigates to /ai-agent on tap', async () => {
+    // Only Home keeps the floating AI orb; tabs with their own FAB and dense screens hide it.
     expect(shouldShowFloatingAi('/', true, false)).toBe(true);
-    expect(shouldShowFloatingAi('/transactions', true, false)).toBe(true);
-    expect(shouldShowFloatingAi('/settings', true, false)).toBe(true);
+    expect(shouldShowFloatingAi('/', true, false, true)).toBe(false);
+    expect(shouldShowFloatingAi('/transactions', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/accounts', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/investments', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/debts', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/plan', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/settings', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/splits', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/recurring', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/reports', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/analytics', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/trash', true, false)).toBe(false);
+    expect(shouldShowFloatingAi('/notifications', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/settings/data-backup', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/reconcile', true, false)).toBe(false);
     expect(shouldShowFloatingAi('/ai-agent', true, false)).toBe(false);

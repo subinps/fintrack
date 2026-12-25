@@ -11,6 +11,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from './ThemeProvider';
 import { Text } from './Text';
+import { useKeyboardMetrics } from './KeyboardScrollContext';
 import { hit, motion, radius, space } from './tokens';
 import { impactHaptic, selectionHaptic } from '../lib/haptics';
 
@@ -23,25 +24,30 @@ export interface FabAction {
   tone?: string;
 }
 
-/** Extended FAB. Sits above the tab bar, 56px tall, primary filled. */
+/** Extended FAB. Sits above the tab bar, 56px tall, primary filled. Hides while typing or searching. */
 export function Fab({
   label,
   icon = 'add',
   onPress,
   style,
   tone,
+  hidden = false,
 }: {
   label: string;
   icon?: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
   style?: object;
   tone?: string;
+  hidden?: boolean;
 }) {
   const { colors, shadow, reduceMotion } = useTheme();
+  const { keyboardTopY } = useKeyboardMetrics(true);
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
+
+  if (hidden || keyboardTopY !== null) return null;
 
   return (
     <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(200).easing(EASE_OUT_FN)} style={style}>

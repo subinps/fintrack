@@ -1,9 +1,8 @@
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
   FadeInDown,
@@ -35,23 +34,71 @@ const HIDDEN_PREFIXES = [
   '/reconcile',
   '/import',
   '/receipts',
-  '/settings/',
-  '/splits/',
-  '/goals/',
-  '/budgets/',
+  '/settings',
+  '/splits',
+  '/goals',
+  '/budgets',
+  '/transactions',
+  '/accounts',
+  '/investments',
+  '/debts',
+  '/plan',
+  '/recurring',
+  '/reports',
+  '/analytics',
+  '/trash',
+  '/notifications',
+  '/widgets',
+  '/tax',
 ];
 
-const TAB_ROUTES_WITH_RIGHT_FAB = new Set(['transactions', 'accounts', 'investments', 'debts']);
+const suppressTokens = new Set<symbol>();
+const suppressListeners = new Set<() => void>();
 
-export function shouldShowFloatingAi(pathname: string, isSignedIn: boolean, keyboardOpen: boolean): boolean {
-  if (!isSignedIn || keyboardOpen) return false;
+function notifySuppressListeners() {
+  suppressListeners.forEach((listener) => listener());
+}
+
+function subscribeFloatingSuppress(listener: () => void) {
+  suppressListeners.add(listener);
+  return () => {
+    suppressListeners.delete(listener);
+  };
+}
+
+export function isFloatingActionsSuppressed(): boolean {
+  return suppressTokens.size > 0;
+}
+
+export function useSuppressFloatingActions(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const token = Symbol('floating-suppress');
+    suppressTokens.add(token);
+    notifySuppressListeners();
+    return () => {
+      suppressTokens.delete(token);
+      notifySuppressListeners();
+    };
+  }, [active]);
+}
+
+export function shouldShowFloatingAi(
+  pathname: string,
+  isSignedIn: boolean,
+  keyboardOpen: boolean,
+  suppressed = false,
+): boolean {
+  if (!isSignedIn || keyboardOpen || suppressed) return false;
   if (!pathname || pathname === '/index') return false;
   return !HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 /**
- * Floating fynd.money AI launcher rendered cleanly inside the root Shell so the assistant is
- * one tap away from any non-form screen while avoiding tab bars, keyboards, and existing FABs.
+ * Floating fynd.money AI launcher rendered cleanly inside the root Shell.
+ * Strictly enforces at most one floating action per screen: hidden on tabs
+ * that already carry an Add/Action FAB, on content-dense Plan/Hub/tool routes,
+ * while searching, and while the keyboard is visible.
  */
 export function FloatingAiButton() {
   const router = useRouter();
@@ -62,6 +109,11 @@ export function FloatingAiButton() {
   const { colors, shadow, reduceMotion, density, screenWidth } = useTheme();
   const isSignedIn = Boolean(token || isLocalMode);
   const { keyboardTopY } = useKeyboardMetrics(isSignedIn);
+  const suppressed = useSyncExternalStore(
+    subscribeFloatingSuppress,
+    isFloatingActionsSuppressed,
+    isFloatingActionsSuppressed,
+  );
   const chatSnapshot = useSyncExternalStore(
     subscribeActiveChat,
     getActiveChatSnapshot,
@@ -70,11 +122,9 @@ export function FloatingAiButton() {
   const isAiRunning = Boolean(chatSnapshot.inFlightChatId);
   const scale = useSharedValue(1);
 
-  const visible = shouldShowFloatingAi(pathname, isSignedIn, keyboardTopY !== null);
+  const visible = shouldShowFloatingAi(pathname, isSignedIn, keyboardTopY !== null, suppressed);
   const segmentList = segments as readonly string[];
   const inTabs = segmentList[0] === '(tabs)';
-  const activeTabSegment = inTabs ? String(segmentList[1] ?? 'index') : '';
-  const alignLeft = inTabs && TAB_ROUTES_WITH_RIGHT_FAB.has(activeTabSegment);
 
   const bottomOffset = useMemo(() => {
     const safeBottom = Math.max(insets.bottom, space.xs + 2);
@@ -98,8 +148,8 @@ export function FloatingAiButton() {
       pointerEvents="box-none"
       style={[
         styles.anchor,
-        alignLeft ? { left: space.lg } : { right: space.lg },
         {
+          right: space.lg,
           bottom: bottomOffset,
         },
       ]}
