@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
 import { FyndMark } from '@/components/system/FyndLogo';
@@ -12,6 +12,23 @@ export function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
     const [loading, setLoading] = useState(false);
     const [submitted, setSubmitted] = useState(false);
+    const [smtpConfigured, setSmtpConfigured] = useState<boolean>(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        api.get('/auth/capabilities')
+            .then((res) => {
+                if (!cancelled && typeof res.data?.smtpConfigured === 'boolean') {
+                    setSmtpConfigured(res.data.smtpConfigured);
+                }
+            })
+            .catch(() => {
+                // Keep default UI when capabilities cannot be fetched.
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     const sendReset = async () => {
         setLoading(true);
@@ -48,7 +65,21 @@ export function ForgotPasswordPage() {
                     </span>
                 </div>
 
-                {submitted ? (
+                {!smtpConfigured ? (
+                    <div className="space-y-4">
+                        <h1 className="text-xl font-semibold tracking-[-0.02em]">Email reset unavailable</h1>
+                        <p className="text-[13px] leading-relaxed text-muted-foreground">
+                            This server does not have email (SMTP) configured, so password reset links cannot be sent. Ask the server admin to reset your password, or run{' '}
+                            <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[12px] text-foreground">
+                                node scripts/reset-password.mjs &lt;email&gt; &lt;new-password&gt;
+                            </code>{' '}
+                            inside the backend container.
+                        </p>
+                        <Button asChild className="h-11 w-full">
+                            <Link to="/login">Back to sign in</Link>
+                        </Button>
+                    </div>
+                ) : submitted ? (
                     <div className="text-center">
                         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10">
                             <CheckCircle2 className="h-6 w-6 text-primary" aria-hidden="true" />

@@ -37,6 +37,7 @@ COPY --from=backend-build --chown=node:node /app/backend/dist ./dist
 COPY --from=backend-build --chown=node:node /app/backend/node_modules ./node_modules
 COPY --from=backend-build --chown=node:node /app/backend/package*.json ./
 COPY --from=backend-build --chown=node:node /app/backend/prisma ./prisma
+COPY --chown=node:node backend/scripts ./scripts
 
 # Copy frontend build to public folder served by backend
 COPY --from=frontend-build --chown=node:node /app/frontend/dist ./public

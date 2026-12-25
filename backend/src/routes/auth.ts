@@ -10,11 +10,17 @@ import {
     assertSignupAllowed,
     findOrCreateGoogleUser,
     findUserByEmail,
+    getEffectiveSignupMode,
     getSignupMode,
     isSignupAllowed,
     normalizeEmail,
     SignupDisabledError,
 } from '../lib/auth-users';
+import {
+    getAuthCapabilities,
+    isEmailVerificationRequired,
+    isSmtpConfigured,
+} from '../lib/auth-capabilities';
 import { DeleteOtpError, generateDeleteAccountOtpChallenge, maskEmailAddress, OtpChallengePurpose, verifyDeleteAccountOtpChallenge } from '../lib/delete-otp';
 import { cleanIpDisplay, extractClientIp, parseSessionDeviceName } from '../lib/session-device';
 import { resetUserFinancialData } from '../lib/reset-user-data';
@@ -155,13 +161,24 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
         // Hash first (cost 12) so existing and new addresses cost the same work.
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        // Uniform response: whether the email is new, already registered,
-        // or Google-only, the caller sees the same 201 and the same message.
-        // The distinguishing guidance travels by email to the address owner.
-        const uniformMessage = 'If this email can be registered, a verification mail is on its way.';
+        const smtpConfigured = isSmtpConfigured();
+        const signupMode = await getEffectiveSignupMode();
+        const requiresVerification = isEmailVerificationRequired(signupMode);
+
+        // Uniform response when email verification is active so callers cannot
+        // distinguish new, existing, or Google-only email addresses.
+        const uniformMessage = smtpConfigured
+            ? 'If this email can be registered, a verification mail is on its way.'
+            : 'If this email can be registered, an account has been created.';
         const existingUser = await findUserByEmail(email);
 
         if (existingUser) {
+            if (!smtpConfigured) {
+                return res.status(201).json({
+                    message: uniformMessage,
+                    requiresVerification,
+                });
+            }
             if (!existingUser.hasPassword) {
                 const setupToken = crypto.randomBytes(32).toString('hex');
                 await prisma.user.update({
@@ -209,9 +226,12 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
         }
 
         // Create user. Only sha256(token) is stored; the raw token exists
-        // solely in the emailed link.
-        const verificationToken = crypto.randomBytes(32).toString('hex');
-        const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+        // solely in the emailed link. Self-host deployments without SMTP
+        // (and non-open signup) auto-verify so the owner can sign in right away.
+        const verificationToken = requiresVerification ? crypto.randomBytes(32).toString('hex') : null;
+        const verificationTokenExpiry = requiresVerification
+            ? new Date(Date.now() + 24 * 60 * 60 * 1000)
+            : null;
 
         const user = await prisma.user.create({
             data: {
@@ -221,35 +241,44 @@ router.post('/register', emailSendLimiter, authLimiter, async (req, res) => {
                 hasPassword: true,
                 timezone: normalizeTimeZone(timezone),
                 signupSource: signupSource ?? null,
-                verificationToken: hashToken(verificationToken),
+                verificationToken: verificationToken ? hashToken(verificationToken) : null,
                 verificationTokenExpiry,
-                isVerified: false
+                isVerified: !requiresVerification,
             },
         });
 
-        // Send Verification Email
         await maybeBootstrapAdmin(user.id, user.email, req);
-        const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
 
-        const emailHtml = renderAuthEmail({
-            badge: 'Email verification',
-            preheader: 'Confirm your email address to activate your fynd.money account.',
-            title: 'Verify your email address',
-            greeting: `Hi ${name},`,
-            paragraphs: [
-                'Thanks for getting started with fynd.money. Confirm your email address below to activate your account and sync your ledger across devices.',
-            ],
-            buttonText: 'Verify Email Address',
-            buttonUrl: verificationLink,
-            expiryNotice: 'This verification link expires in 24 hours.',
-        });
+        if (requiresVerification && smtpConfigured && verificationToken) {
+            const verificationLink = `${apiOrigin(req)}/api/auth/verify?token=${verificationToken}`;
 
-        // A mail outage must not undo a successful sign-up: the user can resend later.
-        // The queue retries delivery; a failure here never fails the request.
-        await queueEmail(email, 'Verify your fynd.money email address', emailHtml);
+            const emailHtml = renderAuthEmail({
+                badge: 'Email verification',
+                preheader: 'Confirm your email address to activate your fynd.money account.',
+                title: 'Verify your email address',
+                greeting: `Hi ${name},`,
+                paragraphs: [
+                    'Thanks for getting started with fynd.money. Confirm your email address below to activate your account and sync your ledger across devices.',
+                ],
+                buttonText: 'Verify Email Address',
+                buttonUrl: verificationLink,
+                expiryNotice: 'This verification link expires in 24 hours.',
+            });
 
+            // A mail outage must not undo a successful sign-up: the user can resend later.
+            // The queue retries delivery; a failure here never fails the request.
+            await queueEmail(email, 'Verify your fynd.money email address', emailHtml);
+        }
 
-        res.status(201).json({ message: uniformMessage });
+        if (!requiresVerification) {
+            return res.status(201).json({
+                message: 'Account created. You can sign in now.',
+                requiresVerification: false,
+                autoVerified: true,
+            });
+        }
+
+        res.status(201).json({ message: uniformMessage, requiresVerification: true });
     } catch (error) {
         if (error instanceof SignupDisabledError) {
             return res.status(error.statusCode).json({ error: error.message, code: error.code });
@@ -361,6 +390,12 @@ router.post('/login', authLimiter, async (req, res) => {
         }
 
         if (!user.isVerified) {
+            if (!isSmtpConfigured()) {
+                return res.status(403).json({
+                    error: 'This account is not verified yet and email (SMTP) is not configured on this server. Ask the server admin to verify your account in the admin panel.',
+                    code: 'EMAIL_NOT_VERIFIED',
+                });
+            }
             recordLoginFailure(fallbackKey);
             await recordLoginFailureDb(accountKey, clientIp);
             // Correct password, unverified mailbox: resend the verification
@@ -478,15 +513,22 @@ function googleExtraOrigins(req: express.Request): string[] {
     return [requestOrigin(req), apiOrigin(req), webOrigin(req)].filter((origin): origin is string => Boolean(origin));
 }
 
+router.get('/capabilities', async (_req, res) => {
+    const capabilities = await getAuthCapabilities();
+    res.json(capabilities);
+});
+
 router.get('/google/status', async (_req, res) => {
-    const clientId = process.env.GOOGLE_CLIENT_ID || '';
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-    const signupAllowed = await isSignupAllowed().catch(() => true);
+    const capabilities = await getAuthCapabilities();
     res.json({
-        enabled: Boolean(clientId && clientSecret),
-        idTokenEnabled: Boolean(clientId),
-        signupAllowed,
-        signupMode: getSignupMode(),
+        enabled: capabilities.googleEnabled,
+        idTokenEnabled: capabilities.googleIdTokenEnabled,
+        signupAllowed: capabilities.signupAllowed,
+        signupMode: capabilities.signupMode,
+        smtpConfigured: capabilities.smtpConfigured,
+        emailVerificationRequired: capabilities.emailVerificationRequired,
+        passwordResetAvailable: capabilities.passwordResetAvailable,
+        emailOtpAvailable: capabilities.emailOtpAvailable,
     });
 });
 
@@ -749,6 +791,12 @@ router.post('/google', authLimiter, async (req, res) => {
 
 // Resend Verification Email
 router.post('/resend-verification', emailSendLimiter, authLimiter, async (req, res) => {
+    if (!isSmtpConfigured()) {
+        return res.status(503).json({
+            error: 'Email service (SMTP) is not configured on this server. Accounts can be verified from the admin panel or via EMAIL_VERIFICATION_REQUIRED=false.',
+            code: 'SMTP_NOT_CONFIGURED',
+        });
+    }
     const genericMessage =
         'If an unverified account exists for that email address, a verification link has been sent.';
     try {
@@ -1489,6 +1537,12 @@ router.post('/request-password-setup', emailSendLimiter, authLimiter, async (req
 
 // Forgot Password
 router.post('/forgot-password', emailSendLimiter, authLimiter, async (req, res) => {
+    if (!isSmtpConfigured()) {
+        return res.status(503).json({
+            error: 'Password reset by email is disabled because SMTP is not configured on this server. Ask the server admin or run node scripts/reset-password.mjs.',
+            code: 'SMTP_NOT_CONFIGURED',
+        });
+    }
     try {
         const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
         const user = rawEmail.trim() ? await findUserByEmail(rawEmail) : null;

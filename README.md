@@ -88,12 +88,33 @@ Money is stored as **integer paise** everywhere (`amountPaise`, `balancePaise`).
 
 ## Quick start (self-hosting locally)
 
+### Option A: One-command Docker Compose (recommended)
+
+No SMTP, Google OAuth, Redis, or cloud storage is required.
+
+```bash
+cp .env.selfhost.example .env
+# Edit .env with strong values for POSTGRES_PASSWORD, JWT_SECRET, and ENCRYPTION_KEY
+# (generate random keys with: openssl rand -hex 32)
+docker compose up -d --build
+```
+
+Open `http://localhost:3000`, create the first account (auto-verified and promoted to admin), and sign right in. Signup closes automatically afterwards because `ALLOW_SIGNUP=first-user`.
+
+If you forget your password without SMTP configured, reset it directly inside the container:
+
+```bash
+docker compose exec app node scripts/reset-password.mjs you@example.com "new-strong-password"
+```
+
+### Option B: Manual local setup
+
 ### Prerequisites
 
 - Node.js 20+ and npm 10+
 - PostgreSQL 15+
-- SMTP server (required in `NODE_ENV=production`; optional in dev, or use MailHog/Mailpit on `127.0.0.1:1025`)
-- Optional: Docker for single-container deployment
+- Optional: SMTP server (when omitted in `first-user`/`closed` mode, new accounts auto-verify and sensitive actions confirm with your password instead of email OTP; hosted multi-user deployments should set `SMTP_REQUIRED=true`)
+- Optional: Google OAuth (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`), Cloudflare R2, or local Mailpit/MailHog for testing emails
 
 ### 1. Database
 

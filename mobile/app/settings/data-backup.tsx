@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as FileSystem from 'expo-file-system';
@@ -40,6 +40,28 @@ export default function DataBackupSettingsScreen() {
 
   const { data: user, refetch: refetchUser } = useGetUser();
   const hasPassword = user?.hasPassword !== false;
+  const [emailOtpAvailable, setEmailOtpAvailable] = useState(true);
+
+  useEffect(() => {
+    if (isLocalMode) {
+      setEmailOtpAvailable(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get('/auth/capabilities', { timeout: 5000 })
+      .then((res) => {
+        if (cancelled) return;
+        const avail = res.data?.emailOtpAvailable ?? res.data?.smtpConfigured;
+        if (typeof avail === 'boolean') setEmailOtpAvailable(avail);
+      })
+      .catch(() => {
+        // Keep existing default when unreachable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLocalMode]);
   const resetData = useResetData();
   const sendResetOtp = useSendResetDataOtp();
   const sendDeleteOtp = useSendDeleteAccountOtp();
@@ -389,11 +411,12 @@ export default function DataBackupSettingsScreen() {
         visible={showResetSheet}
         onClose={() => setShowResetSheet(false)}
         title="Reset all financial data"
-        description={`Deletes every account, transaction, budget, goal, and split group while keeping your login active. Verify with ${hasPassword ? 'your password or an email OTP' : 'an email OTP'}.`}
+        description={`Deletes every account, transaction, budget, goal, and split group while keeping your login active. Verify with ${hasPassword ? (emailOtpAvailable ? 'your password or an email OTP' : 'your password') : 'an email OTP'}.`}
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
           <SensitiveActionAuthFields
             hasPassword={hasPassword}
+            emailOtpAvailable={emailOtpAvailable}
             email={user?.email}
             method={resetAuthMethod}
             onMethodChange={(next) => {
@@ -431,11 +454,12 @@ export default function DataBackupSettingsScreen() {
         visible={showDeleteSheet}
         onClose={() => setShowDeleteSheet(false)}
         title="Delete account permanently"
-        description={`Permanently deletes your login, sessions, accounts, and every transaction. This cannot be undone. Export a backup first if you want to keep a copy. Verify with ${hasPassword ? 'your password or an email OTP' : `an email OTP sent to ${user?.email ?? 'your email'}`}.`}
+        description={`Permanently deletes your login, sessions, accounts, and every transaction. This cannot be undone. Export a backup first if you want to keep a copy. Verify with ${hasPassword ? (emailOtpAvailable ? 'your password or an email OTP' : 'your password') : `an email OTP sent to ${user?.email ?? 'your email'}`}.`}
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
           <SensitiveActionAuthFields
             hasPassword={hasPassword}
+            emailOtpAvailable={emailOtpAvailable}
             email={user?.email}
             method={deleteAuthMethod}
             onMethodChange={(next) => {
@@ -474,6 +498,7 @@ export default function DataBackupSettingsScreen() {
 
 function SensitiveActionAuthFields({
   hasPassword,
+  emailOtpAvailable = true,
   email,
   method,
   onMethodChange,
@@ -493,6 +518,7 @@ function SensitiveActionAuthFields({
   onCancel,
 }: {
   hasPassword: boolean;
+  emailOtpAvailable?: boolean;
   email?: string;
   method: 'password' | 'otp';
   onMethodChange: (next: 'password' | 'otp') => void;
@@ -514,7 +540,7 @@ function SensitiveActionAuthFields({
   const { colors } = useTheme();
   return (
     <View style={{ gap: space.md }}>
-      {hasPassword ? (
+      {hasPassword && emailOtpAvailable ? (
         <SegmentedControl
           dense
           accessibilityLabel="Verification method"
@@ -525,13 +551,15 @@ function SensitiveActionAuthFields({
           value={method}
           onChange={onMethodChange}
         />
-      ) : (
+      ) : !hasPassword ? (
         <Text variant="caption" tone="muted">
-          Signed in via Google with no password set - verify via email OTP, or create a password in Account Settings.
+          {emailOtpAvailable
+            ? 'Signed in via Google with no password set. Verify via email OTP, or create a password in Account Settings.'
+            : 'Email (SMTP) is not configured on this server. Create a password in Account Settings first to confirm this action.'}
         </Text>
-      )}
+      ) : null}
 
-      {method === 'password' && hasPassword ? (
+      {(method === 'password' || !emailOtpAvailable) && hasPassword ? (
         <>
           <TextField
             label="Current password"

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -320,7 +320,23 @@ export default function WelcomeScreen() {
   const scrollRef = useRef<Animated.ScrollView>(null);
   const [page, setPage] = useState(0);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(true);
   const [showServerDialog, setShowServerDialog] = useState(false);
+
+  const loadCapabilities = useCallback(async () => {
+    try {
+      const res = await api.get('/auth/capabilities', { timeout: 5000 });
+      if (typeof res.data?.googleEnabled === 'boolean') {
+        setGoogleEnabled(res.data.googleEnabled);
+      }
+    } catch {
+      // Keep default button visible if the server cannot be reached yet.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCapabilities();
+  }, [loadCapabilities]);
   const [customUrl, setCustomUrl] = useState(api.defaults.baseURL || '');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
@@ -372,6 +388,7 @@ export default function WelcomeScreen() {
     try {
       await setApiBaseUrl(customUrl || null);
       setShowServerDialog(false);
+      void loadCapabilities();
       snackbar.show({ message: 'Server URL saved', tone: 'income' });
     } catch (err: unknown) {
       snackbar.show({
@@ -591,15 +608,17 @@ export default function WelcomeScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: space.sm }}
         >
-          <Button
-            label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
-            icon="logo-google"
-            size="lg"
-            fullWidth
-            loading={googleLoading}
-            disabled={googleLoading}
-            onPress={() => void handleGoogleSignIn()}
-          />
+          {googleEnabled ? (
+            <Button
+              label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+              icon="logo-google"
+              size="lg"
+              fullWidth
+              loading={googleLoading}
+              disabled={googleLoading}
+              onPress={() => void handleGoogleSignIn()}
+            />
+          ) : null}
 
           <View style={styles.twoCol}>
             <View style={styles.dockHalf}>

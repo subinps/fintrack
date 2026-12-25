@@ -80,6 +80,7 @@ export function LoginPage() {
     const [authError, setAuthError] = useState<string | null>(null);
     const [shake, setShake] = useState(false);
     const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
+    const [smtpConfigured, setSmtpConfigured] = useState<boolean>(true);
     const [waveActive, setWaveActive] = useState(false);
     const [waveDirection, setWaveDirection] = useState<WaveDirection>('toRegister');
     const pendingModeRef = useRef<boolean | null>(null);
@@ -114,9 +115,13 @@ export function LoginPage() {
 
     useEffect(() => {
         let cancelled = false;
-        api.get('/auth/google/status')
+        api.get('/auth/capabilities')
             .then((res) => {
-                if (!cancelled) setGoogleEnabled(Boolean(res.data?.enabled));
+                if (cancelled) return;
+                setGoogleEnabled(Boolean(res.data?.googleEnabled));
+                if (typeof res.data?.smtpConfigured === 'boolean') {
+                    setSmtpConfigured(res.data.smtpConfigured);
+                }
             })
             .catch(() => {
                 if (!cancelled) setGoogleEnabled(false);
@@ -231,9 +236,14 @@ export function LoginPage() {
 
             if (isLogin) {
                 login(res.data.accessToken, res.data.refreshToken, res.data.user);
+            } else if (res.data?.requiresVerification === false) {
+                // Self-host deployments without SMTP auto-verify non-open signups
+                // so the owner can sign straight in without email delivery.
+                toast.success(res.data?.message || 'Account created. You can sign in now.');
+                setPassword('');
+                switchAuthMode(true);
             } else {
-                // Register answers 201 {message} only — guidance is emailed
-                // to the account owner; there is no user object to read.
+                // Register answers 201 {message} only when verification is active.
                 toast.success(res.data?.message || 'Check your email to verify your account.');
                 navigate('/verify-email', { state: { email: email.trim() } });
             }
@@ -254,9 +264,9 @@ export function LoginPage() {
             triggerShake();
             setAuthError(errorMessage);
 
-            if (isLogin && error.response?.status === 401) {
+            if (isLogin && error.response?.status === 401 && smtpConfigured) {
                 setShowResendVerification(true);
-                setPasswordSetupEmail(email.trim());
+                if (googleEnabled) setPasswordSetupEmail(email.trim());
             }
 
             toast.error(errorMessage);
@@ -486,7 +496,7 @@ export function LoginPage() {
                                 >
                                     <div className="flex items-center justify-between">
                                         <Label htmlFor="password" className="text-xs font-medium text-foreground">Password</Label>
-                                        {isLogin && (
+                                        {isLogin && smtpConfigured && (
                                             <Link
                                                 to="/forgot-password"
                                                 className="inline-flex min-h-[28px] items-center px-1 text-xs font-medium text-primary transition-colors hover:text-primary/80"

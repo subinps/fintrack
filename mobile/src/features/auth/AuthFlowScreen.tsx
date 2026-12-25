@@ -41,6 +41,8 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
   const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(true);
+  const [smtpConfigured, setSmtpConfigured] = useState(true);
   const [passwordSetupEmail, setPasswordSetupEmail] = useState<string | null>(null);
   const [sendingSetup, setSendingSetup] = useState(false);
   const [setupSent, setSetupSent] = useState(false);
@@ -65,12 +67,23 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
 
   const isLogin = mode === 'login';
 
+  const refreshCapabilities = useCallback(async () => {
+    try {
+      const res = await api.get('/auth/capabilities', { timeout: 5000 });
+      if (typeof res.data?.googleEnabled === 'boolean') setGoogleEnabled(res.data.googleEnabled);
+      if (typeof res.data?.smtpConfigured === 'boolean') setSmtpConfigured(res.data.smtpConfigured);
+    } catch {
+      // Keep defaults when offline or pointing at an older server.
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const savedUrl = await SecureStore.getItemAsync('custom_api_url');
       setCustomUrl(savedUrl || api.defaults.baseURL || '');
     })();
-  }, []);
+    void refreshCapabilities();
+  }, [refreshCapabilities]);
 
   useEffect(() => {
     const backAction = () => {
@@ -134,6 +147,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
       return;
     }
     setShowSettings(false);
+    void refreshCapabilities();
     showAlert('Saved', 'Server URL updated. Restart the app if the connection still fails.');
   };
 
@@ -261,13 +275,19 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
 
     setLoading(true);
     try {
-      await api.post('/auth/register', {
+      const res = await api.post('/auth/register', {
         name: name.trim(),
         email,
         password,
         timezone: detectDeviceTimeZone(),
       });
-      setRegisterSuccess(true);
+      if (res.data?.requiresVerification === false) {
+        showAlert('Account created', res.data?.message || 'You can sign in now with your email and password.');
+        setPassword('');
+        setMode('login');
+      } else {
+        setRegisterSuccess(true);
+      }
     } catch (error: any) {
       const code = error.response?.data?.code;
       const message = errorMessage(error, 'Could not create the account');
@@ -617,18 +637,20 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
             onPress={() => void (isLogin ? handleLogin() : handleSignUp())}
           />
 
-          <Button
-            label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
-            variant="outline"
-            size="lg"
-            fullWidth
-            icon="logo-google"
-            loading={googleLoading}
-            disabled={loading || googleLoading}
-            onPress={() => void handleGoogleAuth()}
-          />
+          {googleEnabled ? (
+            <Button
+              label={googleLoading ? 'Connecting Google…' : 'Continue with Google'}
+              variant="outline"
+              size="lg"
+              fullWidth
+              icon="logo-google"
+              loading={googleLoading}
+              disabled={loading || googleLoading}
+              onPress={() => void handleGoogleAuth()}
+            />
+          ) : null}
 
-          {isLogin ? (
+          {isLogin && smtpConfigured ? (
             <Pressable
               accessibilityRole="link"
               accessibilityLabel="Forgot password"

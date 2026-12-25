@@ -28,18 +28,21 @@ export function getSignupMode(raw: string | undefined = process.env.ALLOW_SIGNUP
     return 'first-user';
 }
 
+export async function getEffectiveSignupMode(): Promise<SignupMode> {
+    const override = await getSignupModeSetting();
+    return override ?? getSignupMode();
+}
+
 export async function isSignupAllowed(): Promise<boolean> {
     // The admin panel can override the environment default at runtime.
-    const override = await getSignupModeSetting();
-    const mode = override ?? getSignupMode();
+    const mode = await getEffectiveSignupMode();
     if (mode === 'closed') return false;
     if (mode === 'open') return true;
     return (await prisma.user.count()) === 0;
 }
 
 export async function assertSignupAllowed(): Promise<void> {
-    const override = await getSignupModeSetting();
-    const mode = override ?? getSignupMode();
+    const mode = await getEffectiveSignupMode();
     if (mode === 'open') return;
     if (mode === 'first-user' && (await prisma.user.count()) === 0) return;
     throw new SignupDisabledError(

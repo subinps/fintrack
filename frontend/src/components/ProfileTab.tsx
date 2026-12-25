@@ -344,6 +344,15 @@ export function ProfileTab({
       return res.data;
     },
   });
+  const { data: authCapabilities } = useQuery<{ smtpConfigured?: boolean; emailOtpAvailable?: boolean }>({
+    queryKey: ['auth-capabilities'],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const res = await api.get('/auth/capabilities');
+      return res.data;
+    },
+  });
+  const emailOtpAvailable = authCapabilities?.emailOtpAvailable ?? authCapabilities?.smtpConfigured ?? true;
   const hasPassword = accountInfo?.hasPassword !== false;
   const googleConnected = Boolean(accountInfo?.googleConnected ?? user?.googleConnected);
   const currentTimezone = accountInfo?.timezone ?? user?.timezone ?? 'Asia/Kolkata';
@@ -1649,6 +1658,7 @@ export function ProfileTab({
               idPrefix="reset"
               email={user.email}
               hasPassword={hasPassword}
+              emailOtpAvailable={emailOtpAvailable}
               method={resetAuthMethod}
               onMethodChange={(next) => {
                 setResetAuthMethod(next);
@@ -1707,7 +1717,7 @@ export function ProfileTab({
             <AlertDialogTitle>Delete your account permanently?</AlertDialogTitle>
             <AlertDialogDescription>
               This cannot be undone. Every record, session, and credential will be erased permanently. Verify with{' '}
-              {hasPassword ? 'your password or an email OTP' : 'an email OTP'} and type{' '}
+              {hasPassword ? (emailOtpAvailable ? 'your password or an email OTP' : 'your password') : 'an email OTP'} and type{' '}
               <span className="font-mono font-semibold text-foreground">DELETE</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1716,6 +1726,7 @@ export function ProfileTab({
               idPrefix="delete"
               email={user.email}
               hasPassword={hasPassword}
+              emailOtpAvailable={emailOtpAvailable}
               method={deleteAuthMethod}
               onMethodChange={(next) => {
                 setDeleteAuthMethod(next);
@@ -1776,6 +1787,7 @@ function SensitiveVerificationBlock({
   idPrefix,
   email,
   hasPassword,
+  emailOtpAvailable = true,
   method,
   onMethodChange,
   password,
@@ -1792,6 +1804,7 @@ function SensitiveVerificationBlock({
   idPrefix: string;
   email: string;
   hasPassword: boolean;
+  emailOtpAvailable?: boolean;
   method: 'password' | 'otp';
   onMethodChange: (next: 'password' | 'otp') => void;
   password: string;
@@ -1807,7 +1820,7 @@ function SensitiveVerificationBlock({
 }) {
   return (
     <div className="space-y-3">
-      {hasPassword ? (
+      {hasPassword && emailOtpAvailable ? (
         <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface/60 p-1">
           <button
             type="button"
@@ -1832,13 +1845,15 @@ function SensitiveVerificationBlock({
             Email OTP
           </button>
         </div>
-      ) : (
+      ) : !hasPassword ? (
         <p className="rounded-lg border border-border bg-surface/60 px-3 py-2 text-xs text-muted-foreground">
-          Signed in via Google with no password set - verify via email OTP, or create a password in Account & Security.
+          {emailOtpAvailable
+            ? 'Signed in via Google with no password set. Verify via email OTP, or create a password in Account & Security.'
+            : 'Email (SMTP) is not configured on this server. Create a password in Account & Security first to confirm this action.'}
         </p>
-      )}
+      ) : null}
 
-      {method === 'password' && hasPassword ? (
+      {(method === 'password' || !emailOtpAvailable) && hasPassword ? (
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-password`}>Current password</Label>
           <Input

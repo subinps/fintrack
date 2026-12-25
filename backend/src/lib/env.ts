@@ -1,4 +1,6 @@
 import { logger } from './logger';
+import { getSignupMode } from './auth-users';
+import { isEmailVerificationRequired, isSmtpConfigured, isSmtpRequiredInProd } from './auth-capabilities';
 
 export interface EnvValidationResult {
     ok: boolean;
@@ -74,14 +76,25 @@ export function validateRuntimeEnv(options?: { requireSmtpInProd?: boolean }): E
         }
     }
 
-    if (options?.requireSmtpInProd !== false) {
-        const missingSmtp = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'].filter((key) => !process.env[key]);
-        if (missingSmtp.length > 0) {
-            if (isProd) {
-                errors.push(`Missing required environment variables: ${missingSmtp.join(', ')}`);
-            } else {
-                warnings.push(`SMTP is not configured (${missingSmtp.join(', ')}): verification and reset emails will not be sent.`);
-            }
+    const requireSmtp = options?.requireSmtpInProd ?? isSmtpRequiredInProd();
+    const smtpConfigured = isSmtpConfigured();
+    if (!smtpConfigured) {
+        if (isProd && requireSmtp) {
+            errors.push('Missing required environment variable: SMTP_HOST (SMTP_REQUIRED=true)');
+        } else {
+            const signupMode = getSignupMode();
+            const verifyRequired = isEmailVerificationRequired(signupMode);
+            warnings.push(
+                verifyRequired
+                    ? 'SMTP is not configured: outbound emails, password resets, and email OTP are disabled. Because ALLOW_SIGNUP=open, new signups remain unverified unless you configure SMTP or set EMAIL_VERIFICATION_REQUIRED=false.'
+                    : 'SMTP is not configured: outbound emails, password resets, and email OTP are disabled. New accounts auto-verify and sensitive actions use your password.',
+            );
+        }
+    } else if (process.env.SMTP_USER?.trim() && !process.env.SMTP_PASS?.trim()) {
+        if (isProd && requireSmtp) {
+            errors.push('Missing required environment variable: SMTP_PASS (SMTP_USER is set)');
+        } else {
+            warnings.push('SMTP_USER is set without SMTP_PASS; authenticated SMTP relays will fail to send mail.');
         }
     }
 
