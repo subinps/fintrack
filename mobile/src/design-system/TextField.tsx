@@ -112,6 +112,10 @@ export const TextField = React.memo(
       rest.keyboardType === 'decimal-pad' ||
       rest.keyboardType === 'numeric' ||
       rest.keyboardType === 'number-pad';
+    // Email addresses must never be autocorrected, spellchecked or
+    // capitalised: tester runs on a Hindi keyboard turned demo@fynd.money
+    // into transliterated text and blocked sign-in.
+    const isEmail = rest.keyboardType === 'email-address';
 
     const borderColor = error ? colors.expense : focused ? colors.primary : bare ? 'transparent' : colors.border;
     const inputStyle = useMemo(() => {
@@ -160,9 +164,9 @@ export const TextField = React.memo(
             ref={mergeInputRef}
             // Omit autoCorrect on TYPE_CLASS_NUMBER fields so ReactTextInputManager does not OR text-class
             // TYPE_TEXT_FLAG_NO_SUGGESTIONS onto numeric InputType; keep autoCapitalize="none" to clear CAP_SENTENCES.
-            autoCorrect={isNumeric ? undefined : rest.autoCorrect}
-            spellCheck={isNumeric ? false : rest.spellCheck}
-            autoCapitalize={isNumeric ? 'none' : rest.autoCapitalize}
+            autoCorrect={isNumeric ? undefined : isEmail ? false : rest.autoCorrect}
+            spellCheck={isNumeric || isEmail ? false : rest.spellCheck}
+            autoCapitalize={isNumeric || isEmail ? 'none' : rest.autoCapitalize}
             autoComplete={isNumeric ? 'off' : rest.autoComplete}
             importantForAutofill={rest.importantForAutofill ?? (rest.textContentType ? 'auto' : 'no')}
             disableFullscreenUI={rest.disableFullscreenUI ?? true}
@@ -203,10 +207,14 @@ export const TextField = React.memo(
               accessibilityRole="button"
               accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
               accessibilityState={{ selected: revealed }}
-              hitSlop={10}
+              hitSlop={8}
               onPress={() => setRevealed((prev) => !prev)}
               style={({ pressed }) => ({
-                padding: 4,
+                width: 44,
+                height: 44,
+                marginRight: -space.sm,
+                alignItems: 'center',
+                justifyContent: 'center',
                 opacity: pressed ? 0.65 : 1,
               })}
             >

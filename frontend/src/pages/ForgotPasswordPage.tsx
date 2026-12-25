@@ -89,6 +89,9 @@ export function ForgotPasswordPage() {
                                     <Input
                                         id="email"
                                         type="email"
+                                        autoCorrect="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
                                         autoComplete="email"
                                         placeholder="you@example.com"
                                         value={email}
