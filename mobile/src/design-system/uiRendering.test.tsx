@@ -1430,7 +1430,7 @@ describe('UI rendering and native interaction components', () => {
     }
   });
 
-  it('Hub Explore keeps search, switcher, and category rail anchored across touch switches', async () => {
+  it('Hub Explore uses calm grouped lists and expands More tools without leaving Explore', async () => {
     const authSpy = jest.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       token: null,
       isLoading: false,
@@ -1448,20 +1448,20 @@ describe('UI rendering and native interaction components', () => {
       await waitFor(() => {
         expect(getByText('Shared groups & splits')).toBeTruthy();
         expect(getByText('Reports')).toBeTruthy();
+        expect(queryByText('Smart rules')).toBeNull();
       });
 
-      // Touch a category filter pill — anchored controls remain mounted while body narrows.
-      fireEvent.press(getByText(/^Shared ·/));
+      // Expand the collapsed More tools group in place.
+      fireEvent.press(getByText(/^More tools \(/));
       await waitFor(() => {
         expect(getByLabelText('Search settings and tools')).toBeTruthy();
         expect(getByLabelText('Explore or Settings')).toBeTruthy();
-        expect(getByText('Shared groups & splits')).toBeTruthy();
-        expect(queryByText('Reports')).toBeNull();
+        expect(getByText('Smart rules')).toBeTruthy();
       });
 
-      // Restore all tools.
-      fireEvent.press(getByText(/^All ·/));
-      await waitFor(() => expect(getByText('Reports')).toBeTruthy());
+      // Collapse again.
+      fireEvent.press(getByText('Hide extra tools'));
+      await waitFor(() => expect(queryByText('Smart rules')).toBeNull());
     } finally {
       authSpy.mockRestore();
     }
