@@ -3466,7 +3466,7 @@ const styles = StyleSheet.create({
   chatContent: {
     paddingHorizontal: space.lg,
     paddingTop: space.sm,
-    paddingBottom: space.lg,
+    paddingBottom: 96,
     gap: space.md,
   },
   emptyChatContent: {

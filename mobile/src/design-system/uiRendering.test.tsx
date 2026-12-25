@@ -11,7 +11,7 @@ import { SnackbarProvider } from './Snackbar';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
-import { Fab } from './Fab';
+import { Fab, FabMenu } from './Fab';
 import { ListItem } from './ListItem';
 import { Money } from './Money';
 import { ProgressBar } from './Progress';
@@ -24,7 +24,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { Sheet } from './Sheet';
 import { AccountPickerSheet } from '../components/AccountPickerSheet';
 import { ReceiptPreviewModal } from '../components/ReceiptPreviewModal';
-import { FloatingAiButton, shouldShowFloatingAi } from '../components/FloatingAiButton';
+import { FloatingAiButton, shouldShowFloatingAi, useSuppressFloatingActions } from '../components/FloatingAiButton';
 import * as AuthContextModule from '../context/AuthContext';
 import { AlertProvider } from '../context/AlertContext';
 import { SwipeDeck } from './SwipeDeck';
@@ -33,7 +33,7 @@ import { isParentSwipeLocked, lockParentSwipe } from './swipeCoordinator';
 import { setHapticsEnabled, selectionHaptic, impactHaptic } from '../lib/haptics';
 import { EntryScreen } from '../features/transaction/EntryScreen';
 import CustomAlert from '../components/CustomAlert';
-import { COLORS, resolveSelectedIcon, space, typeScale } from './tokens';
+import { COLORS, floatingClearance, resolveSelectedIcon, space, typeScale } from './tokens';
 import { useDeleteTransaction } from '../hooks/useQueries';
 import { computeScaledFontMetrics } from './Text';
 import { ChartBars, ChartLine, ChartPillHistogram, ChartRingsRow } from './Charts';
@@ -920,6 +920,50 @@ describe('UI rendering and native interaction components', () => {
     } finally {
       authSpy.mockRestore();
     }
+  });
+
+  it('hides Fab and FabMenu when floating actions are suppressed while searching or typing', async () => {
+    function Harness({ searching }: { searching: boolean }) {
+      useSuppressFloatingActions(searching);
+      return (
+        <>
+          <Fab label="Add entry" onPress={() => {}} />
+          <FabMenu
+            label="Quick add"
+            actions={[{ label: 'Expense', icon: 'remove-outline', onPress: () => {} }]}
+          />
+        </>
+      );
+    }
+
+    const { queryByRole, rerender } = wrap(<Harness searching={false} />);
+    await waitFor(() => {
+      expect(queryByRole('button', { name: 'Add entry' })).toBeTruthy();
+      expect(queryByRole('button', { name: 'Quick add' })).toBeTruthy();
+    });
+
+    rerender(
+      <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+          <ThemeProvider>
+            <SnackbarProvider>
+              <AlertProvider>
+                <PortalHost />
+                <Harness searching />
+              </AlertProvider>
+            </SnackbarProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>,
+    );
+
+    await waitFor(() => {
+      expect(queryByRole('button', { name: 'Add entry' })).toBeNull();
+      expect(queryByRole('button', { name: 'Quick add' })).toBeNull();
+    });
+
+    expect(floatingClearance.stack).toBeGreaterThanOrEqual(96);
+    expect(floatingClearance.tab).toBeGreaterThanOrEqual(96);
   });
 
   it('renders SwipeableRow with rowKey recycling and Sheet with modal accessibility', async () => {

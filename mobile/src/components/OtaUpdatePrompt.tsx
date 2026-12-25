@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, useTheme } from '../design-system';
@@ -73,12 +73,12 @@ export function OtaUpdatePrompt() {
 
   return (
     <Animated.View
-      entering={reduceMotion ? undefined : FadeInDown.duration(220).easing(Easing.out(Easing.cubic))}
-      exiting={reduceMotion ? undefined : FadeOutDown.duration(160)}
+      entering={reduceMotion ? undefined : FadeInUp.duration(220).easing(Easing.out(Easing.cubic))}
+      exiting={reduceMotion ? undefined : FadeOutUp.duration(160)}
       pointerEvents="box-none"
       style={[
         styles.container,
-        { bottom: Math.max(insets.bottom, space.sm) + 74 },
+        { top: Math.max(insets.top, space.sm) + space.xs },
       ]}
     >
       <View

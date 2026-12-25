@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -14,6 +14,7 @@ import { Text } from './Text';
 import { useKeyboardMetrics } from './KeyboardScrollContext';
 import { hit, motion, radius, space } from './tokens';
 import { impactHaptic, selectionHaptic } from '../lib/haptics';
+import { isFloatingActionsSuppressed, subscribeFloatingSuppress } from '../lib/floatingActions';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 
@@ -42,12 +43,17 @@ export function Fab({
 }) {
   const { colors, shadow, reduceMotion } = useTheme();
   const { keyboardTopY } = useKeyboardMetrics(true);
+  const suppressed = useSyncExternalStore(
+    subscribeFloatingSuppress,
+    isFloatingActionsSuppressed,
+    isFloatingActionsSuppressed,
+  );
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
-  if (hidden || keyboardTopY !== null) return null;
+  if (hidden || suppressed || keyboardTopY !== null) return null;
 
   return (
     <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(200).easing(EASE_OUT_FN)} style={style}>
@@ -83,17 +89,25 @@ export function Fab({
   );
 }
 
-/** FAB that fans out into actions - the "quick add" entry point on Home. */
+/** FAB that fans out into actions - the "quick add" entry point. Hides while typing or searching. */
 export function FabMenu({
   label,
   actions,
   style,
+  hidden = false,
 }: {
   label: string;
   actions: FabAction[];
   style?: object;
+  hidden?: boolean;
 }) {
   const { colors, shadow, reduceMotion } = useTheme();
+  const { keyboardTopY } = useKeyboardMetrics(true);
+  const suppressed = useSyncExternalStore(
+    subscribeFloatingSuppress,
+    isFloatingActionsSuppressed,
+    isFloatingActionsSuppressed,
+  );
   const [open, setOpen] = useState(false);
   const fabScale = useSharedValue(1);
   const rotateDeg = useSharedValue(0);
@@ -104,6 +118,8 @@ export function FabMenu({
   const iconRotateStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotateDeg.value}deg` }],
   }));
+
+  if (hidden || suppressed || keyboardTopY !== null) return null;
 
   const toggleMenu = () => {
     void impactHaptic();
@@ -150,7 +166,11 @@ export function FabMenu({
                     {action.label}
                   </Text>
                   <View style={[styles.miniIcon, { backgroundColor: action.tone ?? colors.primarySoft }]}>
-                    <Ionicons name={action.icon} size={16} color={colors.onPrimary} />
+                    <Ionicons
+                      name={action.icon}
+                      size={16}
+                      color={action.tone ? colors.onPrimary : colors.primaryStrong}
+                    />
                   </View>
                 </Pressable>
               </Animated.View>

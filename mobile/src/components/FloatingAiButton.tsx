@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter, useSegments } from 'expo-router';
@@ -15,8 +15,15 @@ import { useKeyboardMetrics, useTheme } from '../design-system';
 import { alpha, motion, space } from '../design-system/tokens';
 import { useAuth } from '../context/AuthContext';
 import { selectionHaptic } from '../lib/haptics';
+import {
+  isFloatingActionsSuppressed,
+  subscribeFloatingSuppress,
+  useSuppressFloatingActions,
+} from '../lib/floatingActions';
 import { AiMark } from './AiMark';
 import { getActiveChatSnapshot, subscribeActiveChat } from '../services/activeAiChat';
+
+export { useSuppressFloatingActions };
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 
@@ -51,37 +58,6 @@ const HIDDEN_PREFIXES = [
   '/widgets',
   '/tax',
 ];
-
-const suppressTokens = new Set<symbol>();
-const suppressListeners = new Set<() => void>();
-
-function notifySuppressListeners() {
-  suppressListeners.forEach((listener) => listener());
-}
-
-function subscribeFloatingSuppress(listener: () => void) {
-  suppressListeners.add(listener);
-  return () => {
-    suppressListeners.delete(listener);
-  };
-}
-
-export function isFloatingActionsSuppressed(): boolean {
-  return suppressTokens.size > 0;
-}
-
-export function useSuppressFloatingActions(active: boolean) {
-  useEffect(() => {
-    if (!active) return;
-    const token = Symbol('floating-suppress');
-    suppressTokens.add(token);
-    notifySuppressListeners();
-    return () => {
-      suppressTokens.delete(token);
-      notifySuppressListeners();
-    };
-  }, [active]);
-}
 
 export function shouldShowFloatingAi(
   pathname: string,
