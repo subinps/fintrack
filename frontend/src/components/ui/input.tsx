@@ -9,7 +9,8 @@ export interface InputProps extends React.ComponentProps<"input"> {
 }
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, hidePasswordToggle = false, ...props }, ref) => {
+  ({ className, type, hidePasswordToggle = false, autoCorrect, autoCapitalize, spellCheck, ...props }, ref) => {
+    const isEmail = type === "email"
     const [revealed, setRevealed] = React.useState(false)
     const isPassword = type === "password"
     const showToggle = isPassword && !hidePasswordToggle
@@ -18,6 +19,9 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const inputEl = (
       <input
         type={effectiveType}
+        autoCorrect={autoCorrect ?? (isEmail ? "off" : undefined)}
+        autoCapitalize={autoCapitalize ?? (isEmail ? "none" : undefined)}
+        spellCheck={spellCheck ?? (isEmail ? false : undefined)}
         className={cn(
           "flex h-11 w-full rounded-control border border-input bg-card px-3 py-2 text-base text-foreground sm:h-10 sm:text-sm",
           "transition-[border-color,box-shadow] duration-150",

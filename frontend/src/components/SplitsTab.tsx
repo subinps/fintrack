@@ -542,6 +542,9 @@ function CreateGroupDialog({
                   </div>
                   <Input
                     type="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     value={row.email}
                     onChange={(event) => updateRow(index, { email: event.target.value })}
                     placeholder="Email for a fynd.money invite (optional)"
@@ -3050,6 +3053,9 @@ function GroupDetailView({ groupId, onBack }: { groupId: string; onBack: () => v
                 <div className="flex gap-2">
                   <Input
                     type="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     value={inviteEmail}
                     onChange={(event) => setInviteEmail(event.target.value)}
                     onKeyDown={(event) => {
@@ -3980,6 +3986,9 @@ function EditMemberDialog({
               <Input
                 id="edit-member-email"
                 type="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="friend@example.com"

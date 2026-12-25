@@ -423,6 +423,16 @@ describe('UI rendering and native interaction components', () => {
     expect(input.props.disableFullscreenUI).toBe(true);
   });
 
+  it('disables autocorrect, spellcheck and capitalisation on email TextFields', () => {
+    const { getByPlaceholderText } = wrap(
+      <TextField label="Email" placeholder="name@example.com" keyboardType="email-address" />,
+    );
+    const input = getByPlaceholderText('name@example.com');
+    expect(input.props.autoCorrect).toBe(false);
+    expect(input.props.spellCheck).toBe(false);
+    expect(input.props.autoCapitalize).toBe('none');
+  });
+
   it('scrolls a focused TextField above the virtual keyboard when hidden underneath it', async () => {
     const originalMeasure = View.prototype.measureInWindow;
     View.prototype.measureInWindow = function (cb: (x: number, y: number, w: number, h: number) => void) {

@@ -461,6 +461,9 @@ export function LoginPage() {
                                             id="email"
                                             name="email"
                                             type="email"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
                                             autoComplete="email"
                                             inputMode="email"
                                             placeholder="you@example.com"
