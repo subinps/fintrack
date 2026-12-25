@@ -153,7 +153,7 @@ export default function EditAccountScreen() {
 
       <View style={{ gap: space.sm }}>
         <SectionHeader title="Type" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           {TYPES.map((entry) => (
             <Chip
               key={entry}
@@ -166,7 +166,7 @@ export default function EditAccountScreen() {
               }}
             />
           ))}
-        </ScrollView>
+        </View>
       </View>
 
       <View style={{ gap: space.sm }}>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Card,
@@ -107,11 +107,11 @@ export default function ChartOfAccountsScreen() {
       onRefresh={() => void refetch()}
       headerExtra={
         <View style={{ gap: space.md }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
             {TYPES.map((entry) => (
               <Chip key={entry} label={LABELS[entry]} selected={entry === type} onPress={() => setType(entry)} />
             ))}
-          </ScrollView>
+          </View>
           <TextField
             value={query}
             onChangeText={setQuery}

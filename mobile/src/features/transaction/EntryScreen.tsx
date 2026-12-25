@@ -1168,7 +1168,7 @@ export function EntryScreen({
             scrollEventThrottle={16}
             contentContainerStyle={[
               styles.content,
-              extraPaddingBottom > 0 ? { paddingBottom: space.xl + extraPaddingBottom } : null,
+              { paddingBottom: space.giant + extraPaddingBottom },
             ]}
             keyboardShouldPersistTaps="always"
             showsVerticalScrollIndicator={false}
@@ -1390,12 +1390,7 @@ export function EntryScreen({
                       onPress={() => openPicker('from')}
                     />
                     {simpleFromMeta.quick.length > 0 ? (
-                      <ScrollView
-                        horizontal
-                        keyboardShouldPersistTaps="always"
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.chipRow}
-                      >
+                      <View style={styles.chipWrap}>
                         {simpleFromMeta.quick.map((acc) => (
                           <Chip
                             key={`qf-${acc.id}`}
@@ -1409,7 +1404,7 @@ export function EntryScreen({
                             }}
                           />
                         ))}
-                      </ScrollView>
+                      </View>
                     ) : null}
 
                     {intent === 'TRANSFER' ? (
@@ -1450,12 +1445,7 @@ export function EntryScreen({
                       onPress={() => openPicker('to')}
                     />
                     {simpleToMeta.quick.length > 0 ? (
-                      <ScrollView
-                        horizontal
-                        keyboardShouldPersistTaps="always"
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.chipRow}
-                      >
+                      <View style={styles.chipWrap}>
                         {simpleToMeta.quick.map((acc) => (
                           <Chip
                             key={`qt-${acc.id}`}
@@ -1469,7 +1459,7 @@ export function EntryScreen({
                             }}
                           />
                         ))}
-                      </ScrollView>
+                      </View>
                     ) : null}
                   </View>
 

@@ -556,7 +556,7 @@ function ActivityScreenContent() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 168 }}
           refreshControl={refreshControl}
         >
           <ErrorState message="Transactions could not load." onRetry={() => void feed.refetch()} />
@@ -565,7 +565,7 @@ function ActivityScreenContent() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 96 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 168 }}
           refreshControl={refreshControl}
         >
           <Card>
@@ -604,7 +604,7 @@ function ActivityScreenContent() {
             }}
             keyboardShouldPersistTaps="always"
             refreshControl={refreshControl}
-            contentContainerStyle={{ paddingBottom: 104 }}
+            contentContainerStyle={{ paddingBottom: 168 }}
             renderItem={renderLedgerItem}
           />
         </View>

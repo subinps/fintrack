@@ -181,7 +181,7 @@ export function DraftsInboxView() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 168 }}
         refreshControl={draftRefreshControl}
       >
         <ErrorState message="Could not load pending drafts." onRetry={() => void drafts.refetch()} />
@@ -194,7 +194,7 @@ export function DraftsInboxView() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: 112 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 168 }}
         refreshControl={draftRefreshControl}
       >
         <Card>
@@ -392,7 +392,7 @@ export function DraftsInboxView() {
 }
 
 const styles = StyleSheet.create({
-  listContent: { gap: space.md, paddingBottom: 112 },
+  listContent: { gap: space.md, paddingBottom: 168 },
   chipRow: { flexDirection: 'row', gap: space.sm, paddingRight: space.md },
   bulkCard: { gap: space.sm },
   bulkTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },

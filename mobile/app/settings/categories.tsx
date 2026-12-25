@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { ScrollView } from 'react-native-gesture-handler';
 import {
   Button,
   Card,
@@ -76,11 +75,11 @@ export default function CategoriesScreen() {
       onRefresh={() => void refetch()}
     >
       <View style={{ gap: space.md }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
           {TYPES.map((entry) => (
             <Chip key={entry} label={entry} selected={entry === type} onPress={() => setType(entry)} />
           ))}
-        </ScrollView>
+        </View>
         <Card padding={space.lg} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-end' }}>
           <View style={{ flex: 1 }}>
             <TextField
