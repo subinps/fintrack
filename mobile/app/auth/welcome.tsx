@@ -55,7 +55,7 @@ const SLIDES: Slide[] = [
     id: 'ledger',
     eyebrow: 'FREE & SIMPLE',
     title: 'fynd.money finds where your money went.',
-    subtitle: 'Track spending, cards, cash and savings in one calm app — free online or fully offline on your phone.',
+    subtitle: 'Track spending, cards, cash and savings in one calm app, free online or fully offline on your phone.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
@@ -79,7 +79,7 @@ const SLIDES: Slide[] = [
     id: 'ai',
     eyebrow: 'OPTIONAL AUTO-CAPTURE',
     title: 'Turn receipts & alerts into entries',
-    subtitle: 'Share payment screenshots or bank alerts to draft entries automatically — skip typing whenever you want.',
+    subtitle: 'Share payment screenshots or bank alerts to draft entries automatically. Skip typing whenever you want.',
     icon: 'chatbubble-ellipses-outline',
     accentKey: 'equity',
     highlights: [
@@ -91,7 +91,7 @@ const SLIDES: Slide[] = [
     id: 'wealth',
     eyebrow: 'GROW & SHARE',
     title: 'Investments, loans & trip splits',
-    subtitle: 'Track stocks, EMIs, and shared bills with friends — hide anything you do not use.',
+    subtitle: 'Track stocks, EMIs, and shared bills with friends. Hide anything you do not use.',
     icon: 'trending-up-outline',
     accentKey: 'investments',
     highlights: [

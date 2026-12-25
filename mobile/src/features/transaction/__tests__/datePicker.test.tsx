@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Platform } from 'react-native';
 import { ThemeProvider } from '../../../design-system/ThemeProvider';
+import { SnackbarProvider } from '../../../design-system/Snackbar';
 import { PortalHost } from '../../../design-system/Portal';
 import { AlertProvider } from '../../../context/AlertContext';
 import { EntryScreen } from '../EntryScreen';
@@ -62,10 +63,12 @@ function wrap(ui: React.ReactElement) {
     <SafeAreaProvider initialMetrics={INITIAL_METRICS}>
       <QueryClientProvider client={client}>
         <ThemeProvider>
-          <AlertProvider>
-            {ui}
-            <PortalHost />
-          </AlertProvider>
+          <SnackbarProvider>
+            <AlertProvider>
+              {ui}
+              <PortalHost />
+            </AlertProvider>
+          </SnackbarProvider>
         </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>,
