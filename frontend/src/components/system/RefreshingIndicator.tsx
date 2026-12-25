@@ -1,5 +1,3 @@
-import { Loader2 } from 'lucide-react';
-
 /**
  * Background-refetch affordance: lists keep showing cached rows
  * after a mutation, so say when fresher data is on its way instead of
@@ -9,8 +7,12 @@ export function RefreshingIndicator({ isFetching, isLoading }: { isFetching: boo
   if (!isFetching || isLoading) return null;
   return (
     <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-      <Loader2 className="size-3 animate-spin" aria-hidden />
-      Updating…
+      <span className="ft-spark-bars scale-75" aria-hidden="true">
+        <span className="ft-spark-bar" style={{ animationDelay: '0ms' }} />
+        <span className="ft-spark-bar" style={{ animationDelay: '120ms' }} />
+        <span className="ft-spark-bar" style={{ animationDelay: '240ms' }} />
+      </span>
+      Syncing…
     </span>
   );
 }

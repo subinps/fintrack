@@ -7,6 +7,7 @@ import { useHashScroll } from './hooks/useHashScroll';
 import { lazyWithRetry } from './lib/lazy-retry';
 import { prefersReducedMotion } from './lib/ui-prefs';
 import { applyAccent, readStoredAccent, readStoredCustomHex } from './components/system/accent';
+import { FinanceLoader } from './components/system/FinanceLoader';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 const LoginPage = lazyWithRetry(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -51,27 +52,11 @@ function AppContent() {
   }, []);
 
   if (isLoading) {
-    return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="h-12 w-12 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="text-sm text-muted-foreground">Loading fynd.money...</p>
-        </div>
-      </div>
-    );
+    return <FinanceLoader />;
   }
 
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-[100dvh] items-center justify-center bg-background">
-          <div className="flex flex-col items-center gap-4">
-            <div className="h-12 w-12 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-            <p className="text-sm text-muted-foreground">Loading fynd.money...</p>
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<FinanceLoader />}>
       <Routes>
         <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />

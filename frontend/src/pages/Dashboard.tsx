@@ -3,6 +3,7 @@ import { lazyWithRetry } from '../lib/lazy-retry';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/system/ErrorBoundary';
+import { FinanceLoader } from '../components/system/FinanceLoader';
 import { Button } from '@/components/ui/button';
 import {
   ArrowLeftRight,
@@ -530,9 +531,12 @@ export function Dashboard() {
 
   const TabLoading = () => (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <div className="space-y-3">
-        <div className="h-3 w-32 rounded-sm shimmer" />
-        <div className="h-9 w-80 max-w-full rounded-control shimmer" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2.5">
+          <div className="h-3 w-32 rounded-sm shimmer" />
+          <div className="h-9 w-72 max-w-full rounded-control shimmer" />
+        </div>
+        <FinanceLoader variant="compact" label={`Loading ${activeItem.label}`} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (

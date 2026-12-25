@@ -825,6 +825,103 @@
     border-radius: 6px;
   }
 
+  /* ── Branded finance loader (orbital ledger arcs + cashflow spark bars) ── */
+  @keyframes ft-orbit-cw {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes ft-orbit-ccw {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+
+  @keyframes ft-coin-float {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-2.5px) scale(1.03); }
+  }
+
+  @keyframes ft-spark-pulse {
+    0%, 100% {
+      transform: scaleY(0.32);
+      opacity: 0.45;
+    }
+    50% {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes ft-caption-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ft-loader-glow {
+    background: radial-gradient(
+      circle,
+      hsl(var(--primary) / 0.16) 0%,
+      hsl(var(--income) / 0.08) 42%,
+      transparent 72%
+    );
+    animation: ft-breathe 3.6s ease-in-out infinite;
+  }
+
+  .ft-loader-orbit-outer {
+    animation: ft-orbit-cw 1.65s linear infinite;
+  }
+
+  .ft-loader-orbit-inner {
+    animation: ft-orbit-ccw 2.2s linear infinite;
+  }
+
+  .ft-loader-coin {
+    animation: ft-coin-float 2.4s ease-in-out infinite;
+  }
+
+  .ft-spark-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 14px;
+  }
+
+  .ft-spark-bar {
+    display: inline-block;
+    width: 3px;
+    height: 14px;
+    border-radius: 9999px;
+    transform-origin: bottom center;
+    background: linear-gradient(180deg, hsl(var(--income)), hsl(var(--primary)));
+    animation: ft-spark-pulse 1.05s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .ft-loader-caption {
+    animation: ft-caption-in 260ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ft-loader-glow,
+    .ft-loader-orbit-outer,
+    .ft-loader-orbit-inner,
+    .ft-loader-coin,
+    .ft-spark-bar,
+    .ft-loader-caption {
+      animation: none;
+    }
+
+    .ft-spark-bar {
+      transform: scaleY(0.7);
+      opacity: 0.85;
+    }
+  }
+
   /* ── Frosted Sonner toast cards ──────────────────────────────────── */
   .ft-toast {
     backdrop-filter: saturate(1.45) blur(18px);
