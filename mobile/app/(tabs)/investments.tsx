@@ -262,6 +262,11 @@ function InvestmentsScreenContent() {
                         ? colors.info
                         : colors.income
                   }
+                  toneText={
+                    portfolioAnalytics.data.risk.level === 'high'
+                      ? colors.onWarning
+                      : colors.onPrimary
+                  }
                 />
               ) : null}
             </View>

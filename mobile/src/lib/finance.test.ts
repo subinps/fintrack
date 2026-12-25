@@ -119,13 +119,16 @@ describe('netWorthTotals', () => {
     expect(totals.liquid).toBe(10250000n);
   });
 
-  it('counts investment accounts in assets but not in liquid cash', () => {
+  it('counts wallet in liquid cash but excludes investment accounts', () => {
     const totals = netWorthTotals([
       account(1, 'Zerodha', 'ASSET', '5000000', 'stock'),
       account(2, 'Wallet', 'ASSET', '100000', 'wallet'),
+      account(3, 'Credit Card', 'LIABILITY', '-250000', 'credit-card'),
     ]);
     expect(totals.assets).toBe(5100000n);
-    expect(totals.liquid).toBe(0n);
+    expect(totals.liabilities).toBe(250000n);
+    expect(totals.netWorth).toBe(4850000n);
+    expect(totals.liquid).toBe(100000n);
   });
 
   it('excludes INCOME, EXPENSE, and EQUITY accounts from net worth', () => {

@@ -17,8 +17,25 @@ export interface NetWorthTotals {
   liquid: Paise;
 }
 
-const LIQUID_SUBTYPES = new Set(['bank', 'cash']);
+const LIQUID_SUBTYPES = new Set([
+  'bank',
+  'bank-account',
+  'savings',
+  'savings-account',
+  'current',
+  'current-account',
+  'checking',
+  'cash',
+  'wallet',
+]);
 const INVEST_SUBTYPES = new Set(['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment']);
+
+/** True only for liquid ASSET accounts (bank, savings, current, cash, wallet). Credit cards are never liquid cash. */
+export function isLiquidAssetAccount(account: Pick<Account, 'type' | 'subType'>): boolean {
+  if (account.type !== 'ASSET') return false;
+  const sub = (account.subType ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+  return LIQUID_SUBTYPES.has(sub);
+}
 
 /** One source of truth for the net-worth maths, mirroring the backend's `computeNetWorth`. */
 export function netWorthTotals(accounts: Account[]): NetWorthTotals {
@@ -36,7 +53,7 @@ export function netWorthTotals(accounts: Account[]): NetWorthTotals {
         }
       }
       assets += balance;
-      if (LIQUID_SUBTYPES.has(sub)) {
+      if (isLiquidAssetAccount(account)) {
         liquid += balance;
       }
     } else if (account.type === 'LIABILITY') {

@@ -288,6 +288,33 @@ export function ChartLine({
           ) : null}
         </Svg>
       ) : null}
+      {geometry && formatValue && !privacy && geometry.max !== geometry.min ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {[
+            { y: geometry.guideYs[0], value: geometry.max },
+            { y: geometry.guideYs[1], value: (geometry.max + geometry.min) / 2 },
+            { y: geometry.guideYs[2], value: geometry.min },
+          ].map((tick, idx) => (
+            <Text
+              key={`yl-${idx}`}
+              variant="eyebrow"
+              tone="muted"
+              tabular
+              numberOfLines={1}
+              style={{
+                position: 'absolute',
+                left: padding.left,
+                top: Math.max(0, tick.y - 14),
+                fontSize: 9.5,
+                lineHeight: 12,
+                opacity: 0.72,
+              }}
+            >
+              {formatValue(tick.value)}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {activeDatum && formatValue ? (
         <View
           style={[
