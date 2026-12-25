@@ -75,7 +75,7 @@ function renderSetup() {
   return { ...result, getTheme: () => latestTheme! };
 }
 
-describe('Interactive 5-step initial setup wizard', () => {
+describe('Interactive 3-step optional initial setup wizard', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
@@ -84,21 +84,18 @@ describe('Interactive 5-step initial setup wizard', () => {
     delete mockParams.step;
   });
 
-  it('walks through look, comfort/text size, modules, AI setup, and finish cards and persists choices', async () => {
+  it('walks through 3 optional steps (look/size, features/AI, finish), persists choices, and shows explicit Skip disclosure', async () => {
     const utils = renderSetup();
 
-    // Step 1: Look (Light/Dark/AMOLED cards)
+    // Step 1: Optional Look & Size
     await waitFor(() => expect(utils.getByText('Choose your look')).toBeTruthy());
+    expect(utils.getByText(/Optional · Step 1 of 3/)).toBeTruthy();
+    expect(utils.getByText(/Hindi and more languages are coming soon/)).toBeTruthy();
     fireEvent.press(utils.getByRole('button', { name: 'Light' }));
-    await waitFor(() => expect(utils.getTheme().mode).toBe('light'));
-
-    fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
-
-    // Step 2: Comfort & text size (Compact/Comfortable + Small/Default/Large cards + Live preview)
-    await waitFor(() => expect(utils.getByText('Comfort & text size')).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: 'Compact' }));
     fireEvent.press(utils.getByRole('button', { name: 'Large text' }));
     await waitFor(() => {
+      expect(utils.getTheme().mode).toBe('light');
       expect(utils.getTheme().density).toBe('compact');
       expect(utils.getTheme().textSize).toBe('large');
       expect(utils.getByText(/SAMPLE CARD · COMPACT · LARGE/)).toBeTruthy();
@@ -106,13 +103,11 @@ describe('Interactive 5-step initial setup wizard', () => {
 
     fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
 
-    // Step 3: Modules (presets + individual cards)
+    // Step 2: Optional Features & AI
     await waitFor(() => expect(utils.getByText('Pick your features')).toBeTruthy());
+    expect(utils.getByText(/Optional · Step 2 of 3/)).toBeTruthy();
     fireEvent.press(utils.getByRole('button', { name: 'Essentials only' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
-
-    // Step 4: fynd.money AI BYOK setup (shows guide & key field when enabled, or allows skip)
-    await waitFor(() => expect(utils.getByText('Enable fynd.money AI')).toBeTruthy());
+    await waitFor(() => expect(utils.getByText('Enable fynd.money AI (optional)')).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: /Enable AI assistant/i }));
     await waitFor(() => {
       expect(utils.getByText('How to get a Gemini key')).toBeTruthy();
@@ -120,8 +115,9 @@ describe('Interactive 5-step initial setup wizard', () => {
     });
     fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
 
-    // Step 5: Finish (start tab falls back when Budgets is disabled)
+    // Step 3: Optional Done (start tab falls back when Budgets is disabled)
     await waitFor(() => expect(utils.getByText('Final touches')).toBeTruthy());
+    expect(utils.getByText(/Optional · Step 3 of 3/)).toBeTruthy();
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
     fireEvent.press(utils.getByRole('button', { name: 'Done & open fynd.money' }));
@@ -130,6 +126,16 @@ describe('Interactive 5-step initial setup wizard', () => {
       expect(utils.getTheme().modulesOnboarded).toBe(true);
       expect(utils.getTheme().enabledModules.budgets).toBe(false);
       expect(mockReplace).toHaveBeenCalledWith('/(tabs)/transactions');
+    });
+  });
+
+  it('discloses default settings explicitly when skipping initial setup', async () => {
+    const utils = renderSetup();
+    await waitFor(() => expect(utils.getByText('Choose your look')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Skip optional setup' }));
+    await waitFor(() => {
+      expect(utils.getByText(/Using Match system theme and default tools/)).toBeTruthy();
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
   });
 });
