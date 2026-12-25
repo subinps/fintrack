@@ -286,8 +286,12 @@ describe('UI rendering and native interaction components', () => {
       if (url === '/transactions/tags') return { data: { data: [] } } as any;
       return { data: [] } as any;
     });
-    const { getByRole, getByText, getAllByText } = wrap(<EntryScreen mode="create" />);
+    const { getByRole, getByText, getAllByText, getByPlaceholderText } = wrap(<EntryScreen mode="create" />);
     await waitFor(() => expect(getByRole('button', { name: 'Record entry' })).toBeTruthy());
+    // Zero amount is reported first, not masked by the ledger error (m16).
+    fireEvent.press(getByRole('button', { name: 'Record entry' }));
+    await waitFor(() => expect(getByText('Enter an amount above zero')).toBeTruthy());
+    fireEvent.changeText(getByPlaceholderText('0.00'), '250');
     fireEvent.press(getByRole('button', { name: 'Record entry' }));
     await waitFor(() => expect(getByText('Pick which account paid')).toBeTruthy());
     expect(getAllByText('Required. Tap to pick or create a ledger.').length).toBeGreaterThan(0);

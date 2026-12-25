@@ -47,7 +47,7 @@ export default function EditAccountScreen() {
   const snackbar = useSnackbar();
 
   const editAccount = useEditAccount();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.back());
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
   const { data: accounts, isLoading } = useGetAccounts();
   const { data: dynamicCategories } = useGetCategories();
 

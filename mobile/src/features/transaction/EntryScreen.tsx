@@ -709,6 +709,7 @@ export function EntryScreen({
     const liveRows = liveRowsRef.current;
 
     if (tab === 'simple') {
+      if (liveAmountValue <= 0n) return 'Enter an amount above zero';
       if (fromId === null) {
         return intent === 'INCOME'
           ? 'Pick the income ledger'
@@ -724,7 +725,6 @@ export function EntryScreen({
             : 'Pick which account received it';
       }
       if (fromId === toId) return 'Both ledgers must be different';
-      if (liveAmountValue <= 0n) return 'Enter an amount above zero';
       return { problem: null as string | null, liveSplits: buildSplits(liveAmountValue, liveUnitsValue, liveRows) };
     }
     const activeRows = liveRows.filter((row) => row.accountId !== null || row.debit !== '' || row.credit !== '');
@@ -744,6 +744,7 @@ export function EntryScreen({
   const problem = useMemo(() => {
     if (!attempted) return null;
     if (tab === 'simple') {
+      if (amountValue <= 0n) return 'Enter an amount above zero';
       if (fromId === null) {
         return intent === 'INCOME'
           ? 'Pick the income ledger'
@@ -759,7 +760,6 @@ export function EntryScreen({
             : 'Pick which account received it';
       }
       if (fromId === toId) return 'Both ledgers must be different';
-      if (amountValue <= 0n) return 'Enter an amount above zero';
       return null;
     }
     const activeRows = rows.filter((row) => row.accountId !== null || row.debit !== '' || row.credit !== '');
@@ -813,6 +813,10 @@ export function EntryScreen({
     const validated = validateLive();
     if (typeof validated === 'string') {
       notifyError(validated);
+      if (tab === 'simple' && entryAmount(liveAmountRef.current, currency) > 0n) {
+        if (fromId === null) openPicker('from');
+        else if (toId === null) openPicker('to');
+      }
       return;
     }
     const finalTags = tagDraft.trim()

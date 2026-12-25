@@ -697,7 +697,7 @@ export function ChartPillHistogram({
           <Svg width={width} height={height}>
             {data.map((point, index) => {
               const ratio = Math.max(0, point.value) / max;
-              const pillH = Math.max(pillW, ratio * (height - 8));
+              const pillH = Math.max(14, ratio * (height - 8));
               const x = index * pillSlot + (pillSlot - pillW) / 2;
               const y = height - 4 - pillH;
               const isFocus = index === activeIdx;
@@ -732,8 +732,10 @@ export function ChartPillHistogram({
               key={`${point.label}-${index}`}
               variant="caption"
               color={index === activeIdx ? colors.foreground : colors.mutedForeground}
-              numberOfLines={1}
-              style={{ flex: 1, textAlign: 'center', fontSize: 10 }}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              style={{ flex: 1, textAlign: 'center', fontSize: 10, paddingHorizontal: 2 }}
             >
               {point.label}
             </Text>

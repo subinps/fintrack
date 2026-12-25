@@ -69,12 +69,12 @@ export function SegmentedControl<T extends string>({
         isTabs
           ? {
               borderBottomColor: alpha(colors.foreground, 0.09),
-              height: dense ? (compact ? 40 : 42) : (compact ? 44 : 48),
+              height: dense ? 44 : (compact ? 44 : 48),
             }
           : {
               backgroundColor: colors.surface,
               borderColor: alpha(colors.foreground, 0.14),
-              height: dense ? (compact ? 36 : 40) : (compact ? 42 : 46),
+              height: dense ? 44 : (compact ? 44 : 46),
               padding: inset,
             },
       ]}
