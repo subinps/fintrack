@@ -71,6 +71,8 @@ describe('Mobile AI agent & BYOK providers', () => {
       customProviderId: 'custom_default',
       providerLabel: 'Custom API',
       apiKey: 'gsk-1',
+      hasServerKey: false,
+      maskedApiKey: '',
       model: 'llama-3.3-70b-versatile',
       visionModel: 'google/gemini-2.5-flash',
       baseUrl: 'https://api.groq.com/openai/v1',
