@@ -641,8 +641,7 @@ export default function WelcomeScreen() {
             </View>
           </View>
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Offline keeps your data only on this phone. It does not sync to an account. You can export it later from
-            Settings, and signing in later offers to bring it with you.
+            Offline keeps your data only on this phone and does not sync. Available in English right now; Hindi and more languages are coming soon.
           </Text>
 
           <Pressable

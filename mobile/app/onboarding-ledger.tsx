@@ -51,10 +51,8 @@ import {
 } from '../src/features/onboarding/starterData';
 
 const GUIDED_STEPS = [
-  { id: 'templates', label: 'Start', icon: 'compass-outline' as const },
+  { id: 'templates', label: 'Starter', icon: 'compass-outline' as const },
   { id: 'accounts', label: 'Accounts', icon: 'wallet-outline' as const },
-  { id: 'ledgers', label: 'Categories', icon: 'pricetags-outline' as const },
-  { id: 'investments', label: 'Invest', icon: 'trending-up-outline' as const },
   { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
 ] as const;
 
@@ -297,8 +295,14 @@ export default function LedgerOnboardingScreen() {
     setStepIdx(clamped);
   };
 
-  const exitOnboarding = async () => {
+  const exitOnboarding = async (skipped = false) => {
     await writeLedgerOnboarded(true);
+    if (skipped) {
+      snackbar.show({
+        message: 'Skipped optional starter setup. Add accounts or import a sheet anytime from Accounts or Hub.',
+        tone: 'default',
+      });
+    }
     if (fromSettings === '1' && router.canGoBack()) {
       router.back();
     } else {
@@ -761,37 +765,27 @@ export default function LedgerOnboardingScreen() {
   > = {
     templates: {
       title: 'How would you like to start?',
-      eyebrow: `Step 1 of ${activeSteps.length} · Setup Path`,
+      eyebrow: `Optional · Step 1 of ${activeSteps.length} · Setup Path`,
       subtitle: isLocalMode
         ? 'Go step-by-step with a preset or blank slate, or import directly from CSV.'
         : 'Go step-by-step with a preset or blank slate, or import directly from Excel / CSV.',
     },
     accounts: {
-      title: 'Bank, cash & cards',
-      eyebrow: `Step 2 of ${activeSteps.length} · Balances`,
-      subtitle: 'Tap any row to set its current balance or change account type using the dropdown.',
-    },
-    ledgers: {
-      title: 'Suggested categories',
-      eyebrow: `Step 3 of ${activeSteps.length} · Categories`,
-      subtitle: 'Pick everyday categories or create custom expense, income, asset, and liability categories.',
-    },
-    investments: {
-      title: 'Add investments?',
-      eyebrow: `Step 4 of ${activeSteps.length} · Portfolio`,
-      subtitle: 'Track mutual funds, stocks, bonds or gold now, or skip and add them later.',
+      title: 'Accounts, categories & holdings',
+      eyebrow: `Optional · Step 2 of ${activeSteps.length} · Balances`,
+      subtitle: 'Adjust starter bank balances, pick categories, or add holdings. You can change everything later.',
     },
     import: {
       title: isLocalMode ? 'Import CSV' : 'Import Excel or CSV',
-      eyebrow: `Step 2 of ${activeSteps.length} · Spreadsheet`,
+      eyebrow: `Optional · Step 2 of ${activeSteps.length} · Spreadsheet`,
       subtitle: isLocalMode
         ? 'Download a sample CSV sheet, fill balances, and upload.'
         : 'Download a blank Excel workbook or sample CSV sheet, fill balances, and upload.',
     },
     finish: {
       title: 'Review & launch',
-      eyebrow: `Step 5 of ${activeSteps.length} · Summary`,
-      subtitle: 'Confirm your starter accounts and ledgers below. You can change everything later.',
+      eyebrow: `Optional · Step 3 of ${activeSteps.length} · Summary`,
+      subtitle: 'Confirm your starter accounts and categories below. Everything is optional.',
     },
   };
 
@@ -807,9 +801,10 @@ export default function LedgerOnboardingScreen() {
       right={
         <Button
           label="Skip"
+          accessibilityLabel="Skip starter setup"
           variant="ghost"
           size="sm"
-          onPress={() => void exitOnboarding()}
+          onPress={() => void exitOnboarding(true)}
         />
       }
       onSwipeLeft={() => {
@@ -1021,28 +1016,31 @@ export default function LedgerOnboardingScreen() {
                 onPress={openAddBankSheet}
               />
             </View>
-          </View>
-        ) : null}
 
-        {currentStep.id === 'ledgers' ? (
-          <View style={styles.sectionStack}>
-            <Card padding={space.md} style={{ gap: space.md }}>
-              <View style={styles.summaryRow}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="label" weight="700">
-                    {selectedLedgers.length} ledgers selected
-                  </Text>
-                  <Text variant="caption" tone="muted">
-                    Use the dropdown picker or tap any row below to toggle
-                  </Text>
-                </View>
-                <Button
-                  label="New custom"
-                  variant="tonal"
-                  size="sm"
-                  icon="add"
-                  onPress={openCustomLedgerSheet}
-                />
+            <View style={{ gap: space.md, paddingTop: space.md }}>
+              <SectionHeader
+                title="Suggested categories"
+                hint="Pick categories to track right away"
+                icon="pricetags-outline"
+                iconTone={colors.primary}
+              />
+              <Card padding={space.md} style={{ gap: space.md }}>
+                <View style={styles.summaryRow}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="label" weight="700">
+                      {selectedLedgers.length} categories selected
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      Use the picker or tap any row below to toggle
+                    </Text>
+                  </View>
+                  <Button
+                    label="New custom"
+                    variant="tonal"
+                    size="sm"
+                    icon="add"
+                    onPress={openCustomLedgerSheet}
+                  />
               </View>
 
               <MultiSelectField<string>
@@ -1181,25 +1179,29 @@ export default function LedgerOnboardingScreen() {
                 })
               )}
             </Card>
-          </View>
-        ) : null}
+            </View>
 
-        {currentStep.id === 'investments' ? (
-          <View style={styles.sectionStack}>
-            <View style={styles.cardStack}>
-              <ChoiceCard
-                title="Skip investments for now"
-                subtitle="Focus on spending first - you can add investments anytime from Wealth"
-                icon="time-outline"
-                tone={colors.mutedForeground}
-                selected={!wantsInvestments}
-                onPress={() => {
-                  void selectionHaptic();
-                  setWantsInvestments(false);
-                }}
+            <View style={{ gap: space.md, paddingTop: space.md }}>
+              <SectionHeader
+                title="Optional: Add investments"
+                hint="You can also add holdings later in Wealth"
+                icon="trending-up-outline"
+                iconTone={colors.investments}
               />
-              <ChoiceCard
-                title="Yes, add investments now"
+              <View style={styles.cardStack}>
+                <ChoiceCard
+                  title="Leave investments for later"
+                  subtitle="Focus on cash flow first; add holdings anytime from Wealth"
+                  icon="time-outline"
+                  tone={colors.mutedForeground}
+                  selected={!wantsInvestments}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setWantsInvestments(false);
+                  }}
+                />
+                <ChoiceCard
+                  title="Yes, add investments now"
                 subtitle="Track mutual funds, stocks, bonds, gold or crypto in your net worth"
                 icon="trending-up-outline"
                 tone={colors.investments}
@@ -1310,6 +1312,7 @@ export default function LedgerOnboardingScreen() {
                 </View>
               </>
             ) : null}
+            </View>
           </View>
         ) : null}
 
@@ -1460,34 +1463,29 @@ export default function LedgerOnboardingScreen() {
           { borderTopColor: alpha(colors.foreground, dark ? 0.1 : 0.08) },
         ]}
       >
-        <Button
-          label={safeStepIdx === 0 ? 'Skip & do later' : 'Back'}
-          variant="outline"
-          style={{ flex: 1, minWidth: 96 }}
-          onPress={() => {
-            if (safeStepIdx === 0) void exitOnboarding();
-            else goToStep(safeStepIdx - 1);
-          }}
-        />
+        {safeStepIdx > 0 ? (
+          <Button
+            label="Back"
+            variant="outline"
+            style={{ flex: 1, minWidth: 96 }}
+            onPress={() => goToStep(safeStepIdx - 1)}
+          />
+        ) : null}
         <Button
           label={
             saving
               ? 'Saving setup…'
               : currentStep.id === 'import'
-                ? importSummary
-                  ? 'Done & launch'
-                  : 'Done for now'
+                ? 'Done & launch'
                 : isLastStep
                   ? 'Done & launch'
-                  : currentStep.id === 'investments' && !wantsInvestments
-                    ? 'Skip & continue'
-                    : 'Next step'
+                  : 'Next step'
           }
           loading={saving}
-          style={{ flex: 1.35 }}
+          style={{ flex: safeStepIdx > 0 ? 1.35 : 1 }}
           iconRight={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
           onPress={() => {
-            if (currentStep.id === 'import') void exitOnboarding();
+            if (currentStep.id === 'import') void exitOnboarding(false);
             else if (isLastStep) void handleCreateAll();
             else goToStep(safeStepIdx + 1);
           }}

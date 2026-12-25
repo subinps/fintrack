@@ -61,9 +61,7 @@ import {
 
 const WIZARD_STEPS = [
   { id: 'look', label: 'Look', icon: 'color-palette-outline' as const },
-  { id: 'comfort', label: 'Size', icon: 'resize-outline' as const },
   { id: 'features', label: 'Features', icon: 'apps-outline' as const },
-  { id: 'ai', label: 'AI', icon: 'chatbubble-ellipses-outline' as const },
   { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
 ] as const;
 
@@ -467,7 +465,7 @@ export default function SetupModulesScreen() {
 
   const goToStep = (next: number) => {
     if (next === stepIdx || next < 0 || next >= WIZARD_STEPS.length) return;
-    if (WIZARD_STEPS[stepIdx]?.id === 'ai' && next > stepIdx) {
+    if (WIZARD_STEPS[stepIdx]?.id === 'features' && next > stepIdx) {
       void persistAiIfEntered();
     }
     setStepDir(next > stepIdx ? 'next' : 'prev');
@@ -592,28 +590,18 @@ export default function SetupModulesScreen() {
   const stepHeaderCopy: Record<(typeof WIZARD_STEPS)[number]['id'], { title: string; eyebrow: string; subtitle: string }> = {
     look: {
       title: 'Choose your look',
-      eyebrow: isInitialSetup ? 'Optional · Step 1 of 5' : 'Step 1 of 5 · Theme',
-      subtitle: 'Pick Light, Dark or Pure black (AMOLED) and tap an accent colour. Everything updates live.',
-    },
-    comfort: {
-      title: 'Comfort & text size',
-      eyebrow: 'Step 2 of 5 · Layout',
-      subtitle: 'Choose spacious Comfortable or dense Compact cards, plus your ideal reading size.',
+      eyebrow: 'Optional · Step 1 of 3 · Look & Size',
+      subtitle: 'Pick Light, Dark or Pure black (AMOLED), text size, and font. Everything updates live.',
     },
     features: {
       title: 'Pick your features',
-      eyebrow: 'Step 3 of 5 · Modules',
-      subtitle: 'Keep fynd.money calm and simple by enabling only the tools you actually use.',
-    },
-    ai: {
-      title: 'Enable fynd.money AI',
-      eyebrow: 'Step 4 of 5 · Assistant',
-      subtitle: 'Optional: bring your own API key for AI chat and alert drafting.',
+      eyebrow: 'Optional · Step 2 of 3 · Features & AI',
+      subtitle: 'Keep fynd.money calm by enabling only what you use. AI assistant key is optional.',
     },
     finish: {
       title: 'Final touches',
-      eyebrow: 'Step 5 of 5 · Ready',
-      subtitle: 'Set your currency, landing screen and feel. Every choice can be changed anytime in Settings.',
+      eyebrow: 'Optional · Step 3 of 3 · Ready',
+      subtitle: 'Set your currency, start screen, and feel. Every choice can be changed anytime in Settings.',
     },
   };
 
@@ -629,7 +617,13 @@ export default function SetupModulesScreen() {
       disableSwipeBack={isInitialSetup && stepIdx === 0}
       right={
         isInitialSetup ? (
-          <Button label="Skip" variant="ghost" size="sm" onPress={() => finishSetup(draft, true)} />
+          <Button
+            label="Skip"
+            accessibilityLabel="Skip optional setup"
+            variant="ghost"
+            size="sm"
+            onPress={() => finishSetup(draft, true)}
+          />
         ) : undefined
       }
       onSwipeLeft={() => {
@@ -679,6 +673,16 @@ export default function SetupModulesScreen() {
             </View>
 
             <View style={{ gap: space.sm }}>
+              <SectionHeader title="Language" />
+              <Card padding={space.md} style={{ gap: space.xxs }}>
+                <Text variant="label">English</Text>
+                <Text variant="caption" tone="muted">
+                  English is currently supported. Hindi and more languages are coming soon.
+                </Text>
+              </Card>
+            </View>
+
+            <View style={{ gap: space.sm }}>
               <SectionHeader title="Accent colour" hint="Highlights buttons, active tabs and charts" />
               <Card padding={space.lg} style={{ gap: space.md }}>
                 <View style={styles.swatchGrid}>
@@ -714,9 +718,7 @@ export default function SetupModulesScreen() {
                 </View>
               </Card>
             </View>
-          </>
-        ) : currentStep.id === 'comfort' ? (
-          <>
+
             <View style={{ gap: space.sm }}>
               <SectionHeader title="Layout density" hint="Watch card spacing adjust live" />
               <View style={{ gap: space.sm }}>
@@ -867,8 +869,7 @@ export default function SetupModulesScreen() {
                             accessibilityLabel={`${mod.title} module`}
                             value={on}
                             onValueChange={(next) => toggleModule(mod.id, next)}
-                            trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
-                            thumbColor={colors.onPrimary}
+                            {...switchColors(colors, dark, on)}
                           />
                         }
                       />
@@ -877,36 +878,37 @@ export default function SetupModulesScreen() {
                 })}
               </View>
             </View>
-          </>
-        ) : currentStep.id === 'ai' ? (
-          <>
+
             <View style={{ gap: space.sm }}>
-              <StaggerView index={0}>
-                <ChoiceCard
-                  title="Enable AI assistant"
-                  subtitle="Use your own Gemini, OpenAI, Claude, or custom API key"
-                  icon="chatbubble-ellipses-outline"
-                  tone={colors.primary}
-                  selected={aiChoice === 'enable'}
-                  onPress={() => {
-                    void selectionHaptic();
-                    setAiChoice('enable');
-                  }}
-                />
-              </StaggerView>
-              <StaggerView index={1}>
-                <ChoiceCard
-                  title="Skip for now"
-                  subtitle="Set up later anytime in Settings → AI & Alerts"
-                  icon="time-outline"
-                  tone={colors.mutedForeground}
-                  selected={aiChoice === 'skip'}
-                  onPress={() => {
-                    void selectionHaptic();
-                    setAiChoice('skip');
-                  }}
-                />
-              </StaggerView>
+              <SectionHeader title="Enable fynd.money AI (optional)" hint="Bring your own API key for chat and receipts" />
+              <View style={{ gap: space.sm }}>
+                <StaggerView index={0}>
+                  <ChoiceCard
+                    title="Enable AI assistant"
+                    subtitle="Use your own Gemini, OpenRouter, OpenAI, Claude, or custom API key"
+                    icon="chatbubble-ellipses-outline"
+                    tone={colors.primary}
+                    selected={aiChoice === 'enable'}
+                    onPress={() => {
+                      void selectionHaptic();
+                      setAiChoice('enable');
+                    }}
+                  />
+                </StaggerView>
+                <StaggerView index={1}>
+                  <ChoiceCard
+                    title="Keep AI off for now"
+                    subtitle="Set up later anytime in Settings -> AI & Alerts"
+                    icon="time-outline"
+                    tone={colors.mutedForeground}
+                    selected={aiChoice === 'skip'}
+                    onPress={() => {
+                      void selectionHaptic();
+                      setAiChoice('skip');
+                    }}
+                  />
+                </StaggerView>
+              </View>
             </View>
 
             {aiChoice === 'enable' ? (
