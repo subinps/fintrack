@@ -1,48 +1,48 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   ACCENT_PRESETS,
-  Button,
-  Card,
-  Chip,
-  ChipRow,
-  ChoiceCard,
   CURRENCIES,
   FONT_PRESETS,
-  IconButton,
-  Money,
-  Screen,
-  SectionHeader,
-  SegmentedControl,
-  SelectField,
-  StaggerView,
   START_TABS,
-  StepProgress,
-  SubTabScene,
   TEXT_SIZE_OPTIONS,
   Text,
-  TextField,
   effectiveFontScale,
   useSnackbar,
   useTheme,
   type AccentId,
   type DensityMode,
-  type MotionPreference,
-  type SelectOption,
   type StartTab,
   type TextSizePreset,
   type ThemeMode,
 } from '../src/design-system';
-import { alpha, motion, radius, space, switchColors } from '../src/design-system/tokens';
+import { alpha, hex, motion, radius, space, switchColors } from '../src/design-system/tokens';
 import { ensureAllFontPresetsLoaded } from '../src/design-system/fontLoader';
 import { selectionHaptic } from '../src/lib/haptics';
+import { formatPaise } from '../src/lib/money';
 import api from '../src/lib/api';
 import { GuideCharacter } from '../src/components/GuideCharacter';
-import { formatPaise, type NumberSystem } from '../src/lib/money';
 import {
   CLOUD_PROVIDER_PRESETS,
   getActiveAiEngine,
@@ -58,28 +58,35 @@ import {
 import {
   MODULE_PRESETS,
   MODULES_META,
-  countEnabledModules,
   detectModulePreset,
   type EnabledModules,
   type ModuleId,
 } from '../src/lib/modulesLayout';
 
-const WIZARD_STEPS = [
-  { id: 'look', label: 'Look', icon: 'color-palette-outline' as const },
-  { id: 'features', label: 'Features', icon: 'apps-outline' as const },
-  { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
-] as const;
+const STEPS = ['theme', 'comfort', 'accounts', 'budget', 'tools', 'ready'] as const;
+type StepId = (typeof STEPS)[number];
 
-interface StarterAccountDef {
+const THEME_CHOICES: readonly {
+  id: ThemeMode;
+  label: string;
+  bg: string;
+  bar: string;
+  line: string;
+}[] = [
+  { id: 'system', label: 'System', bg: '#1E293B', bar: '#60A5FA', line: '#475569' },
+  { id: 'light', label: 'Light', bg: '#F8FAFC', bar: '#0EA5E9', line: '#CBD5E1' },
+  { id: 'dark', label: 'Dark', bg: '#0A0F1A', bar: '#38BDF8', line: '#334155' },
+  { id: 'amoled', label: 'AMOLED', bg: '#000000', bar: '#60A5FA', line: '#27272A' },
+];
+
+const STARTER_ACCOUNTS: readonly {
   key: string;
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE';
   subType: string;
   icon: keyof typeof Ionicons.glyphMap;
   defaultOn: boolean;
-}
-
-const STARTER_ACCOUNTS: readonly StarterAccountDef[] = [
+}[] = [
   { key: 'bank', name: 'Savings bank', type: 'ASSET', subType: 'savings', icon: 'business-outline', defaultOn: true },
   { key: 'cash', name: 'Cash wallet', type: 'ASSET', subType: 'cash', icon: 'cash-outline', defaultOn: true },
   { key: 'card', name: 'Credit card', type: 'LIABILITY', subType: 'credit-card', icon: 'card-outline', defaultOn: false },
@@ -89,117 +96,9 @@ const STARTER_ACCOUNTS: readonly StarterAccountDef[] = [
   { key: 'rent', name: 'Rent', type: 'EXPENSE', subType: 'rent', icon: 'home-outline', defaultOn: true },
   { key: 'transport', name: 'Transport', type: 'EXPENSE', subType: 'transport', icon: 'car-outline', defaultOn: true },
   { key: 'utilities', name: 'Utilities', type: 'EXPENSE', subType: 'utilities', icon: 'flash-outline', defaultOn: false },
-] as const;
+];
 
-const BUDGET_PRESETS = ['25000', '50000', '75000', '100000'] as const;
-
-const THEME_OPTIONS: readonly {
-  id: ThemeMode;
-  title: string;
-  subtitle: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  swatchBg: string;
-  swatchFg: string;
-}[] = [
-  {
-    id: 'system',
-    title: 'Match system',
-    subtitle: 'Follows your phone light or dark setting automatically',
-    icon: 'phone-portrait-outline',
-    swatchBg: '#1F2937',
-    swatchFg: '#93C5FD',
-  },
-  {
-    id: 'light',
-    title: 'Light',
-    subtitle: 'Bright crisp daylight canvas for outdoor readability',
-    icon: 'sunny-outline',
-    swatchBg: '#F8FAFC',
-    swatchFg: '#0EA5E9',
-  },
-  {
-    id: 'dark',
-    title: 'Dark',
-    subtitle: 'Deep midnight slate surface, calm in the evening',
-    icon: 'moon-outline',
-    swatchBg: '#090D16',
-    swatchFg: '#38BDF8',
-  },
-  {
-    id: 'amoled',
-    title: 'Pure black (AMOLED)',
-    subtitle: 'True black background that saves battery on OLED screens',
-    icon: 'contrast-outline',
-    swatchBg: '#000000',
-    swatchFg: '#60A5FA',
-  },
-] as const;
-
-const DENSITY_OPTIONS: readonly {
-  id: DensityMode;
-  title: string;
-  subtitle: string;
-  badge: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  {
-    id: 'comfortable',
-    title: 'Comfortable',
-    subtitle: 'Relaxed card spacing, generous touch areas and open breathing room',
-    badge: 'Recommended',
-    icon: 'expand-outline',
-  },
-  {
-    id: 'compact',
-    title: 'Compact',
-    subtitle: 'Tighter rows and margins so more transactions and balances fit at once',
-    badge: 'Dense view',
-    icon: 'contract-outline',
-  },
-] as const;
-
-const TEXT_SIZE_CARDS: readonly {
-  id: TextSizePreset;
-  title: string;
-  subtitle: string;
-  sampleSize: number;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  {
-    id: 'compact',
-    title: 'Small text',
-    subtitle: 'Fits longer descriptions cleanly on narrower displays',
-    sampleSize: 13,
-    icon: 'text-outline',
-  },
-  {
-    id: 'standard',
-    title: 'Default text',
-    subtitle: 'Balanced hierarchy tuned for everyday scanning',
-    sampleSize: 15,
-    icon: 'reader-outline',
-  },
-  {
-    id: 'large',
-    title: 'Large text',
-    subtitle: 'Bold, effortless numbers and headings without straining',
-    sampleSize: 17,
-    icon: 'accessibility-outline',
-  },
-] as const;
-
-const PRESET_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
-  essential: 'flash-outline',
-  everyday: 'sparkles-outline',
-  full: 'layers-outline',
-};
-
-const START_TAB_META: Record<StartTab, { subtitle: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  index: { subtitle: 'Net worth, monthly flow & overview pulse', icon: 'home-outline' },
-  transactions: { subtitle: 'Jump straight to recent entries & drafts', icon: 'receipt-outline' },
-  plan: { subtitle: 'Safe to spend, budgets, goals & bills', icon: 'compass-outline' },
-  accounts: { subtitle: 'Bank, cash, card & wealth balances', icon: 'wallet-outline' },
-};
+const BUDGET_PRESETS = [25000, 50000, 75000, 100000] as const;
 
 const START_ROUTE_MAP: Record<StartTab, '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts'> = {
   index: '/(tabs)',
@@ -208,15 +107,31 @@ const START_ROUTE_MAP: Record<StartTab, '/(tabs)' | '/(tabs)/transactions' | '/(
   accounts: '/(tabs)/accounts',
 };
 
+const START_ICONS: Record<StartTab, keyof typeof Ionicons.glyphMap> = {
+  index: 'home-outline',
+  transactions: 'receipt-outline',
+  plan: 'compass-outline',
+  accounts: '/(tabs)/accounts' as never,
+};
+void START_ICONS;
+
+const START_TAB_ICON: Record<StartTab, keyof typeof Ionicons.glyphMap> = {
+  index: 'home-outline',
+  transactions: 'receipt-outline',
+  plan: 'compass-outline',
+  accounts: 'wallet-outline',
+};
+
 export default function SetupModulesScreen() {
   const router = useRouter();
-  const { fromSettings, wizard, step: initialStep } = useLocalSearchParams<{
+  const insets = useSafeAreaInsets();
+  const { fromSettings, step: initialStep } = useLocalSearchParams<{
     fromSettings?: string;
     wizard?: string;
     step?: string;
   }>();
   const isInitialSetup = fromSettings !== '1';
-  const wizardMode = isInitialSetup || wizard === '1';
+  const snackbar = useSnackbar();
 
   const {
     colors,
@@ -231,14 +146,11 @@ export default function SetupModulesScreen() {
     textSize,
     setTextSize,
     textScale,
-    screenWidth,
     density,
     setDensity,
     currency,
     setCurrency,
     locale,
-    numberSystem,
-    setNumberSystem,
     startTab,
     setStartTab,
     hapticsEnabled,
@@ -248,54 +160,51 @@ export default function SetupModulesScreen() {
     enabledModules,
     applyModulesSelection,
   } = useTheme();
-  const snackbar = useSnackbar();
+
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
+
+  const activeSteps = useMemo<readonly StepId[]>(
+    () => (isInitialSetup ? STEPS : ['theme', 'comfort', 'tools', 'ready']),
+    [isInitialSetup],
+  );
 
   const [stepIdx, setStepIdx] = useState<number>(() => {
-    if (!initialStep) return 0;
-    const found = WIZARD_STEPS.findIndex((s) => s.id === initialStep);
-    return found >= 0 ? found : 0;
+    if (initialStep === 'features' || initialStep === 'tools') return isInitialSetup ? 4 : 2;
+    if (initialStep === 'finish' || initialStep === 'ready') return isInitialSetup ? 5 : 3;
+    return 0;
   });
-  const [stepDir, setStepDir] = useState<'next' | 'prev' | 'none'>('none');
+  const currentStep = activeSteps[Math.min(stepIdx, activeSteps.length - 1)];
+  const isLastStep = stepIdx >= activeSteps.length - 1;
+
+  const [firstName, setFirstName] = useState('');
   const [draft, setDraft] = useState<EnabledModules>(() => ({ ...enabledModules }));
-  const [aiChoice, setAiChoice] = useState<'skip' | 'enable'>('skip');
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(() =>
+    STARTER_ACCOUNTS.filter((a) => a.defaultOn).map((a) => a.key),
+  );
+  const [budgetEnabled, setBudgetEnabled] = useState(true);
+  const [budgetValue, setBudgetValue] = useState(50000);
+  const [showCustomModules, setShowCustomModules] = useState(false);
+
+  // Optional AI key setup (collapsed behind a clean toggle on Tools step)
+  const [aiOpen, setAiOpen] = useState(false);
   const [aiProvider, setAiProvider] = useState<CloudProviderId>('gemini');
   const [aiApiKey, setAiApiKey] = useState('');
   const [aiBaseUrl, setAiBaseUrl] = useState('');
   const [aiModel, setAiModel] = useState(getCloudProviderPreset('gemini').defaultModel);
-  const [aiVisionModel, setAiVisionModel] = useState(
-    getCloudProviderPreset('gemini').defaultVisionModel,
-  );
+  const [aiVisionModel, setAiVisionModel] = useState(getCloudProviderPreset('gemini').defaultVisionModel);
   const [aiModels, setAiModels] = useState<ProviderModelInfo[]>([]);
-  const [aiModelSource, setAiModelSource] = useState<'live' | 'preset'>('preset');
   const [aiLoadingModels, setAiLoadingModels] = useState(false);
-  const [showAiKey, setShowAiKey] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
-  const [showAllModules, setShowAllModules] = useState(false);
-  const [userFirstName, setUserFirstName] = useState<string>('');
-  const [selectedStarterKeys, setSelectedStarterKeys] = useState<string[]>(() =>
-    STARTER_ACCOUNTS.filter((a) => a.defaultOn).map((a) => a.key),
-  );
-  const [wantBudget, setWantBudget] = useState<'yes' | 'no'>('yes');
-  const [budgetAmount, setBudgetAmount] = useState('50000');
-  const progressAnim = useSharedValue((stepIdx + 1) / WIZARD_STEPS.length);
+  const [showAiKey, setShowAiKey] = useState(false);
 
+  const progressAnim = useSharedValue((stepIdx + 1) / activeSteps.length);
   useEffect(() => {
-    void SecureStore.getItemAsync('user')
-      .then((raw) => {
-        const parsed = raw ? (JSON.parse(raw) as { name?: string }) : null;
-        const first = (parsed?.name ?? '').trim().split(/\s+/)[0] ?? '';
-        if (first) setUserFirstName(first);
-      })
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    const target = (stepIdx + 1) / WIZARD_STEPS.length;
+    const target = (stepIdx + 1) / activeSteps.length;
     progressAnim.value = reduceMotion ? target : withSpring(target, motion.navSpring);
-  }, [stepIdx, reduceMotion, progressAnim]);
+  }, [stepIdx, activeSteps.length, reduceMotion, progressAnim]);
 
-  const progressBarStyle = useAnimatedStyle(() => ({
+  const progressStyle = useAnimatedStyle(() => ({
     width: `${Math.round(progressAnim.value * 100)}%`,
   }));
 
@@ -303,1304 +212,963 @@ export default function SetupModulesScreen() {
     setDraft({ ...enabledModules });
   }, [enabledModules]);
 
-  const fetchAiModels = useCallback(
-    async (
-      targetProvider: CloudProviderId,
-      targetKey: string,
-      targetUrl: string,
-      notifyOnSuccess = false,
-    ) => {
-      setAiLoadingModels(true);
-      try {
-        const res = await listProviderModels({
-          provider: targetProvider,
-          apiKey: targetKey,
-          baseUrl: targetUrl,
-        });
-        setAiModels(res.models);
-        setAiModelSource(res.source);
-
-        if (res.source === 'live' && res.models.length > 0) {
-          const liveIds = new Set(res.models.map((item) => item.id));
-          const targetPreset = getCloudProviderPreset(targetProvider);
-          const pickBestText = (): string => {
-            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
-              return 'openrouter/free';
-            }
-            if (liveIds.has(targetPreset.defaultModel)) {
-              return targetPreset.defaultModel;
-            }
-            return res.models.find((item) => item.isFree)?.id ?? res.models[0].id;
-          };
-          const pickBestVision = (): string => {
-            if (targetProvider === 'openrouter' && liveIds.has('openrouter/free')) {
-              return 'openrouter/free';
-            }
-            if (liveIds.has(targetPreset.defaultVisionModel)) {
-              return targetPreset.defaultVisionModel;
-            }
-            return (
-              res.models.find((item) => item.isFree && item.supportsImage)?.id ??
-              res.models.find((item) => item.supportsImage)?.id ??
-              pickBestText()
-            );
-          };
-
-          setAiModel((prev) => (liveIds.has(prev) ? prev : pickBestText()));
-          setAiVisionModel((prev) => (liveIds.has(prev) ? prev : pickBestVision()));
-        }
-
-        if (notifyOnSuccess) {
-          if (res.source === 'live') {
-            snackbar.show({
-              message: `Loaded ${res.models.length} live models`,
-              tone: 'income',
-            });
-          } else if (res.error) {
-            snackbar.show({ message: res.error, tone: 'expense' });
-          }
-        }
-      } finally {
-        setAiLoadingModels(false);
-      }
-    },
-    [snackbar],
-  );
+  useEffect(() => {
+    void SecureStore.getItemAsync('user')
+      .then((raw) => {
+        const parsed = raw ? (JSON.parse(raw) as { name?: string }) : null;
+        const first = (parsed?.name ?? '').trim().split(/\s+/)[0] ?? '';
+        if (first) setFirstName(first);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
+    if (!aiOpen) return;
     let active = true;
     void (async () => {
       try {
-        const savedProvider = await getActiveAiEngine();
-        const creds = await getProviderCredentials(savedProvider);
+        const saved = await getActiveAiEngine();
+        const creds = await getProviderCredentials(saved);
         if (!active) return;
-        setAiProvider(savedProvider);
+        setAiProvider(saved);
         setAiApiKey(creds.apiKey);
         setAiBaseUrl(creds.baseUrl);
         setAiModel(creds.model);
         setAiVisionModel(creds.visionModel);
-        if (creds.apiKey.trim()) {
-          setAiChoice('enable');
-        }
-        void fetchAiModels(savedProvider, creds.apiKey, creds.baseUrl);
       } catch {
-        // Keep initial defaults if SecureStore is empty
+        // Ignore empty SecureStore
       }
     })();
     return () => {
       active = false;
     };
-  }, [fetchAiModels]);
+  }, [aiOpen]);
 
-  // Auto-fetch latest live models shortly after the user enters/pastes a key or custom URL.
+  const fetchAiModels = useCallback(async (targetProvider: CloudProviderId, key: string, url: string) => {
+    setAiLoadingModels(true);
+    try {
+      const res = await listProviderModels({ provider: targetProvider, apiKey: key, baseUrl: url });
+      setAiModels(res.models);
+      if (res.source === 'live' && res.models.length > 0) {
+        const preset = getCloudProviderPreset(targetProvider);
+        const ids = new Set(res.models.map((m) => m.id));
+        const bestText = ids.has(preset.defaultModel) ? preset.defaultModel : res.models[0].id;
+        const bestVision = ids.has(preset.defaultVisionModel)
+          ? preset.defaultVisionModel
+          : res.models.find((m) => m.supportsImage)?.id ?? bestText;
+        setAiModel((prev) => (ids.has(prev) ? prev : bestText));
+        setAiVisionModel((prev) => (ids.has(prev) ? prev : bestVision));
+      }
+    } finally {
+      setAiLoadingModels(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (aiChoice !== 'enable') return;
+    if (!aiOpen) return;
     const cleanKey = aiApiKey.trim();
     const cleanUrl = aiBaseUrl.trim();
-    const shouldFetch =
-      cleanKey.length >= 16 ||
-      (getCloudProviderPreset(aiProvider).supportsBaseUrl && cleanUrl.length > 0);
-    if (!shouldFetch) return;
+    const preset = getCloudProviderPreset(aiProvider);
+    if (cleanKey.length < 16 && !(preset.supportsBaseUrl && cleanUrl.length > 0)) return;
     const timer = setTimeout(() => {
-      void fetchAiModels(aiProvider, cleanKey, cleanUrl, false);
+      void fetchAiModels(aiProvider, cleanKey, cleanUrl);
     }, 500);
     return () => clearTimeout(timer);
-  }, [aiChoice, aiProvider, aiApiKey, aiBaseUrl, fetchAiModels]);
-
-  const activePreset = useMemo(() => detectModulePreset(draft), [draft]);
-  const enabledCount = useMemo(() => countEnabledModules(draft), [draft]);
+  }, [aiOpen, aiProvider, aiApiKey, aiBaseUrl, fetchAiModels]);
 
   const activeAiPreset = getCloudProviderPreset(aiProvider);
+  const activePresetId = useMemo(() => detectModulePreset(draft), [draft]);
 
-  const aiTextModelOptions = useMemo<SelectOption[]>(() => {
-    const items = aiModels.map((item) => {
-      const tags = [
-        item.isFree ? 'Free' : null,
-        item.supportsImage ? 'Vision' : null,
-        item.description || null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      return {
-        value: item.id,
-        label: item.label === item.id ? item.id : `${item.label}`,
-        subtitle: tags ? `${item.id} · ${tags}` : item.id,
-        icon: 'chatbubble-ellipses-outline' as const,
-      };
-    });
-    if (aiModel && !items.some((opt) => opt.value === aiModel)) {
-      items.unshift({
-        value: aiModel,
-        label: aiModel,
-        subtitle: 'Selected model',
-        icon: 'chatbubble-ellipses-outline',
-      });
-    }
-    return items;
-  }, [aiModel, aiModels]);
-
-  const aiVisionModelOptions = useMemo<SelectOption[]>(() => {
-    const sorted = [...aiModels].sort((a, b) => {
-      const aScore = (a.supportsImage ? 2 : 0) + (a.isFree ? 1 : 0);
-      const bScore = (b.supportsImage ? 2 : 0) + (b.isFree ? 1 : 0);
-      return bScore - aScore;
-    });
-    const items = sorted.map((item) => {
-      const tags = [
-        item.supportsImage ? 'Vision' : 'Text only',
-        item.isFree ? 'Free' : null,
-        item.description || null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      return {
-        value: item.id,
-        label: item.label === item.id ? item.id : `${item.label}`,
-        subtitle: tags ? `${item.id} · ${tags}` : item.id,
-        icon: 'image-outline' as const,
-      };
-    });
-    if (aiVisionModel && !items.some((opt) => opt.value === aiVisionModel)) {
-      items.unshift({
-        value: aiVisionModel,
-        label: aiVisionModel,
-        subtitle: 'Selected vision model',
-        icon: 'image-outline',
-      });
-    }
-    return items;
-  }, [aiModels, aiVisionModel]);
-
-  const handleSelectAiProvider = async (next: CloudProviderId) => {
-    void selectionHaptic();
-    setAiProvider(next);
-    setAiStatus(null);
-    const nextPreset = getCloudProviderPreset(next);
-    try {
-      const creds = await getProviderCredentials(next);
-      const nextUrl = creds.baseUrl || nextPreset.defaultBaseUrl || '';
-      setAiApiKey(creds.apiKey);
-      setAiBaseUrl(nextUrl);
-      setAiModel(creds.model || nextPreset.defaultModel);
-      setAiVisionModel(creds.visionModel || nextPreset.defaultVisionModel);
-      void fetchAiModels(next, creds.apiKey, nextUrl);
-    } catch {
-      const nextUrl = nextPreset.defaultBaseUrl || '';
-      setAiApiKey('');
-      setAiBaseUrl(nextUrl);
-      setAiModel(nextPreset.defaultModel);
-      setAiVisionModel(nextPreset.defaultVisionModel);
-      void fetchAiModels(next, '', nextUrl);
-    }
-  };
-
-  const handleTestAndSaveAiKey = async () => {
-    if (aiTesting) return;
+  const handleTestAiKey = async () => {
     setAiTesting(true);
     setAiStatus(null);
     try {
-      const chosenModel = aiModel || activeAiPreset.defaultModel;
-      const chosenVision = aiVisionModel || activeAiPreset.defaultVisionModel;
       const res = await testCloudProviderConnection({
         provider: aiProvider,
-        apiKey: aiApiKey,
-        model: chosenModel,
-        baseUrl: aiBaseUrl,
+        apiKey: aiApiKey.trim(),
+        model: aiModel,
+        baseUrl: aiBaseUrl.trim(),
       });
       await saveProviderCredentials(aiProvider, {
-        apiKey: aiApiKey,
-        model: chosenModel,
-        visionModel: chosenVision,
-        baseUrl: aiBaseUrl,
+        apiKey: aiApiKey.trim(),
+        baseUrl: aiBaseUrl.trim(),
+        model: aiModel,
+        visionModel: aiVisionModel,
       });
       await setActiveAiEngine(aiProvider);
-      setAiStatus({ ok: true, message: `Verified & saved (${res.model})` });
-      snackbar.show({ message: `${activeAiPreset.shortLabel} connected`, tone: 'income' });
+      setAiStatus({ ok: true, message: `Connected with ${res.model}` });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Verification failed - check your key';
-      setAiStatus({ ok: false, message: msg });
+      const msg = err instanceof Error && err.message ? err.message : 'Could not verify key.';
+      setAiStatus({
+        ok: false,
+        message: /401|403|unauthorized|invalid.*key/i.test(msg)
+          ? 'API key rejected. Check your key and try again.'
+          : msg,
+      });
     } finally {
       setAiTesting(false);
     }
   };
 
-  const persistAiIfEntered = async () => {
-    if (aiChoice !== 'enable') return;
-    if (!aiApiKey.trim() && !aiBaseUrl.trim()) return;
-    await saveProviderCredentials(aiProvider, {
-      apiKey: aiApiKey,
-      model: aiModel || activeAiPreset.defaultModel,
-      visionModel: aiVisionModel || activeAiPreset.defaultVisionModel,
-      baseUrl: aiBaseUrl,
-    });
-    await setActiveAiEngine(aiProvider);
-  };
-
-  const goToStep = (next: number) => {
-    if (next === stepIdx || next < 0 || next >= WIZARD_STEPS.length) return;
-    if (WIZARD_STEPS[stepIdx]?.id === 'features' && next > stepIdx) {
-      void persistAiIfEntered();
-    }
-    setStepDir(next > stepIdx ? 'next' : 'prev');
-    setStepIdx(next);
-  };
-
   const toggleModule = (id: ModuleId, next: boolean) => {
     void selectionHaptic();
-    setDraft((prev) => ({ ...prev, [id]: next }));
+    setDraft((cur) => ({ ...cur, [id]: next }));
   };
 
-  const finishSetup = (modulesToApply: EnabledModules = draft, skipped = false) => {
-    void selectionHaptic();
-    applyModulesSelection(modulesToApply, true);
-    void SecureStore.getItemAsync('user')
-      .then((raw) => {
-        const parsed = raw ? (JSON.parse(raw) as { id?: string | number }) : null;
-        if (parsed?.id != null) {
-          return SecureStore.setItemAsync(`modules_onboarded_${parsed.id}`, '1');
-        }
-        return undefined;
-      })
-      .catch(() => undefined);
-    // Best-effort starter account & monthly budget creation for new accounts (never blocks launch).
-    if (isInitialSetup && !skipped) {
-      const picks = STARTER_ACCOUNTS.filter((a) => selectedStarterKeys.includes(a.key));
-      const cleanBudget = Number(budgetAmount.replace(/[^0-9.]/g, ''));
-      void (async () => {
-        try {
-          if (picks.length > 0) {
-            const existingRes = await api.get('/accounts').catch(() => null);
-            const existingNames = new Set(
-              Array.isArray(existingRes?.data)
-                ? existingRes.data.map((a: { name?: string }) => (a.name ?? '').trim().toLowerCase())
-                : [],
-            );
-            for (const item of picks) {
-              if (existingNames.has(item.name.toLowerCase())) continue;
+  const finish = useCallback(
+    (skipped = false) => {
+      void selectionHaptic();
+      applyModulesSelection(draft, true);
+      void SecureStore.getItemAsync('user')
+        .then((raw) => {
+          const parsed = raw ? (JSON.parse(raw) as { id?: string | number }) : null;
+          if (parsed?.id != null) {
+            return SecureStore.setItemAsync(`modules_onboarded_${parsed.id}`, '1');
+          }
+          return undefined;
+        })
+        .catch(() => undefined);
+
+      if (isInitialSetup && !skipped) {
+        const picks = STARTER_ACCOUNTS.filter((a) => selectedAccounts.includes(a.key));
+        const budgetAmt = budgetEnabled ? budgetValue : 0;
+        void (async () => {
+          try {
+            if (picks.length > 0) {
+              const existingRes = await api.get('/accounts').catch(() => null);
+              const existing = new Set(
+                Array.isArray(existingRes?.data)
+                  ? existingRes.data.map((a: { name?: string }) => (a.name ?? '').trim().toLowerCase())
+                  : [],
+              );
+              for (const item of picks) {
+                if (existing.has(item.name.toLowerCase())) continue;
+                await api
+                  .post('/accounts', { name: item.name, type: item.type, subType: item.subType, balance: '0' })
+                  .catch(() => undefined);
+              }
+            }
+            if (budgetAmt > 0) {
+              const now = new Date();
+              const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+              const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
               await api
-                .post('/accounts', {
-                  name: item.name,
-                  type: item.type,
-                  subType: item.subType,
-                  balance: '0',
+                .post('/budgets', {
+                  name: `${monthName} budget`,
+                  period: 'MONTHLY',
+                  type: 'FIXED',
+                  startDate,
+                  items: [{ name: 'Monthly spending', amountPaise: BigInt(Math.round(budgetAmt * 100)).toString() }],
                 })
                 .catch(() => undefined);
             }
+          } catch {
+            // Optional starter setup; never block entry.
           }
-          if (wantBudget === 'yes' && Number.isFinite(cleanBudget) && cleanBudget > 0) {
-            const now = new Date();
-            const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-            const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-            const amountPaise = BigInt(Math.round(cleanBudget * 100)).toString();
-            await api
-              .post('/budgets', {
-                name: `${monthName} budget`,
-                period: 'MONTHLY',
-                type: 'FIXED',
-                startDate,
-                items: [{ name: 'Monthly spending', amountPaise }],
-              })
-              .catch(() => undefined);
-          }
-        } catch {
-          // Starter creation is optional; user can add/edit anytime in Accounts & Plan.
-        }
-      })();
-    }
-    const resolvedStart: StartTab = !modulesToApply.budgets && startTab === 'plan' ? 'index' : startTab;
-    if (skipped) {
-      snackbar.show({
-        message: 'Skipped setup. Using Match system theme and default tools. Change anytime in Settings.',
-        tone: 'default',
-      });
-    }
-    if (isInitialSetup) {
-      router.replace(START_ROUTE_MAP[resolvedStart] ?? '/(tabs)');
-    } else {
-      if (!skipped) {
+        })();
+      }
+
+      if (skipped) {
         snackbar.show({
-          message: `Saved (${countEnabledModules(modulesToApply)} of ${MODULES_META.length} features active)`,
-          tone: 'income',
+          message: 'Skipped setup. Using Match system theme and default tools. Change anytime in Settings.',
+          tone: 'default',
         });
       }
-      router.back();
-    }
+
+      const resolvedStart: StartTab = !draft.budgets && startTab === 'plan' ? 'index' : startTab;
+      if (isInitialSetup) {
+        router.replace(START_ROUTE_MAP[resolvedStart] ?? '/(tabs)');
+      } else {
+        if (!skipped) snackbar.show({ message: 'Preferences saved', tone: 'income' });
+        router.back();
+      }
+    },
+    [draft, applyModulesSelection, isInitialSetup, selectedAccounts, budgetEnabled, budgetValue, locale, snackbar, startTab, router],
+  );
+
+  const goNext = () => {
+    void selectionHaptic();
+    if (isLastStep) finish(false);
+    else setStepIdx((i) => Math.min(i + 1, activeSteps.length - 1));
   };
 
-  const currentStep = WIZARD_STEPS[stepIdx] ?? WIZARD_STEPS[0];
-  const isLastStep = stepIdx === WIZARD_STEPS.length - 1;
-
-  // Settings direct module toggle view (when opened from Settings -> Feature modules)
-  if (!wizardMode) {
-    return (
-      <Screen
-        title="Feature modules"
-        eyebrow="Simplify fynd.money"
-        subtitle="Turn off modules you do not need right now without losing any data."
-      >
-        <StaggerView index={0}>
-          <ChoiceCard
-            title="Launch interactive setup wizard"
-            subtitle="Step through theme, layout density, text size, modules and currency cards"
-            icon="sparkles-outline"
-            tone={colors.primary}
-            onPress={() => router.replace('/setup-modules?fromSettings=1&wizard=1')}
-            trailing={<Ionicons name="chevron-forward" size={18} color={colors.primaryStrong} />}
-          />
-        </StaggerView>
-
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title="Quick presets" hint="Tap a workspace style or toggle modules below" />
-          <View style={{ gap: space.sm }}>
-            {MODULE_PRESETS.map((preset, idx) => (
-              <StaggerView key={preset.id} index={idx + 1}>
-                <ChoiceCard
-                  title={preset.label}
-                  subtitle={preset.hint}
-                  icon={PRESET_ICONS[preset.id] ?? 'grid-outline'}
-                  tone={
-                    preset.id === 'essential'
-                      ? colors.income
-                      : preset.id === 'everyday'
-                        ? colors.primary
-                        : colors.investments
-                  }
-                  selected={activePreset === preset.id}
-                  onPress={() => setDraft({ ...preset.modules })}
-                />
-              </StaggerView>
-            ))}
-          </View>
-        </View>
-
-        <View style={{ gap: space.sm }}>
-          <SectionHeader title="Optional modules" hint={`${enabledCount} of ${MODULES_META.length} enabled`} />
-          <View style={{ gap: space.sm }}>
-            {MODULES_META.map((mod, idx) => {
-              const on = draft[mod.id];
-              const tone = colors[mod.toneKey];
-              return (
-                <StaggerView key={mod.id} index={idx}>
-                  <ChoiceCard
-                    title={mod.title}
-                    subtitle={mod.subtitle}
-                    meta={mod.includes}
-                    icon={mod.icon}
-                    tone={tone}
-                    selected={on}
-                    onPress={() => toggleModule(mod.id, !on)}
-                    trailing={
-                      <Switch
-                        accessibilityLabel={`${mod.title} module`}
-                        value={on}
-                        onValueChange={(next) => toggleModule(mod.id, next)}
-                        {...switchColors(colors, dark, on)}
-                      />
-                    }
-                  />
-                </StaggerView>
-              );
-            })}
-          </View>
-        </View>
-
-        <Button
-          label={`Save (${enabledCount} active)`}
-          size="lg"
-          fullWidth
-          onPress={() => finishSetup(draft)}
-        />
-      </Screen>
-    );
-  }
-
-  const stepHeaderCopy: Record<(typeof WIZARD_STEPS)[number]['id'], { title: string; eyebrow: string; subtitle: string }> = {
-    look: {
-      title: 'Choose your look',
-      eyebrow: 'Optional · Step 1 of 3 · Look & Size',
-      subtitle: 'Pick Light, Dark or Pure black (AMOLED), text size, and font. Everything updates live.',
-    },
-    features: {
-      title: 'Pick your features',
-      eyebrow: 'Optional · Step 2 of 3 · Features & AI',
-      subtitle: 'Keep fynd.money calm by enabling only what you use. AI assistant key is optional.',
-    },
-    finish: {
-      title: 'Final touches',
-      eyebrow: 'Optional · Step 3 of 3 · Ready',
-      subtitle: 'Set your currency, start screen, and feel. Every choice can be changed anytime in Settings.',
-    },
+  const goBack = () => {
+    void selectionHaptic();
+    if (stepIdx > 0) setStepIdx((i) => i - 1);
+    else if (!isInitialSetup && router.canGoBack()) router.back();
   };
 
-  const activeCopy = stepHeaderCopy[currentStep.id];
+  const surface = dark ? colors.card : colors.card;
+  const mutedSurface = dark ? colors.surfaceStrong : colors.surface;
 
   return (
-    <Screen
-      title={activeCopy.title}
-      eyebrow={activeCopy.eyebrow}
-      onBack={stepIdx > 0 ? () => goToStep(stepIdx - 1) : undefined}
-      backLabel={stepIdx > 0 ? `Back to ${WIZARD_STEPS[stepIdx - 1].label}` : undefined}
-      disableSwipeBack={isInitialSetup && stepIdx === 0}
-      right={
-        isInitialSetup ? (
-          <Button
-            label="Skip"
-            accessibilityLabel="Skip optional setup"
-            variant="ghost"
-            size="sm"
-            onPress={() => finishSetup(draft, true)}
-          />
-        ) : undefined
-      }
-      onSwipeLeft={() => {
-        if (stepIdx < WIZARD_STEPS.length - 1) goToStep(stepIdx + 1);
-      }}
-      onSwipeRight={() => {
-        if (stepIdx > 0) goToStep(stepIdx - 1);
-      }}
+    <KeyboardAvoidingView
+      style={[styles.root, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
-        <Animated.View
-          style={[
-            styles.progressFill,
-            { backgroundColor: colors.primarySolid },
-            progressBarStyle,
-          ]}
-        />
+      {/* Top minimal chrome: Back + single progress line + Skip */}
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, space.md) + space.xs }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={goBack}
+          disabled={isInitialSetup && stepIdx === 0}
+          style={[styles.topIconBtn, { opacity: isInitialSetup && stepIdx === 0 ? 0 : 1 }]}
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.foreground} />
+        </Pressable>
+
+        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
+          <Animated.View style={[styles.progressFill, { backgroundColor: colors.primarySolid }, progressStyle]} />
+        </View>
+
+        {isInitialSetup ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Skip optional setup"
+            onPress={() => finish(true)}
+            style={styles.skipBtn}
+          >
+            <Text variant="label" tone="muted">
+              Skip
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={styles.topSpacer} />
+        )}
       </View>
 
-      <SubTabScene tabKey={currentStep.id} direction={stepDir} style={{ gap: space.lg }}>
-        {currentStep.id === 'look' ? (
-          <>
-            <GuideCharacter
-              mood="wave"
-              message={
-                userFirstName
-                  ? `Hi ${userFirstName}! I'm Fynd. Let's pick a look that feels comfortable to read.`
-                  : "Hi! I'm Fynd. Let's pick a look that feels comfortable to read."
-              }
-              hint="You can change any choice later in Settings."
-            />
-            {/* Anchored live preview at top so every tap below reacts immediately above the fold */}
-            <Card variant="tonal" accent={colors.primary} padding={space.md + 2} style={{ gap: space.xs }}>
-              <View style={styles.previewRow}>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text variant="eyebrow" tone="muted">
-                    SAMPLE CARD · {density.toUpperCase()} ·{' '}
-                    {TEXT_SIZE_OPTIONS.find((t) => t.id === textSize)?.label.toUpperCase()}
-                  </Text>
-                  <Text variant="title" numberOfLines={1}>
-                    Groceries & Fresh Market
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Animated.View
+          key={currentStep}
+          entering={reduceMotion ? undefined : FadeInDown.duration(220)}
+          style={styles.stepBody}
+        >
+          {currentStep === 'theme' ? (
+            <>
+              <GuideCharacter
+                mood="wave"
+                message={firstName ? `Hi ${firstName}! Pick how fynd.money should look.` : 'Hi! Pick how fynd.money should look.'}
+              />
+
+              {/* Live preview phone strip */}
+              <View style={[styles.previewCard, { backgroundColor: surface }]}>
+                <View style={[styles.previewDot, { backgroundColor: alpha(colors.primary, 0.16) }]}>
+                  <Ionicons name="wallet-outline" size={18} color={colors.primaryStrong} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text variant="label" numberOfLines={1}>
+                    Evening groceries
                   </Text>
                   <Text variant="caption" tone="muted" numberOfLines={1}>
-                    Paid via HDFC Savings · Today
+                    Savings bank · Today
                   </Text>
                 </View>
-                <Money value={-142500n} size="title" signed color={colors.expense} />
+                <Text variant="label" color={colors.expense} tabular>
+                  {formatPaise(-142500n, { currency, locale })}
+                </Text>
               </View>
-            </Card>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Surface theme" hint="Updates live above" />
-              <View style={styles.compactGrid}>
-                {THEME_OPTIONS.map((option) => {
-                  const selected = mode === option.id;
+              <View style={styles.grid2}>
+                {THEME_CHOICES.map((item) => {
+                  const selected = mode === item.id;
                   return (
                     <Pressable
-                      key={option.id}
+                      key={item.id}
                       accessibilityRole="button"
+                      accessibilityLabel={item.label}
                       accessibilityState={{ selected }}
-                      accessibilityLabel={option.title}
                       onPress={() => {
                         void selectionHaptic();
-                        setMode(option.id);
+                        setMode(item.id);
                       }}
                       style={({ pressed }) => [
                         styles.themeTile,
                         {
-                          backgroundColor: selected ? colors.primarySoft : colors.card,
-                          borderColor: selected ? colors.primary : alpha(colors.foreground, dark ? 0.1 : 0.08),
-                          borderWidth: selected ? 1.5 : 1,
+                          backgroundColor: selected ? colors.primarySoft : surface,
+                          borderColor: selected ? colors.primary : 'transparent',
                           opacity: pressed ? 0.85 : 1,
                         },
                       ]}
                     >
-                      <View
-                        style={[
-                          styles.miniScreen,
-                          { backgroundColor: option.swatchBg, borderColor: colors.borderStrong },
-                        ]}
-                      >
-                        <View style={[styles.miniBar, { backgroundColor: option.swatchFg }]} />
-                        <View style={[styles.miniLine, { backgroundColor: option.swatchFg, opacity: 0.35 }]} />
+                      <View style={[styles.miniScreen, { backgroundColor: item.bg }]}>
+                        <View style={[styles.miniBar, { backgroundColor: item.bar }]} />
+                        <View style={[styles.miniLine, { backgroundColor: item.line }]} />
                       </View>
-                      <View style={styles.tileLabelRow}>
-                        <Text
-                          variant="label"
-                          weight={selected ? '700' : '600'}
-                          color={selected ? colors.primaryStrong : colors.foreground}
-                          numberOfLines={1}
-                          style={{ flex: 1 }}
-                        >
-                          {option.title}
+                      <View style={styles.tileFooter}>
+                        <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                          {item.label}
                         </Text>
-                        {selected ? <Ionicons name="checkmark-circle" size={16} color={colors.primary} /> : null}
+                        {selected ? <Ionicons name="checkmark-circle" size={18} color={colors.primary} /> : null}
                       </View>
                     </Pressable>
                   );
                 })}
               </View>
-            </View>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Accent colour" />
-              <ChipRow contentContainerStyle={{ gap: space.xs }}>
+              <View style={styles.accentRow}>
                 {ACCENT_PRESETS.map((preset) => {
                   const selected = accent === preset.id;
+                  const swatch = hex(dark ? preset.dark.primary : preset.light.primary);
                   return (
                     <Pressable
                       key={preset.id}
                       accessibilityRole="button"
-                      accessibilityState={{ selected }}
                       accessibilityLabel={`${preset.label} accent`}
+                      accessibilityState={{ selected }}
                       onPress={() => {
                         void selectionHaptic();
                         setAccent(preset.id as AccentId);
                       }}
                       style={[
-                        styles.swatchChip,
+                        styles.swatchBtn,
                         {
-                          backgroundColor: selected ? colors.primarySoft : colors.card,
-                          borderColor: selected ? colors.primary : colors.border,
+                          backgroundColor: selected ? alpha(swatch, 0.16) : mutedSurface,
                         },
                       ]}
                     >
-                      <View style={[styles.swatchDot, { backgroundColor: preset.swatch }]}>
-                        {selected ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
-                      </View>
-                      <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                      <View style={[styles.swatchCircle, { backgroundColor: swatch }]} />
+                      <Text variant="caption" color={selected ? colors.foreground : colors.mutedForeground} weight={selected ? '700' : '500'}>
                         {preset.label}
                       </Text>
                     </Pressable>
                   );
                 })}
-              </ChipRow>
-            </View>
+              </View>
+            </>
+          ) : null}
 
-            <Card padding={space.md + 2} style={{ gap: space.md }}>
-              <View style={{ gap: space.xs }}>
+          {currentStep === 'comfort' ? (
+            <>
+              <GuideCharacter
+                mood="smile"
+                message="Tune spacing and text size so numbers are effortless to scan."
+              />
+
+              <View style={[styles.comfortPreview, { backgroundColor: surface, padding: density === 'compact' ? space.md : space.lg }]}>
                 <Text variant="caption" tone="muted">
-                  Layout density
+                  PREVIEW · {density.toUpperCase()} · {TEXT_SIZE_OPTIONS.find((t) => t.id === textSize)?.label.toUpperCase()}
                 </Text>
-                <SegmentedControl<DensityMode>
-                  dense
-                  value={density}
-                  onChange={setDensity}
-                  accessibilityLabel="Layout density"
-                  options={[
-                    { value: 'comfortable', label: 'Comfortable' },
-                    { value: 'compact', label: 'Compact' },
-                  ]}
-                />
+                <Text variant="h2" tabular style={{ color: colors.foreground }}>
+                  {formatPaise(8425000n, { currency, locale })}
+                </Text>
+                <Text variant="body" tone="muted">
+                  Safe to spend this month after bills and goals.
+                </Text>
               </View>
 
-              <View style={{ gap: space.xs }}>
+              <View style={styles.optionBlock}>
                 <Text variant="caption" tone="muted">
-                  Text size
+                  SPACING
                 </Text>
-                <SegmentedControl<TextSizePreset>
-                  dense
-                  value={textSize}
-                  onChange={setTextSize}
-                  accessibilityLabel="Text size"
-                  options={[
-                    { value: 'compact', label: 'Small' },
-                    { value: 'standard', label: 'Default' },
-                    { value: 'large', label: 'Large text' },
-                  ]}
-                />
-              </View>
-
-              <View style={{ gap: space.xs }}>
-                <Text variant="caption" tone="muted">
-                  Font family
-                </Text>
-                <ChipRow contentContainerStyle={{ gap: space.xs }}>
-                  {FONT_PRESETS.map((entry) => (
-                    <Chip
-                      key={entry.id}
-                      label={entry.label}
-                      labelFontFamily={entry.set.semibold}
-                      compact
-                      selected={fontPreset === entry.id}
-                      onPress={() => {
-                        void ensureAllFontPresetsLoaded();
-                        setFontPreset(entry.id);
-                      }}
-                    />
-                  ))}
-                </ChipRow>
-              </View>
-            </Card>
-
-            <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
-              Language: English. Hindi and more languages are coming soon.
-            </Text>
-          </>
-        ) : currentStep.id === 'features' ? (
-          <>
-            <GuideCharacter
-              mood="thinking"
-              message={
-                isInitialSetup
-                  ? 'Which accounts & categories do you use? Pick as many as you like and I will set them up for you.'
-                  : 'Choose which tools show up in your app.'
-              }
-              hint={
-                isInitialSetup
-                  ? `${selectedStarterKeys.length} starter accounts selected · existing ones will not be duplicated.`
-                  : undefined
-              }
-            />
-            {isInitialSetup ? (
-              <Card padding={space.md + 2} style={{ gap: space.sm }}>
-                <SectionHeader
-                  title="Your starter accounts"
-                  hint="Tap to include or skip"
-                />
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                  {STARTER_ACCOUNTS.map((item) => {
-                    const selected = selectedStarterKeys.includes(item.key);
+                <View style={styles.rowChoices}>
+                  {(['comfortable', 'compact'] as DensityMode[]).map((d) => {
+                    const selected = density === d;
                     return (
-                      <Chip
-                        key={item.key}
-                        label={item.name}
-                        icon={item.icon}
-                        selected={selected}
+                      <Pressable
+                        key={d}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
                         onPress={() => {
                           void selectionHaptic();
-                          setSelectedStarterKeys((prev) =>
-                            prev.includes(item.key)
-                              ? prev.filter((k) => k !== item.key)
-                              : [...prev, item.key],
-                          );
+                          setDensity(d);
                         }}
-                      />
+                        style={[
+                          styles.segmentTile,
+                          { backgroundColor: selected ? colors.primarySoft : surface },
+                        ]}
+                      >
+                        <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                          {d === 'comfortable' ? 'Comfortable' : 'Compact'}
+                        </Text>
+                      </Pressable>
                     );
                   })}
                 </View>
-              </Card>
-            ) : null}
-            <StaggerView index={0}>
-              <ChoiceCard
-                title="Core Ledger always stays ready"
-                subtitle="Overview net worth, Income & Expense entries, Activity feed, Accounts and Search are always included."
-                icon="shield-checkmark-outline"
-                tone={colors.income}
-                selected
-                trailing={<Ionicons name="lock-closed-outline" size={18} color={colors.income} />}
-              />
-            </StaggerView>
-
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Workspace presets" hint="Pick a quick bundle or customize each module card" />
-              <View style={{ gap: space.sm }}>
-                {MODULE_PRESETS.map((preset, idx) => (
-                  <StaggerView key={preset.id} index={idx + 1}>
-                    <ChoiceCard
-                      title={preset.label}
-                      subtitle={preset.hint}
-                      icon={PRESET_ICONS[preset.id] ?? 'grid-outline'}
-                      tone={
-                        preset.id === 'essential'
-                          ? colors.income
-                          : preset.id === 'everyday'
-                            ? colors.primary
-                            : colors.investments
-                      }
-                      selected={activePreset === preset.id}
-                      onPress={() => setDraft({ ...preset.modules })}
-                    />
-                  </StaggerView>
-                ))}
               </View>
-            </View>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader
-                title="Individual modules"
-                hint={`${enabledCount} of ${MODULES_META.length} active`}
-                action={
-                  <Chip
-                    label={showAllModules ? 'Hide list' : 'Customize'}
-                    compact
-                    selected={showAllModules}
-                    onPress={() => setShowAllModules((v) => !v)}
-                  />
-                }
-              />
-              {showAllModules ? (
-                <View style={{ gap: space.sm }}>
-                  {MODULES_META.map((mod, idx) => {
-                    const on = draft[mod.id];
-                    const tone = colors[mod.toneKey];
+              <View style={styles.optionBlock}>
+                <Text variant="caption" tone="muted">
+                  TEXT SIZE
+                </Text>
+                <View style={styles.rowChoices}>
+                  {([
+                    { id: 'compact', label: 'Small' },
+                    { id: 'standard', label: 'Default' },
+                    { id: 'large', label: 'Large' },
+                  ] as { id: TextSizePreset; label: string }[]).map((t) => {
+                    const selected = textSize === t.id;
                     return (
-                      <StaggerView key={mod.id} index={idx}>
-                        <ChoiceCard
-                          title={mod.title}
-                          subtitle={mod.subtitle}
-                          meta={mod.includes}
-                          icon={mod.icon}
-                          tone={tone}
-                          selected={on}
-                          onPress={() => toggleModule(mod.id, !on)}
-                          trailing={
-                            <Switch
-                              accessibilityLabel={`${mod.title} module`}
-                              value={on}
-                              onValueChange={(next) => toggleModule(mod.id, next)}
-                              {...switchColors(colors, dark, on)}
-                            />
-                          }
-                        />
-                      </StaggerView>
+                      <Pressable
+                        key={t.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          void selectionHaptic();
+                          setTextSize(t.id);
+                        }}
+                        style={[
+                          styles.segmentTile,
+                          { backgroundColor: selected ? colors.primarySoft : surface },
+                        ]}
+                      >
+                        <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                          {t.label}
+                        </Text>
+                      </Pressable>
                     );
                   })}
                 </View>
-              ) : null}
-            </View>
-
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Enable fynd.money AI (optional)" hint="Bring your own API key for chat and receipts" />
-              <View style={{ gap: space.sm }}>
-                <StaggerView index={0}>
-                  <ChoiceCard
-                    title="Enable AI assistant"
-                    subtitle="Use your own Gemini, OpenRouter, OpenAI, Claude, or custom API key"
-                    icon="chatbubble-ellipses-outline"
-                    tone={colors.primary}
-                    selected={aiChoice === 'enable'}
-                    onPress={() => {
-                      void selectionHaptic();
-                      setAiChoice('enable');
-                      if (aiModelSource !== 'live') {
-                        void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
-                      }
-                    }}
-                  />
-                </StaggerView>
-                <StaggerView index={1}>
-                  <ChoiceCard
-                    title="Keep AI off for now"
-                    subtitle="Set up later anytime in Settings -> AI & Alerts"
-                    icon="time-outline"
-                    tone={colors.mutedForeground}
-                    selected={aiChoice === 'skip'}
-                    onPress={() => {
-                      void selectionHaptic();
-                      setAiChoice('skip');
-                    }}
-                  />
-                </StaggerView>
               </View>
-            </View>
 
-            {aiChoice === 'enable' ? (
-              <>
-                <SelectField
-                  label="AI Provider"
-                  value={aiProvider}
-                  options={CLOUD_PROVIDER_PRESETS.map((preset) => ({
-                    value: preset.id,
-                    label: preset.label,
-                    subtitle: preset.defaultModel,
-                  }))}
-                  onChange={(next) => void handleSelectAiProvider(next)}
-                  icon="sparkles-outline"
-                  sheetTitle="Choose AI Provider"
-                  sheetDescription="Select which AI service fynd.money should use."
-                />
-
-                <View style={{ gap: space.sm }}>
-                  <SectionHeader
-                    title={`How to get ${
-                      activeAiPreset.id === 'openrouter' ||
-                      activeAiPreset.id === 'openai' ||
-                      activeAiPreset.id === 'anthropic'
-                        ? 'an'
-                        : 'a'
-                    } ${activeAiPreset.shortLabel} key`}
-                  />
-                  <Card padding={space.lg} style={{ gap: space.sm }}>
-                    {activeAiPreset.howToGetKey.map((step, idx) => (
-                      <View
-                        key={step}
-                        style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}
-                      >
-                        <Text variant="label" color={colors.primaryStrong}>
-                          {idx + 1}.
-                        </Text>
-                        <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-                          {step}
-                        </Text>
-                      </View>
-                    ))}
-                    <Button
-                      label={activeAiPreset.keyPortalLabel}
-                      variant="tonal"
-                      size="sm"
-                      icon="open-outline"
-                      onPress={() => void Linking.openURL(activeAiPreset.keyUrl)}
-                      style={{ marginTop: space.xs }}
-                    />
-                  </Card>
-                </View>
-
-                <View style={{ gap: space.sm }}>
-                  <SectionHeader title="Paste key & pick models" />
-                  <Card padding={space.lg} style={{ gap: space.md }}>
-                    {activeAiPreset.supportsBaseUrl ? (
-                      <TextField
-                        label="Base URL (OpenAI-compatible)"
-                        value={aiBaseUrl}
-                        onChangeText={setAiBaseUrl}
-                        onBlur={() => {
-                          if (aiBaseUrl.trim()) {
-                            void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
-                          }
+              <View style={styles.optionBlock}>
+                <Text variant="caption" tone="muted">
+                  FONT
+                </Text>
+                <View style={styles.wrapRow}>
+                  {FONT_PRESETS.map((f) => {
+                    const selected = fontPreset === f.id;
+                    return (
+                      <Pressable
+                        key={f.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          void selectionHaptic();
+                          void ensureAllFontPresetsLoaded();
+                          setFontPreset(f.id);
                         }}
-                        placeholder="https://api.groq.com/openai/v1"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                      />
-                    ) : null}
-
-                    <TextField
-                      label={`${activeAiPreset.shortLabel} API key${activeAiPreset.requiresApiKey ? '' : ' (optional)'}`}
-                      value={aiApiKey}
-                      onChangeText={(next) => {
-                        setAiApiKey(next);
-                        setAiStatus(null);
-                      }}
-                      onBlur={() => {
-                        if (aiApiKey.trim().length >= 8) {
-                          void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
-                        }
-                      }}
-                      placeholder="Paste your API key"
-                      secureTextEntry={!showAiKey}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      hint={
-                        aiLoadingModels
-                          ? 'Fetching latest models for this key…'
-                          : 'Encrypted on device & synced privately when signed in'
-                      }
-                      trailing={
-                        <IconButton
-                          icon={showAiKey ? 'eye-off-outline' : 'eye-outline'}
-                          label={showAiKey ? 'Hide API key' : 'Show API key'}
-                          onPress={() => setShowAiKey((v) => !v)}
-                        />
-                      }
-                    />
-
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: space.sm,
-                      }}
-                    >
-                      <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-                        {aiModelSource === 'live'
-                          ? `${aiModels.length} live models loaded`
-                          : 'Using curated defaults · tap Refresh for live catalog'}
-                      </Text>
-                      <Button
-                        label={aiLoadingModels ? 'Fetching…' : 'Refresh models'}
-                        variant="ghost"
-                        size="sm"
-                        icon="refresh-outline"
-                        loading={aiLoadingModels}
-                        onPress={() => void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, true)}
-                      />
-                    </View>
-
-                    <SelectField
-                      label="Text & Chat Model"
-                      value={aiModel}
-                      options={aiTextModelOptions}
-                      onChange={(next) => {
-                        void selectionHaptic();
-                        setAiModel(next);
-                        setAiStatus(null);
-                      }}
-                      searchable
-                      icon="chatbubble-ellipses-outline"
-                      sheetTitle={`${activeAiPreset.shortLabel} Text Model`}
-                      sheetDescription="Used for chat answers, categorization, and financial tools."
-                    />
-
-                    <SelectField
-                      label="Image & Receipt Model"
-                      value={aiVisionModel}
-                      options={aiVisionModelOptions}
-                      onChange={(next) => {
-                        void selectionHaptic();
-                        setAiVisionModel(next);
-                        setAiStatus(null);
-                      }}
-                      searchable
-                      icon="image-outline"
-                      sheetTitle={`${activeAiPreset.shortLabel} Vision Model`}
-                      sheetDescription="Used automatically when you upload receipts or screenshots."
-                    />
-
-                    {aiStatus ? (
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: space.xs,
-                          padding: space.sm,
-                          borderRadius: radius.sm,
-                          backgroundColor: alpha(aiStatus.ok ? colors.income : colors.expense, 0.12),
-                        }}
+                        style={[
+                          styles.pillChoice,
+                          { backgroundColor: selected ? colors.primarySoft : mutedSurface },
+                        ]}
                       >
-                        <Ionicons
-                          name={aiStatus.ok ? 'checkmark-circle' : 'alert-circle'}
-                          size={16}
-                          color={aiStatus.ok ? colors.income : colors.expense}
-                        />
                         <Text
                           variant="caption"
-                          color={aiStatus.ok ? colors.income : colors.expense}
-                          style={{ flex: 1 }}
+                          color={selected ? colors.primaryStrong : colors.foreground}
+                          weight={selected ? '700' : '500'}
+                          style={{ fontFamily: f.set.semibold }}
                         >
-                          {aiStatus.message}
+                          {f.label}
                         </Text>
-                      </View>
-                    ) : null}
-
-                    <Button
-                      label="Test & Save key"
-                      variant="tonal"
-                      icon="checkmark-circle-outline"
-                      loading={aiTesting}
-                      disabled={aiTesting || (!aiApiKey.trim() && activeAiPreset.requiresApiKey)}
-                      onPress={() => void handleTestAndSaveAiKey()}
-                    />
-                  </Card>
+                      </Pressable>
+                    );
+                  })}
                 </View>
-              </>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <GuideCharacter
-              mood={wantBudget === 'yes' ? 'party' : 'sparkle'}
-              message={
-                isInitialSetup
-                  ? wantBudget === 'yes'
-                    ? 'Want a simple monthly budget? Pick a target and I will create it for this month.'
-                    : 'No problem, you can set a budget anytime in Plan. Almost ready!'
-                  : 'All set! Review your start screen and preferences.'
-              }
-              hint={
-                isInitialSetup
-                  ? 'Tap Finish and I will get everything ready for you.'
-                  : undefined
-              }
-            />
-            {isInitialSetup ? (
-              <Card padding={space.md + 2} style={{ gap: space.md }}>
-                <SectionHeader
-                  title="Monthly budget"
-                  hint="Track your total spending limit for this month"
-                />
-                <SegmentedControl<'yes' | 'no'>
-                  value={wantBudget}
-                  onChange={(next) => {
-                    void selectionHaptic();
-                    setWantBudget(next);
-                  }}
-                  accessibilityLabel="Create a monthly budget"
-                  options={[
-                    { value: 'yes', label: 'Yes, create one' },
-                    { value: 'no', label: 'Skip for now' },
-                  ]}
-                />
-                {wantBudget === 'yes' ? (
-                  <View style={{ gap: space.sm }}>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
-                      {BUDGET_PRESETS.map((presetAmt) => (
-                        <Chip
-                          key={presetAmt}
-                          label={formatPaise(BigInt(presetAmt) * 100n, {
-                            currency,
-                            locale,
-                            decimals: 0,
-                          })}
-                          compact
-                          selected={budgetAmount === presetAmt}
-                          onPress={() => {
-                            void selectionHaptic();
-                            setBudgetAmount(presetAmt);
-                          }}
-                        />
-                      ))}
-                    </View>
-                    <TextField
-                      label="Custom monthly limit"
-                      value={budgetAmount}
-                      onChangeText={(next) => setBudgetAmount(next.replace(/[^0-9.]/g, ''))}
-                      keyboardType="decimal-pad"
-                      placeholder="50000"
-                      hint="Creates a monthly spending budget in your Plan tab."
-                    />
-                  </View>
-                ) : null}
-              </Card>
-            ) : null}
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Start screen" hint="Where fynd.money opens on launch" />
-              <View style={styles.compactGrid}>
-                {START_TABS.filter((entry) => entry.id !== 'plan' || draft.budgets).map((entry) => {
-                  const meta = START_TAB_META[entry.id];
-                  const selected = startTab === entry.id;
+              </View>
+            </>
+          ) : null}
+
+          {currentStep === 'accounts' ? (
+            <>
+              <GuideCharacter
+                mood="thinking"
+                message="Which accounts and categories do you want ready on day one?"
+                hint={`${selectedAccounts.length} selected · existing ones are never duplicated.`}
+              />
+
+              <View style={styles.grid2}>
+                {STARTER_ACCOUNTS.map((item) => {
+                  const selected = selectedAccounts.includes(item.key);
                   return (
                     <Pressable
-                      key={entry.id}
+                      key={item.key}
                       accessibilityRole="button"
+                      accessibilityLabel={item.name}
                       accessibilityState={{ selected }}
-                      accessibilityLabel={entry.label}
                       onPress={() => {
                         void selectionHaptic();
-                        setStartTab(entry.id);
+                        setSelectedAccounts((prev) =>
+                          prev.includes(item.key) ? prev.filter((k) => k !== item.key) : [...prev, item.key],
+                        );
                       }}
                       style={({ pressed }) => [
-                        styles.themeTile,
+                        styles.accountTile,
                         {
-                          backgroundColor: selected ? colors.primarySoft : colors.card,
-                          borderColor: selected ? colors.primary : alpha(colors.foreground, dark ? 0.1 : 0.08),
-                          borderWidth: selected ? 1.5 : 1,
+                          backgroundColor: selected ? colors.primarySoft : surface,
                           opacity: pressed ? 0.85 : 1,
                         },
                       ]}
                     >
-                      <View style={styles.tileLabelRow}>
-                        <Ionicons
-                          name={meta.icon}
-                          size={18}
-                          color={selected ? colors.primaryStrong : colors.mutedForeground}
-                        />
-                        <Text
-                          variant="label"
-                          weight={selected ? '700' : '600'}
-                          color={selected ? colors.primaryStrong : colors.foreground}
-                          numberOfLines={1}
-                          style={{ flex: 1 }}
+                      <Ionicons
+                        name={item.icon}
+                        size={20}
+                        color={selected ? colors.primaryStrong : colors.mutedForeground}
+                      />
+                      <Text
+                        variant="label"
+                        color={selected ? colors.primaryStrong : colors.foreground}
+                        numberOfLines={2}
+                        style={{ flex: 1 }}
+                      >
+                        {item.name}
+                      </Text>
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={selected ? colors.primary : colors.mutedForeground}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          {currentStep === 'budget' ? (
+            <>
+              <GuideCharacter
+                mood={budgetEnabled ? 'sparkle' : 'smile'}
+                message={
+                  budgetEnabled
+                    ? 'Want a simple monthly spending limit?'
+                    : 'No problem. You can set up budgets anytime in Plan.'
+                }
+              />
+
+              <View style={styles.rowChoices}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: budgetEnabled }}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setBudgetEnabled(true);
+                  }}
+                  style={[styles.segmentTile, { backgroundColor: budgetEnabled ? colors.primarySoft : surface }]}
+                >
+                  <Text variant="label" color={budgetEnabled ? colors.primaryStrong : colors.foreground}>
+                    Set monthly limit
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !budgetEnabled }}
+                  onPress={() => {
+                    void selectionHaptic();
+                    setBudgetEnabled(false);
+                  }}
+                  style={[styles.segmentTile, { backgroundColor: !budgetEnabled ? colors.primarySoft : surface }]}
+                >
+                  <Text variant="label" color={!budgetEnabled ? colors.primaryStrong : colors.foreground}>
+                    Skip for now
+                  </Text>
+                </Pressable>
+              </View>
+
+              {budgetEnabled ? (
+                <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(180)} style={[styles.budgetHero, { backgroundColor: surface }]}>
+                  <View style={styles.stepperRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Decrease budget by 5,000"
+                      onPress={() => {
+                        void selectionHaptic();
+                        setBudgetValue((v) => Math.max(5000, v - 5000));
+                      }}
+                      style={[styles.stepCircle, { backgroundColor: mutedSurface }]}
+                    >
+                      <Ionicons name="remove" size={22} color={colors.foreground} />
+                    </Pressable>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <Text variant="caption" tone="muted">
+                        MONTHLY LIMIT
+                      </Text>
+                      <Text variant="display" tabular style={{ color: colors.foreground }}>
+                        {formatPaise(BigInt(Math.round(budgetValue * 100)), { currency, locale, decimals: 0 })}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Increase budget by 5,000"
+                      onPress={() => {
+                        void selectionHaptic();
+                        setBudgetValue((v) => Math.min(10000000, v + 5000));
+                      }}
+                      style={[styles.stepCircle, { backgroundColor: mutedSurface }]}
+                    >
+                      <Ionicons name="add" size={22} color={colors.foreground} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.wrapRowCenter}>
+                    {BUDGET_PRESETS.map((amt) => {
+                      const selected = budgetValue === amt;
+                      return (
+                        <Pressable
+                          key={amt}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            void selectionHaptic();
+                            setBudgetValue(amt);
+                          }}
+                          style={[
+                            styles.pillChoice,
+                            { backgroundColor: selected ? colors.primarySolid : mutedSurface },
+                          ]}
                         >
-                          {entry.label}
+                          <Text
+                            variant="caption"
+                            color={selected ? colors.onPrimary : colors.foreground}
+                            weight="600"
+                            tabular
+                          >
+                            {formatPaise(BigInt(amt) * 100n, { currency, locale, decimals: 0, compact: true })}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </Animated.View>
+              ) : null}
+            </>
+          ) : null}
+
+          {currentStep === 'tools' ? (
+            <>
+              <GuideCharacter
+                mood="smile"
+                message="Pick how much you want to see. You can switch anytime."
+              />
+
+              <View style={{ gap: space.sm }}>
+                {MODULE_PRESETS.map((preset) => {
+                  const selected = activePresetId === preset.id;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={preset.label}
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setDraft({ ...preset.modules });
+                      }}
+                      style={[
+                        styles.presetRow,
+                        { backgroundColor: selected ? colors.primarySoft : surface },
+                      ]}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text variant="title" color={selected ? colors.primaryStrong : colors.foreground}>
+                          {preset.label}
                         </Text>
-                        {selected ? <Ionicons name="checkmark-circle" size={16} color={colors.primary} /> : null}
+                        <Text variant="caption" tone="muted">
+                          {preset.hint}
+                        </Text>
                       </View>
-                      <Text variant="caption" tone="muted" numberOfLines={2}>
-                        {meta.subtitle}
+                      <Ionicons
+                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={22}
+                        color={selected ? colors.primary : colors.mutedForeground}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showCustomModules }}
+                onPress={() => setShowCustomModules((v) => !v)}
+                style={[styles.expandToggle, { backgroundColor: mutedSurface }]}
+              >
+                <Text variant="label" style={{ flex: 1 }}>
+                  Customize individual tools
+                </Text>
+                <Ionicons name={showCustomModules ? 'chevron-up' : 'chevron-down'} size={18} color={colors.mutedForeground} />
+              </Pressable>
+
+              {showCustomModules ? (
+                <View style={[styles.moduleList, { backgroundColor: surface }]}>
+                  {MODULES_META.map((mod) => {
+                    const on = draft[mod.id];
+                    return (
+                      <View key={mod.id} style={styles.moduleRow}>
+                        <Ionicons name={mod.icon} size={18} color={colors[mod.toneKey]} />
+                        <Text variant="label" style={{ flex: 1 }}>
+                          {mod.title}
+                        </Text>
+                        <Switch
+                          accessibilityLabel={`${mod.title} module`}
+                          value={on}
+                          onValueChange={(val) => toggleModule(mod.id, val)}
+                          {...switchColors(colors, dark, on)}
+                        />
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: aiOpen }}
+                onPress={() => setAiOpen((v) => !v)}
+                style={[styles.expandToggle, { backgroundColor: mutedSurface }]}
+              >
+                <Ionicons name="sparkles-outline" size={18} color={colors.primaryStrong} />
+                <Text variant="label" style={{ flex: 1 }}>
+                  Connect AI assistant (optional)
+                </Text>
+                <Ionicons name={aiOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.mutedForeground} />
+              </Pressable>
+
+              {aiOpen ? (
+                <View style={[styles.aiBox, { backgroundColor: surface }]}>
+                  <View style={styles.wrapRow}>
+                    {CLOUD_PROVIDER_PRESETS.slice(0, 4).map((p) => {
+                      const selected = aiProvider === p.id;
+                      return (
+                        <Pressable
+                          key={p.id}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setAiProvider(p.id);
+                            setAiModel(p.defaultModel);
+                            setAiVisionModel(p.defaultVisionModel);
+                            setAiStatus(null);
+                          }}
+                          style={[
+                            styles.pillChoice,
+                            { backgroundColor: selected ? colors.primarySoft : mutedSurface },
+                          ]}
+                        >
+                          <Text variant="caption" color={selected ? colors.primaryStrong : colors.foreground} weight="600">
+                            {p.shortLabel}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={[styles.inputRow, { backgroundColor: mutedSurface }]}>
+                    <TextInput
+                      value={aiApiKey}
+                      onChangeText={(t) => {
+                        setAiApiKey(t);
+                        setAiStatus(null);
+                      }}
+                      placeholder={`Paste ${activeAiPreset.shortLabel} API key`}
+                      placeholderTextColor={colors.mutedForeground}
+                      secureTextEntry={!showAiKey}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={[styles.rawInput, { color: colors.foreground }]}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showAiKey ? 'Hide key' : 'Show key'}
+                      onPress={() => setShowAiKey((v) => !v)}
+                      hitSlop={10}
+                    >
+                      <Ionicons name={showAiKey ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.mutedForeground} />
+                    </Pressable>
+                  </View>
+
+                  <Text variant="caption" tone="muted">
+                    {aiLoadingModels
+                      ? 'Fetching latest models…'
+                      : aiModels.length > 0
+                        ? `${aiModels.length} live models loaded · using ${aiModel}`
+                        : `Default model: ${aiModel}`}
+                  </Text>
+
+                  {aiStatus ? (
+                    <Text variant="caption" color={aiStatus.ok ? colors.income : colors.expense}>
+                      {aiStatus.message}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.rowChoices}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void Linking.openURL(activeAiPreset.keyUrl)}
+                      style={[styles.segmentTile, { backgroundColor: mutedSurface }]}
+                    >
+                      <Text variant="caption" weight="600">
+                        Get key
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={aiTesting || !aiApiKey.trim()}
+                      onPress={() => void handleTestAiKey()}
+                      style={[
+                        styles.segmentTile,
+                        {
+                          backgroundColor: colors.primarySolid,
+                          opacity: aiTesting || !aiApiKey.trim() ? 0.5 : 1,
+                        },
+                      ]}
+                    >
+                      <Text variant="caption" color={colors.onPrimary} weight="700">
+                        {aiTesting ? 'Testing…' : 'Test & save'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </>
+          ) : null}
+
+          {currentStep === 'ready' ? (
+            <>
+              <GuideCharacter
+                mood="party"
+                message="You're all set! Pick the screen you'd like to open first."
+                hint="Language: English (Hindi and more coming soon)."
+              />
+
+              <View style={styles.grid2}>
+                {START_TABS.filter((t) => t.id !== 'plan' || draft.budgets).map((tab) => {
+                  const selected = startTab === tab.id;
+                  return (
+                    <Pressable
+                      key={tab.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={tab.label}
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setStartTab(tab.id);
+                      }}
+                      style={[
+                        styles.startTile,
+                        { backgroundColor: selected ? colors.primarySoft : surface },
+                      ]}
+                    >
+                      <Ionicons
+                        name={START_TAB_ICON[tab.id]}
+                        size={22}
+                        color={selected ? colors.primaryStrong : colors.mutedForeground}
+                      />
+                      <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                        {tab.label}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            </View>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Currency & number format" />
-              <Card padding={space.lg} style={{ gap: space.md }}>
-                <SelectField
-                  label="Currency"
-                  value={currency}
-                  options={CURRENCIES.map(
-                    (entry) => ({
-                      value: entry.code,
-                      label: `${entry.code} · ${entry.label}`,
-                    }),
-                  )}
-                  onChange={setCurrency}
-                  placeholder="Choose currency"
-                  icon="cash-outline"
-                  searchable
-                  sheetTitle="Currency"
-                />
-                <SegmentedControl<NumberSystem>
-                  value={numberSystem}
-                  onChange={setNumberSystem}
-                  dense
-                  options={[
-                    { value: 'indian', label: 'Indian (Lakhs)' },
-                    { value: 'millions', label: 'Western (Millions)' },
-                  ]}
-                />
+              <View style={[styles.prefsCard, { backgroundColor: surface }]}>
                 <Text variant="caption" tone="muted">
-                  Sample: {formatPaise(123456789n, { currency, locale, numberSystem })}
+                  CURRENCY
                 </Text>
-              </Card>
-            </View>
+                <View style={styles.wrapRow}>
+                  {CURRENCIES.slice(0, 6).map((c) => {
+                    const selected = currency === c.code;
+                    return (
+                      <Pressable
+                        key={c.code}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() => {
+                          void selectionHaptic();
+                          setCurrency(c.code);
+                        }}
+                        style={[
+                          styles.pillChoice,
+                          { backgroundColor: selected ? colors.primarySoft : mutedSurface },
+                        ]}
+                      >
+                        <Text variant="caption" color={selected ? colors.primaryStrong : colors.foreground} weight="600">
+                          {c.code}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Feel & motion" />
-              <View style={{ gap: space.sm }}>
-                <ChoiceCard
-                  title="Haptic feedback"
-                  subtitle="Subtle tactile taps on switches, tabs and saves"
-                  icon="radio-button-on-outline"
-                  tone={colors.primary}
-                  selected={hapticsEnabled}
-                  onPress={() => setHapticsEnabled(!hapticsEnabled)}
-                  trailing={
-                    <Switch
-                      accessibilityLabel="Haptic feedback"
-                      value={hapticsEnabled}
-                      onValueChange={setHapticsEnabled}
-                      {...switchColors(colors, dark, hapticsEnabled)}
-                    />
-                  }
-                />
-                <ChoiceCard
-                  title="Smooth animations"
-                  subtitle="Turn off for instant transitions without motion"
-                  icon="sparkles-outline"
-                  tone={colors.investments}
-                  selected={motionPreference !== 'reduce'}
-                  onPress={() =>
-                    setMotionPreference((motionPreference === 'reduce' ? 'system' : 'reduce') as MotionPreference)
-                  }
-                  trailing={
-                    <Switch
-                      accessibilityLabel="Smooth animations"
-                      value={motionPreference !== 'reduce'}
-                      onValueChange={(on) => setMotionPreference(on ? 'system' : 'reduce')}
-                      {...switchColors(colors, dark, motionPreference !== 'reduce')}
-                    />
-                  }
-                />
+                <View style={styles.switchRow}>
+                  <Text variant="label">Haptic feedback</Text>
+                  <Switch
+                    accessibilityLabel="Haptic feedback"
+                    value={hapticsEnabled}
+                    onValueChange={setHapticsEnabled}
+                    {...switchColors(colors, dark, hapticsEnabled)}
+                  />
+                </View>
+                <View style={styles.switchRow}>
+                  <Text variant="label">Smooth animations</Text>
+                  <Switch
+                    accessibilityLabel="Smooth animations"
+                    value={motionPreference !== 'reduce'}
+                    onValueChange={(val) => setMotionPreference(val ? 'system' : 'reduce')}
+                    {...switchColors(colors, dark, motionPreference !== 'reduce')}
+                  />
+                </View>
               </View>
-            </View>
-          </>
-        )}
-      </SubTabScene>
+            </>
+          ) : null}
+        </Animated.View>
+      </ScrollView>
 
+      {/* Single calm sticky footer CTA */}
       <View
         style={[
-          styles.footerNav,
-          effectiveFontScale(textScale) >= 1.5 || screenWidth < 360
-            ? { flexDirection: 'column-reverse', alignItems: 'stretch' }
-            : null,
+          styles.footer,
+          {
+            paddingBottom: Math.max(insets.bottom, space.md) + space.xs,
+            backgroundColor: colors.background,
+          },
         ]}
       >
-        {stepIdx > 0 ? (
-          <View style={{ flex: effectiveFontScale(textScale) >= 1.5 || screenWidth < 360 ? undefined : 1, minWidth: 96 }}>
-            <Button
-              label="Back"
-              variant="outline"
-              icon="arrow-back"
-              size="lg"
-              fullWidth
-              onPress={() => goToStep(stepIdx - 1)}
-            />
-          </View>
-        ) : null}
-        <View style={{ flex: effectiveFontScale(textScale) >= 1.5 || screenWidth < 360 ? undefined : stepIdx > 0 ? 2 : 1 }}>
-          <Button
-            label={
-              isLastStep
-                ? isInitialSetup
-                  ? 'Finish'
-                  : 'Save preferences'
-                : 'Next step'
-            }
-            iconRight={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
-            size="lg"
-            fullWidth
-            onPress={() => {
-              if (isLastStep) finishSetup(draft);
-              else goToStep(stepIdx + 1);
-            }}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLastStep ? 'Finish' : 'Next'}
+          onPress={goNext}
+          style={({ pressed }) => [
+            styles.primaryBtn,
+            {
+              backgroundColor: colors.primarySolid,
+              opacity: pressed ? 0.88 : 1,
+            },
+          ]}
+        >
+          <Text variant="label" color={colors.onPrimary} weight="700" style={{ fontSize: largeFont ? 18 : 16 }}>
+            {isLastStep ? 'Finish' : 'Continue'}
+          </Text>
+          <Ionicons
+            name={isLastStep ? 'checkmark' : 'arrow-forward'}
+            size={19}
+            color={colors.onPrimary}
           />
-        </View>
+        </Pressable>
       </View>
-    </Screen>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  themeSwatchRow: {
+  root: { flex: 1 },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.sm,
   },
-  miniScreen: {
-    width: 44,
-    height: 28,
-    borderRadius: 6,
-    borderWidth: 1,
-    padding: 5,
-    justifyContent: 'space-between',
-  },
-  miniBar: {
-    width: 18,
-    height: 5,
-    borderRadius: 3,
-  },
-  miniLine: {
-    width: 28,
-    height: 4,
-    borderRadius: 2,
-  },
-  swatchGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  swatchChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    minHeight: 48,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  swatchDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+  topIconBtn: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sizeTrailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  previewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-  },
-  footerNav: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(128,128,128,0.2)',
+  topSpacer: { width: 40 },
+  skipBtn: {
+    minWidth: 48,
+    minHeight: 40,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   progressTrack: {
+    flex: 1,
     height: 4,
     borderRadius: radius.pill,
     overflow: 'hidden',
@@ -1609,7 +1177,34 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: radius.pill,
   },
-  compactGrid: {
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.xxl,
+  },
+  stepBody: {
+    gap: space.lg,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
+  previewDot: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grid2: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
@@ -1619,14 +1214,193 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     borderRadius: radius.md,
     borderCurve: 'continuous',
-    padding: space.md,
-    gap: space.xs + 2,
-    minHeight: 72,
+    borderWidth: 1.5,
+    padding: space.sm + 2,
+    gap: space.sm,
+  },
+  miniScreen: {
+    height: 44,
+    borderRadius: radius.xs,
+    padding: space.sm,
     justifyContent: 'space-between',
   },
-  tileLabelRow: {
+  miniBar: { width: '55%', height: 6, borderRadius: 3 },
+  miniLine: { width: '80%', height: 5, borderRadius: 3 },
+  tileFooter: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  accentRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.xs + 2,
+  },
+  swatchBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.sm,
+    minHeight: 40,
+  },
+  swatchCircle: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  comfortPreview: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
     gap: space.xs,
+  },
+  optionBlock: {
+    gap: space.xs + 2,
+  },
+  rowChoices: {
+    flexDirection: 'row',
+    gap: space.sm,
+  },
+  segmentTile: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space.sm,
+  },
+  wrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.xs + 2,
+  },
+  wrapRowCenter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: space.xs + 2,
+  },
+  pillChoice: {
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.sm,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountTile: {
+    width: '48%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 54,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
+  budgetHero: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    padding: space.lg,
+    gap: space.lg,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  stepCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md + 2,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    minHeight: 64,
+  },
+  expandToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    minHeight: 48,
+    borderRadius: radius.sm,
+  },
+  moduleList: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
+  moduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm + 2,
+    minHeight: 50,
+  },
+  aiBox: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    padding: space.md,
+    gap: space.sm + 2,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radius.sm,
+    paddingHorizontal: space.md,
+    minHeight: 48,
+    gap: space.sm,
+  },
+  rawInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: space.sm,
+  },
+  startTile: {
+    width: '48%',
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs + 2,
+    minHeight: 84,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
+  prefsCard: {
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    padding: space.md + 2,
+    gap: space.md,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  footer: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.sm,
+  },
+  primaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs + 2,
+    minHeight: 54,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
   },
 });

@@ -83,7 +83,7 @@ function renderSetup() {
   return { ...result, getTheme: () => latestTheme! };
 }
 
-describe('Interactive 3-step optional initial setup wizard', () => {
+describe('Bespoke 6-step interactive onboarding', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
@@ -92,40 +92,42 @@ describe('Interactive 3-step optional initial setup wizard', () => {
     delete mockParams.step;
   });
 
-  it('walks through 3 optional steps (look/size, features/AI, finish), persists choices, and shows explicit Skip disclosure', async () => {
+  it('walks through all 6 focused steps (theme, comfort, accounts, budget, tools, ready) and persists choices', async () => {
     const utils = renderSetup();
 
-    // Step 1: Optional Look & Size
-    await waitFor(() => expect(utils.getByText('Choose your look')).toBeTruthy());
-    expect(utils.getByText(/Optional · Step 1 of 3/)).toBeTruthy();
-    expect(utils.getByText(/Hindi and more languages are coming soon/)).toBeTruthy();
+    // Step 1: Theme
+    await waitFor(() => expect(utils.getByText(/Pick how fynd\.money should look/)).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: 'Light' }));
-    fireEvent.press(utils.getByRole('tab', { name: 'Compact' }));
-    fireEvent.press(utils.getByRole('tab', { name: 'Large text' }));
+    await waitFor(() => expect(utils.getTheme().mode).toBe('light'));
+    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
+
+    // Step 2: Comfort
+    await waitFor(() => expect(utils.getByText(/Tune spacing and text size/)).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Compact' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Large' }));
     await waitFor(() => {
-      expect(utils.getTheme().mode).toBe('light');
       expect(utils.getTheme().density).toBe('compact');
       expect(utils.getTheme().textSize).toBe('large');
-      expect(utils.getByText(/SAMPLE CARD · COMPACT · LARGE/)).toBeTruthy();
     });
+    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
 
-    fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
+    // Step 3: Starter accounts
+    await waitFor(() => expect(utils.getByText(/Which accounts and categories/)).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Credit card' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
 
-    // Step 2: Optional Features & AI
-    await waitFor(() => expect(utils.getByText('Pick your features')).toBeTruthy());
-    expect(utils.getByText(/Optional · Step 2 of 3/)).toBeTruthy();
+    // Step 4: Monthly budget
+    await waitFor(() => expect(utils.getByText(/Want a simple monthly spending limit/)).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Increase budget by 5,000' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
+
+    // Step 5: Tools & AI
+    await waitFor(() => expect(utils.getByText(/Pick how much you want to see/)).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: 'Essentials only' }));
-    await waitFor(() => expect(utils.getByText('Enable fynd.money AI (optional)')).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: /Enable AI assistant/i }));
-    await waitFor(() => {
-      expect(utils.getByText('How to get a Gemini key')).toBeTruthy();
-      expect(utils.getByPlaceholderText('Paste your API key')).toBeTruthy();
-    });
-    fireEvent.press(utils.getByRole('button', { name: 'Next step' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
 
-    // Step 3: Optional Done (start tab falls back when Budgets is disabled)
-    await waitFor(() => expect(utils.getByText('Final touches')).toBeTruthy());
-    expect(utils.getByText(/Optional · Step 3 of 3/)).toBeTruthy();
+    // Step 6: Ready
+    await waitFor(() => expect(utils.getByText(/You're all set/)).toBeTruthy());
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
     fireEvent.press(utils.getByRole('button', { name: 'Finish' }));
@@ -139,7 +141,7 @@ describe('Interactive 3-step optional initial setup wizard', () => {
 
   it('discloses default settings explicitly when skipping initial setup', async () => {
     const utils = renderSetup();
-    await waitFor(() => expect(utils.getByText('Choose your look')).toBeTruthy());
+    await waitFor(() => expect(utils.getByText(/Pick how fynd\.money should look/)).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: 'Skip optional setup' }));
     await waitFor(() => {
       expect(utils.getByText(/Using Match system theme and default tools/)).toBeTruthy();
