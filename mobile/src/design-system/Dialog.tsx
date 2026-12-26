@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },

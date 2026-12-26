@@ -1375,10 +1375,32 @@ export function EntryScreen({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
                   <SourceBadge source={loaded.data.source} showManual />
                   {isSystemGenerated ? (
-                    <Chip label="Auto-created" compact tone={colors.warning} />
+                    <View
+                      style={{
+                        backgroundColor: alpha(colors.warning, 0.14),
+                        borderRadius: radius.xs,
+                        paddingHorizontal: space.sm,
+                        paddingVertical: 3,
+                      }}
+                    >
+                      <Text variant="caption" color={colors.warning} weight="600">
+                        Auto-created
+                      </Text>
+                    </View>
                   ) : null}
                   {loaded.data.status === 'DRAFT' ? (
-                    <Chip label="Draft · awaiting approval" compact tone={colors.warning} />
+                    <View
+                      style={{
+                        backgroundColor: alpha(colors.warning, 0.14),
+                        borderRadius: radius.xs,
+                        paddingHorizontal: space.sm,
+                        paddingVertical: 3,
+                      }}
+                    >
+                      <Text variant="caption" color={colors.warning} weight="600">
+                        Draft · awaiting approval
+                      </Text>
+                    </View>
                   ) : null}
                 </View>
                 <Text variant="caption" tone="muted">

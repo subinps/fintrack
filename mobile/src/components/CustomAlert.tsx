@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     maxHeight: '85%',
-    borderRadius: 24,
+    borderRadius: radius.xl,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },

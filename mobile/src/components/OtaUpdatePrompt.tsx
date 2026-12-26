@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   banner: {
     flexDirection: 'column',
     gap: space.sm,
-    borderRadius: 20,
+    borderRadius: radius.lg,
     borderCurve: 'continuous',
     padding: space.md,
   },
