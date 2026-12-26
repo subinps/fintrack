@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, Switch, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollView, Switch, View } from 'react-native';
 import {
   Button,
   Card,
@@ -13,12 +12,12 @@ import {
   Sheet,
   Text,
   TextField,
-  useScaledTextMetrics,
   useSnackbar,
   useTheme,
   type SelectOption,
 } from '../../design-system';
-import { radius, space, switchColors } from '../../design-system/tokens';
+import { space, switchColors } from '../../design-system/tokens';
+import { FinScriptEditor } from './FinScriptEditor';
 import {
   AUTOMATION_EVENTS,
   useCreateAutomation,
@@ -38,13 +37,6 @@ const STARTER_SCRIPT = `#finScript
 let flow = cashflow(30)
 log("30d income " + formatINR(flow.incomePaise) + ", expense " + formatINR(flow.expensePaise))
 `;
-
-const SCRIPT_SNIPPETS = [
-  { label: 'log()', code: '\nlog("value")\n' },
-  { label: 'cashflow()', code: '\nlet flow = cashflow(30)\n' },
-  { label: 'post()', code: '\npost("Description", [\n  { account: "Bank", amount: -100 },\n  { account: "Savings", amount: 100 }\n])\n' },
-  { label: 'notify()', code: '\nnotify("Alert", "Message")\n' },
-] as const;
 
 const CRON_PRESETS = [
   { label: 'Daily 9am', cron: '0 9 * * *' },
@@ -87,9 +79,7 @@ export function AutomationEditorSheet({
   template,
   onSaved,
 }: AutomationEditorSheetProps) {
-  const { colors, dark, fonts } = useTheme();
-  const insets = useSafeAreaInsets();
-  const bodyCodeMetrics = useScaledTextMetrics('label', { tabular: true });
+  const { colors, dark } = useTheme();
   const snackbar = useSnackbar();
   const createAutomation = useCreateAutomation();
   const updateAutomation = useUpdateAutomation();
@@ -109,11 +99,12 @@ export function AutomationEditorSheet({
   const [testEventMode, setTestEventMode] = useState<'MANUAL' | 'EVENT'>('MANUAL');
   const [testTxId, setTestTxId] = useState<number | null>(null);
   const [evalResult, setEvalResult] = useState<FinScriptEvalResult | null>(null);
-  const [fullEditorOpen, setFullEditorOpen] = useState(false);
+  const [editorSession, setEditorSession] = useState(0);
 
   useEffect(() => {
     if (!visible) return;
     setEvalResult(null);
+    setEditorSession((s) => s + 1);
     if (editing) {
       setName(editing.name);
       setDescription(editing.description ?? '');
@@ -355,56 +346,14 @@ export function AutomationEditorSheet({
           </Card>
         ) : null}
 
-        <View style={{ gap: space.xs }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
-            <Text variant="caption" tone="muted">
-              FinScript ({script.length} chars)
-            </Text>
-            <Button
-              label="Expand editor"
-              variant="tonal"
-              size="sm"
-              icon="expand-outline"
-              onPress={() => setFullEditorOpen(true)}
-            />
-          </View>
-          <View
-            style={{
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: radius.sm,
-              backgroundColor: colors.surface,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-            }}
-          >
-            <TextInput
-              value={script}
-              onChangeText={setScript}
-              multiline
-              scrollEnabled
-              blurOnSubmit={false}
-              disableFullscreenUI
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              textAlignVertical="top"
-              placeholder="#finScript"
-              placeholderTextColor={colors.mutedForeground}
-              style={{
-                height: 200,
-                color: colors.foreground,
-                fontFamily: fonts.mono ?? (Platform.OS === 'ios' ? 'Menlo' : 'monospace'),
-                fontSize: bodyCodeMetrics.fontSize,
-                lineHeight: bodyCodeMetrics.lineHeight,
-                padding: 0,
-              }}
-            />
-          </View>
-          <Text variant="caption" tone="muted">
-            Tip: Tap Expand editor for full-screen editing without sheet drag gestures.
-          </Text>
-        </View>
+        <FinScriptEditor
+          sessionKey={`${editing?.id ?? template?.name ?? 'new'}-${editorSession}`}
+          script={script}
+          onChange={setScript}
+          varKeys={vars.map((v) => v.key)}
+          onDryRun={() => void rehearse()}
+          dryRunning={evalScript.isPending}
+        />
 
         <View style={{ gap: space.xs }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -604,94 +553,6 @@ export function AutomationEditorSheet({
           ) : null}
         </View>
       </View>
-
-      <Modal
-        visible={fullEditorOpen}
-        animationType="slide"
-        onRequestClose={() => setFullEditorOpen(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={{
-            flex: 1,
-            backgroundColor: colors.background,
-            paddingTop: Math.max(insets.top, space.md),
-            paddingBottom: Math.max(insets.bottom, space.md),
-          }}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: space.lg,
-              paddingBottom: space.sm,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.border,
-              gap: space.sm,
-            }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text variant="title" numberOfLines={1}>
-                FinScript editor
-              </Text>
-              <Text variant="caption" tone="muted">
-                {script.length} chars · {script.split('\n').length} lines
-              </Text>
-            </View>
-            <Button
-              label="Done"
-              size="sm"
-              onPress={() => setFullEditorOpen(false)}
-            />
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border }}
-            contentContainerStyle={{
-              flexDirection: 'row',
-              gap: space.xs,
-              paddingHorizontal: space.lg,
-              paddingVertical: space.sm,
-            }}
-          >
-            {SCRIPT_SNIPPETS.map((snippet) => (
-              <Chip
-                key={snippet.label}
-                label={`+ ${snippet.label}`}
-                compact
-                onPress={() => setScript((prev) => `${prev}${snippet.code}`)}
-              />
-            ))}
-          </ScrollView>
-
-          <TextInput
-            value={script}
-            onChangeText={setScript}
-            multiline
-            autoFocus
-            blurOnSubmit={false}
-            disableFullscreenUI
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            textAlignVertical="top"
-            placeholder="#finScript"
-            placeholderTextColor={colors.mutedForeground}
-            style={{
-              flex: 1,
-              color: colors.foreground,
-              backgroundColor: colors.surface,
-              fontFamily: fonts.mono ?? (Platform.OS === 'ios' ? 'Menlo' : 'monospace'),
-              fontSize: bodyCodeMetrics.fontSize,
-              lineHeight: bodyCodeMetrics.lineHeight + 2,
-              padding: space.lg,
-            }}
-          />
-        </KeyboardAvoidingView>
-      </Modal>
     </Sheet>
   );
 }
