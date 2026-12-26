@@ -169,9 +169,9 @@ function AccountsScreenContent() {
             <EmptyState
               icon="wallet-outline"
               title="No accounts yet"
-              body="Add a bank account, card or cash pot, or launch the guided starter wizard."
-              actionLabel="Guided setup & Excel"
-              onAction={() => router.push('/onboarding-ledger?fromSettings=1')}
+              body="Add a bank account, card or cash pot, or run the guided setup."
+              actionLabel="Start guided setup"
+              onAction={() => router.push('/setup-modules')}
             />
             <Button
               label="Add account manually"

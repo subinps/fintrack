@@ -188,7 +188,7 @@ function HomeScreenContent() {
     let active = true;
     void readLedgerOnboarded().then((done) => {
       if (active && !done) {
-        router.push('/onboarding-ledger');
+        router.push('/setup-modules');
       }
     });
     return () => {
@@ -619,10 +619,10 @@ function HomeScreenContent() {
         <Card style={{ gap: space.sm }}>
           <EmptyState
             icon="wallet-outline"
-            title="Set up your accounts & ledgers"
-            body="Start with a starter template, add bank balances, pick suggested categories, or import Excel/CSV."
-            actionLabel="Guided setup & templates"
-            onAction={() => router.push('/onboarding-ledger?fromSettings=1')}
+            title="Set up your accounts & budget"
+            body="Pick a setup style, add bank balances, choose categories, and turn on smart budgeting in under a minute."
+            actionLabel="Start guided setup"
+            onAction={() => router.push('/setup-modules')}
           />
           <Button
             label="Add single account manually"

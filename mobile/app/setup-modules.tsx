@@ -130,7 +130,11 @@ export default function SetupModulesScreen() {
 
   // Step 4: Budget & optional first goal
   const [wantBudget, setWantBudget] = useState(true);
+  const [budgetMode, setBudgetMode] = useState<'all-expenses' | 'split' | 'category'>('all-expenses');
   const [budgetAmount, setBudgetAmount] = useState(ONBOARDING_PERSONAS[0].suggestedMonthlyBudget);
+  const [monthlyIncome, setMonthlyIncome] = useState('75000');
+  const [categoryLimits, setCategoryLimits] = useState<Record<string, string>>({});
+  const [rollover, setRollover] = useState(false);
   const [wantGoal, setWantGoal] = useState(false);
   const [goalName, setGoalName] = useState(ONBOARDING_PERSONAS[0].defaultGoal?.name ?? 'Emergency Fund');
   const [goalTarget, setGoalTarget] = useState(ONBOARDING_PERSONAS[0].defaultGoal?.target ?? '200000');
@@ -360,21 +364,90 @@ export default function SetupModulesScreen() {
           try {
             const now = new Date();
             const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
             const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-            await api.post('/budgets', {
-              name: `${monthName} budget`,
-              period: 'MONTHLY',
-              type: 'FIXED',
-              startDate,
-              items: [
-                {
-                  name: 'All expenses',
-                  amountPaise: String(Math.round(budgetAmount * 100)),
-                  categoryKeys: ['all-expenses'],
-                },
-              ],
-            });
-            budgetCreated = true;
+            const chosenExpenseLedgers = chosenLedgers.filter((l) => l.type === 'EXPENSE');
+
+            if (budgetMode === 'all-expenses') {
+              await api.post('/budgets', {
+                name: `${monthName} budget`,
+                period: 'MONTHLY',
+                type: 'FIXED',
+                rollover,
+                startDate,
+                items: [
+                  {
+                    name: 'All expenses',
+                    amountPaise: String(Math.round(budgetAmount * 100)),
+                    categoryKeys: ['all-expenses'],
+                  },
+                ],
+              });
+              budgetCreated = true;
+            } else if (budgetMode === 'split') {
+              const planRes = await api.post('/budget-plans', {
+                name: 'Monthly Plan',
+                period: 'MONTHLY',
+                mode: 'PERCENT',
+                rolloverDefault: rollover,
+                anchorMonth: monthKey,
+              });
+              const plan = planRes.data?.plan as { id?: string; version?: number } | undefined;
+              if (plan?.id && typeof plan.version === 'number') {
+                const needKeys = ['groceries', 'rent', 'utilities', 'transportation', 'health', 'insurance', 'education'];
+                const wantKeys = ['food', 'shopping', 'subscriptions', 'entertainment', 'travel'];
+                await api.put(`/budget-plans/${plan.id}/lines`, {
+                  version: plan.version,
+                  lines: [
+                    {
+                      label: 'Essentials & Bills',
+                      categoryKeys: needKeys,
+                      percent: 50,
+                      rollover,
+                      order: 0,
+                    },
+                    {
+                      label: 'Lifestyle & Wants',
+                      categoryKeys: wantKeys,
+                      percent: 30,
+                      rollover,
+                      order: 1,
+                    },
+                    {
+                      label: 'Savings & Future',
+                      categoryKeys: [],
+                      percent: 20,
+                      rollover,
+                      order: 2,
+                    },
+                  ],
+                });
+                budgetCreated = true;
+              }
+            } else {
+              const items = chosenExpenseLedgers
+                .map((ledger) => {
+                  const rupees = parseRupees(categoryLimits[ledger.id]);
+                  if (rupees <= 0) return null;
+                  return {
+                    name: ledger.name,
+                    amountPaise: String(Math.round(rupees * 100)),
+                    categoryKeys: [ledger.subType],
+                  };
+                })
+                .filter((item): item is NonNullable<typeof item> => item !== null);
+              if (items.length > 0) {
+                await api.post('/budgets', {
+                  name: `${monthName} budget`,
+                  period: 'MONTHLY',
+                  type: 'FIXED',
+                  rollover,
+                  startDate,
+                  items,
+                });
+                budgetCreated = true;
+              }
+            }
           } catch {
             // Non-blocking
           }
@@ -1003,9 +1076,9 @@ export default function SetupModulesScreen() {
             <View style={[styles.budgetCard, { backgroundColor: cardBg }]}>
               <View style={styles.switchHeaderRow}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="title">Monthly spending limit</Text>
+                  <Text variant="title">Monthly budget</Text>
                   <Text variant="caption" tone="muted">
-                    One total limit that tracks all expenses, including new categories you add later
+                    Pick how you want to track spending from day one
                   </Text>
                 </View>
                 <Switch
@@ -1022,78 +1095,222 @@ export default function SetupModulesScreen() {
 
               {wantBudget && modules.budgets ? (
                 <>
-                  <View style={styles.stepperRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Decrease limit by 5,000"
-                      onPress={() => {
-                        void selectionHaptic();
-                        setBudgetAmount((v) => Math.max(5000, v - 5000));
-                      }}
-                      style={[styles.stepBtn, { backgroundColor: mutedBg }]}
-                    >
-                      <Ionicons name="remove" size={22} color={colors.foreground} />
-                    </Pressable>
-                    <Text variant="h1" tabular style={{ color: colors.foreground }}>
-                      {formatPaise(BigInt(Math.round(budgetAmount * 100)), {
-                        currency,
-                        locale,
-                        decimals: 0,
-                      })}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Increase limit by 5,000"
-                      onPress={() => {
-                        void selectionHaptic();
-                        setBudgetAmount((v) => Math.min(10000000, v + 5000));
-                      }}
-                      style={[styles.stepBtn, { backgroundColor: mutedBg }]}
-                    >
-                      <Ionicons name="add" size={22} color={colors.foreground} />
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.chipWrapCenter}>
-                    {MOBILE_BUDGET_PRESETS.map((amt) => {
-                      const selected = budgetAmount === amt;
+                  <View style={styles.chipWrap}>
+                    {(
+                      [
+                        { id: 'all-expenses', label: 'Total limit' },
+                        { id: 'split', label: '50 / 30 / 20' },
+                        { id: 'category', label: 'By category' },
+                      ] as const
+                    ).map((mode) => {
+                      const active = budgetMode === mode.id;
                       return (
                         <Pressable
-                          key={amt}
+                          key={mode.id}
                           accessibilityRole="button"
-                          accessibilityState={{ selected }}
+                          accessibilityState={{ selected: active }}
                           onPress={() => {
                             void selectionHaptic();
-                            setBudgetAmount(amt);
+                            setBudgetMode(mode.id);
                           }}
                           style={[
                             styles.quickChip,
-                            { backgroundColor: selected ? colors.primarySolid : mutedBg },
+                            {
+                              backgroundColor: active ? colors.primarySolid : mutedBg,
+                              flexGrow: 1,
+                              justifyContent: 'center',
+                            },
                           ]}
                         >
                           <Text
                             variant="caption"
-                            color={selected ? colors.onPrimary : colors.foreground}
+                            color={active ? colors.onPrimary : colors.foreground}
                             weight="600"
-                            tabular
                           >
-                            {formatPaise(BigInt(amt) * 100n, {
-                              currency,
-                              locale,
-                              decimals: 0,
-                              compact: true,
-                            })}
+                            {mode.label}
                           </Text>
                         </Pressable>
                       );
                     })}
                   </View>
-                  <View style={[styles.previewPill, { backgroundColor: mutedBg }]}>
-                    <Ionicons name="information-circle-outline" size={16} color={colors.primaryStrong} />
-                    <Text variant="caption" tone="muted" style={{ flex: 1 }}>
-                      Want separate limits for Food, Rent, or Shopping? You can add category-wise limits anytime in the Plan tab.
-                    </Text>
-                  </View>
+
+                  {budgetMode === 'all-expenses' ? (
+                    <>
+                      <Text variant="caption" tone="muted">
+                        One total limit that tracks all expenses automatically, including new categories you add later.
+                      </Text>
+                      <View style={styles.stepperRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Decrease limit by 5,000"
+                          onPress={() => {
+                            void selectionHaptic();
+                            setBudgetAmount((v) => Math.max(5000, v - 5000));
+                          }}
+                          style={[styles.stepBtn, { backgroundColor: mutedBg }]}
+                        >
+                          <Ionicons name="remove" size={22} color={colors.foreground} />
+                        </Pressable>
+                        <Text variant="h1" tabular style={{ color: colors.foreground }}>
+                          {formatPaise(BigInt(Math.round(budgetAmount * 100)), {
+                            currency,
+                            locale,
+                            decimals: 0,
+                          })}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Increase limit by 5,000"
+                          onPress={() => {
+                            void selectionHaptic();
+                            setBudgetAmount((v) => Math.min(10000000, v + 5000));
+                          }}
+                          style={[styles.stepBtn, { backgroundColor: mutedBg }]}
+                        >
+                          <Ionicons name="add" size={22} color={colors.foreground} />
+                        </Pressable>
+                      </View>
+                      <View style={styles.chipWrapCenter}>
+                        {MOBILE_BUDGET_PRESETS.map((amt) => {
+                          const selected = budgetAmount === amt;
+                          return (
+                            <Pressable
+                              key={amt}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                void selectionHaptic();
+                                setBudgetAmount(amt);
+                              }}
+                              style={[
+                                styles.quickChip,
+                                { backgroundColor: selected ? colors.primarySoft : mutedBg },
+                              ]}
+                            >
+                              <Text
+                                variant="caption"
+                                color={selected ? colors.primaryStrong : colors.foreground}
+                                weight="600"
+                                tabular
+                              >
+                                {formatPaise(BigInt(amt) * 100n, {
+                                  currency,
+                                  locale,
+                                  decimals: 0,
+                                  compact: true,
+                                })}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </>
+                  ) : budgetMode === 'split' ? (
+                    <View style={{ gap: space.sm }}>
+                      <Text variant="caption" tone="muted">
+                        Dynamic % plan based on your income. Adjusts automatically every month.
+                      </Text>
+                      <TextInput
+                        value={monthlyIncome}
+                        onChangeText={(t) => setMonthlyIncome(t.replace(/[^0-9.]/g, ''))}
+                        placeholder={`Monthly income (${currencySymbol})`}
+                        placeholderTextColor={colors.mutedForeground}
+                        keyboardType="decimal-pad"
+                        style={[styles.miniInput, { color: colors.foreground, backgroundColor: mutedBg }]}
+                      />
+                      <View style={{ flexDirection: 'row', gap: space.xs }}>
+                        {[
+                          { label: 'Essentials 50%', pct: 0.5, color: colors.foreground },
+                          { label: 'Wants 30%', pct: 0.3, color: colors.foreground },
+                          { label: 'Save 20%', pct: 0.2, color: colors.income },
+                        ].map((bucket) => (
+                          <View
+                            key={bucket.label}
+                            style={{
+                              flex: 1,
+                              backgroundColor: mutedBg,
+                              padding: space.sm,
+                              borderRadius: radius.sm,
+                              gap: 2,
+                            }}
+                          >
+                            <Text variant="caption" tone="muted" numberOfLines={1}>
+                              {bucket.label}
+                            </Text>
+                            <Text variant="label" tabular color={bucket.color}>
+                              {formatPaise(
+                                BigInt(Math.round(parseRupees(monthlyIncome) * bucket.pct * 100)),
+                                { currency, locale, decimals: 0, compact: true },
+                              )}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={{ gap: space.xs + 2 }}>
+                      <Text variant="caption" tone="muted">
+                        Set limits only for the categories you care about. Leave blank to skip.
+                      </Text>
+                      {SUGGESTED_LEDGERS.filter(
+                        (l) => l.type === 'EXPENSE' && selectedLedgerIds.includes(l.id),
+                      )
+                        .slice(0, 6)
+                        .map((ledger) => (
+                          <View key={ledger.id} style={styles.accountRowBottom}>
+                            <Text variant="label" color={colors.foreground}>
+                              {ledger.name}
+                            </Text>
+                            <View style={[styles.inlineBalWrap, { backgroundColor: mutedBg }]}>
+                              <Text variant="caption" tone="muted">
+                                {currencySymbol}
+                              </Text>
+                              <TextInput
+                                value={categoryLimits[ledger.id] ?? ''}
+                                onChangeText={(t) =>
+                                  setCategoryLimits((prev) => ({
+                                    ...prev,
+                                    [ledger.id]: t.replace(/[^0-9.]/g, ''),
+                                  }))
+                                }
+                                placeholder="0"
+                                placeholderTextColor={colors.mutedForeground}
+                                keyboardType="decimal-pad"
+                                style={[styles.inlineBalInput, { color: colors.foreground }]}
+                              />
+                            </View>
+                          </View>
+                        ))}
+                    </View>
+                  )}
+
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: rollover }}
+                    onPress={() => {
+                      void selectionHaptic();
+                      setRollover((prev) => !prev);
+                    }}
+                    style={[styles.previewPill, { backgroundColor: mutedBg, justifyContent: 'space-between' }]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text variant="label" color={colors.foreground}>
+                        Carry over unspent budget
+                      </Text>
+                      <Text variant="caption" tone="muted">
+                        Leftover money rolls into next month automatically
+                      </Text>
+                    </View>
+                    <Switch
+                      value={rollover}
+                      onValueChange={(next) => {
+                        void selectionHaptic();
+                        setRollover(next);
+                      }}
+                      trackColor={{ false: colors.surfaceStrong, true: alpha(colors.income, 0.5) }}
+                      thumbColor={rollover ? colors.income : colors.mutedForeground}
+                    />
+                  </Pressable>
                 </>
               ) : null}
             </View>

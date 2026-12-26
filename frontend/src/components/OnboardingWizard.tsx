@@ -178,8 +178,10 @@ export function OnboardingWizard({
 
   // Step 4: Optional Monthly Pulse & First Goal
   const [monthlyIncome, setMonthlyIncome] = useState(ONBOARDING_PERSONAS[0].suggestedMonthlyIncome);
-  const [budgetMode, setBudgetMode] = useState<'all-expenses' | 'split'>('all-expenses');
+  const [budgetMode, setBudgetMode] = useState<'all-expenses' | 'split' | 'category'>('all-expenses');
   const [totalLimit, setTotalLimit] = useState('40000');
+  const [categoryLimits, setCategoryLimits] = useState<Record<string, string>>({});
+  const [rollover, setRollover] = useState(false);
   const [createStarterBudget, setCreateStarterBudget] = useState(true);
   const [enableGoal, setEnableGoal] = useState(false);
   const [goalName, setGoalName] = useState(ONBOARDING_PERSONAS[0].defaultGoal?.name ?? 'Emergency Fund');
@@ -250,6 +252,21 @@ export function OnboardingWizard({
 
   const shouldCreateSimpleBudget =
     createStarterBudget && modules.budgets && budgetMode === 'all-expenses' && safeParseRupees(totalLimit) > 0;
+
+  const categoryBudgetItems = useMemo(
+    () =>
+      selectedLedgers
+        .filter((l) => l.type === 'EXPENSE')
+        .map((ledger) => ({
+          ledger,
+          rupees: Math.abs(safeParseRupees(categoryLimits[ledger.id])),
+        }))
+        .filter((item) => item.rupees > 0),
+    [selectedLedgers, categoryLimits],
+  );
+
+  const shouldCreateCategoryBudget =
+    createStarterBudget && modules.budgets && budgetMode === 'category' && categoryBudgetItems.length > 0;
 
   const stepIndex = GUIDED_STAGES.findIndex((s) => s.id === stage);
   const progressPct =
@@ -619,6 +636,7 @@ export function OnboardingWizard({
       // 4. Optional Starter Budget & First Goal
       if (
         shouldCreateSimpleBudget ||
+        shouldCreateCategoryBudget ||
         budgetAllocation ||
         (enableGoal && goalName.trim() && safeParseRupees(goalTarget) > 0)
       ) {
@@ -632,6 +650,7 @@ export function OnboardingWizard({
               name: `${monthName} budget`,
               period: 'MONTHLY',
               type: 'FIXED',
+              rollover,
               startDate,
               items: [
                 {
@@ -640,6 +659,27 @@ export function OnboardingWizard({
                   categoryKeys: ['all-expenses'],
                 },
               ],
+            });
+            budgetCreated = true;
+          } catch {
+            // Non-blocking: user can adjust budget anytime in Budgets tab
+          }
+        } else if (shouldCreateCategoryBudget) {
+          try {
+            const now = new Date();
+            const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            const monthName = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+            await api.post('/budgets', {
+              name: `${monthName} budget`,
+              period: 'MONTHLY',
+              type: 'FIXED',
+              rollover,
+              startDate,
+              items: categoryBudgetItems.map(({ ledger, rupees }) => ({
+                name: ledger.name,
+                amountPaise: String(Math.round(rupees * 100)),
+                categoryKeys: [ledger.subType],
+              })),
             });
             budgetCreated = true;
           } catch {
@@ -1673,35 +1713,50 @@ export function OnboardingWizard({
 
                       {createStarterBudget && modules.budgets && (
                         <div className="space-y-3 border-t border-border/50 pt-3">
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-3 gap-2">
                             <button
                               type="button"
                               onClick={() => setBudgetMode('all-expenses')}
                               className={cn(
-                                'rounded-xl p-3 text-left transition-all',
+                                'rounded-xl p-2.5 text-left transition-all',
                                 budgetMode === 'all-expenses'
                                   ? 'bg-primary-soft/75 ring-1 ring-primary'
                                   : 'bg-card hover:bg-surface-strong/70',
                               )}
                             >
-                              <p className="text-xs font-semibold text-foreground">Single total limit</p>
-                              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                                Tracks all expenses, including new categories added later.
+                              <p className="text-xs font-semibold text-foreground">Total limit</p>
+                              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                                All expenses automatically
                               </p>
                             </button>
                             <button
                               type="button"
                               onClick={() => setBudgetMode('split')}
                               className={cn(
-                                'rounded-xl p-3 text-left transition-all',
+                                'rounded-xl p-2.5 text-left transition-all',
                                 budgetMode === 'split'
                                   ? 'bg-primary-soft/75 ring-1 ring-primary'
                                   : 'bg-card hover:bg-surface-strong/70',
                               )}
                             >
-                              <p className="text-xs font-semibold text-foreground">50 / 30 / 20 split</p>
-                              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                                Splits income across Essentials, Wants &amp; Savings.
+                              <p className="text-xs font-semibold text-foreground">50 / 30 / 20</p>
+                              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                                % split of income
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBudgetMode('category')}
+                              className={cn(
+                                'rounded-xl p-2.5 text-left transition-all',
+                                budgetMode === 'category'
+                                  ? 'bg-primary-soft/75 ring-1 ring-primary'
+                                  : 'bg-card hover:bg-surface-strong/70',
+                              )}
+                            >
+                              <p className="text-xs font-semibold text-foreground">By category</p>
+                              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                                Individual limits
                               </p>
                             </button>
                           </div>
@@ -1738,6 +1793,39 @@ export function OnboardingWizard({
                                 ))}
                               </div>
                             </>
+                          ) : budgetMode === 'category' ? (
+                            <div className="space-y-2">
+                              {selectedLedgers
+                                .filter((l) => l.type === 'EXPENSE')
+                                .slice(0, 6)
+                                .map((ledger) => (
+                                  <div
+                                    key={ledger.id}
+                                    className="flex items-center justify-between gap-3 rounded-xl bg-card px-3 py-2"
+                                  >
+                                    <span className="text-xs font-medium text-foreground">
+                                      {ledger.name}
+                                    </span>
+                                    <div className="relative w-32">
+                                      <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                                        ₹
+                                      </span>
+                                      <Input
+                                        type="number"
+                                        value={categoryLimits[ledger.id] ?? ''}
+                                        onChange={(e) =>
+                                          setCategoryLimits((prev) => ({
+                                            ...prev,
+                                            [ledger.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="0"
+                                        className="h-8 pl-6 text-right text-xs font-semibold tabular-nums"
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                            </div>
                           ) : (
                             <>
                               <div className="relative">
@@ -1801,10 +1889,19 @@ export function OnboardingWizard({
                             </>
                           )}
 
+                          <div className="flex items-center justify-between gap-3 rounded-xl bg-card/80 px-3.5 py-2.5">
+                            <div>
+                              <p className="text-xs font-medium text-foreground">Carry over unspent budget</p>
+                              <p className="text-[10.5px] text-muted-foreground">
+                                Leftover balance rolls into next month automatically
+                              </p>
+                            </div>
+                            <Switch checked={rollover} onCheckedChange={setRollover} />
+                          </div>
+
                           <p className="rounded-xl bg-card/80 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                            Tip: Want separate limits for Food, Rent, or Travel? Open{' '}
-                            <strong className="text-foreground">Budgets</strong> after setup to add
-                            category-wise limits anytime.
+                            Tip: You can switch modes, add nested groups, or edit any category limit anytime in{' '}
+                            <strong className="text-foreground">Budgets</strong>.
                           </p>
                         </div>
                       )}
