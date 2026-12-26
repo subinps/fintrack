@@ -85,7 +85,11 @@ export function buildWidgetSnapshot({
     monthOut: fmt(flow.expense),
     safeToSpend: safeToSpend ? fmt(safeRaw) : '-',
     safeSubtitle: safeToSpend
-      ? `${safeDays}d budget pulse`
+      ? minor(safeToSpend.reservedBudgetPaise) < 0n
+        ? `Over budget by ${fmt(-minor(safeToSpend.reservedBudgetPaise))}`
+        : minor(safeToSpend.reservedBudgetPaise) > 0n
+          ? `${fmt(minor(safeToSpend.reservedBudgetPaise))} left in budget · ${safeDays}d`
+          : `${safeDays}d budget pulse`
       : `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'} tracked`,
     splitsNet: fmt(splitsNetPaise < 0n ? -splitsNetPaise : splitsNetPaise),
     splitsStatus:

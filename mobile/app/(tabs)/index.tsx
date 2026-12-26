@@ -290,6 +290,64 @@ function HomeScreenContent() {
           </Pressable>
         </View>
 
+        {(() => {
+          const hasPlan = Boolean(activePlan && minor(activePlan.totalTargetPaise) > 0n);
+          const spent = hasPlan
+            ? minor(activePlan!.totalSpentPaise)
+            : firstBudget
+              ? minor(firstBudget.totalSpentPaise)
+              : null;
+          const limit = hasPlan
+            ? minor(activePlan!.totalTargetPaise)
+            : firstBudget
+              ? minor(firstBudget.totalLimitPaise)
+              : null;
+          if (spent === null || limit === null || limit <= 0n) return null;
+          const pct = Math.min(1, Number(spent) / Number(limit));
+          const over = spent > limit;
+          const tone = over ? colors.expense : pct > 0.85 ? colors.warning : colors.income;
+          const statusText = over
+            ? `Over by ${formatPaise(spent - limit, { currency, locale, compact: true })}`
+            : pct > 0.85
+              ? `${Math.round(pct * 100)}% used`
+              : 'On track';
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open monthly budget details"
+              onPress={() => {
+                void selectionHaptic();
+                router.push('/(tabs)/plan');
+              }}
+              style={({ pressed }) => ({
+                gap: 6,
+                paddingHorizontal: space.md,
+                paddingVertical: space.sm + 2,
+                borderRadius: radius.sm,
+                backgroundColor: colors.surface,
+                opacity: pressed ? 0.78 : 1,
+              })}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                <Text variant="caption" tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+                  Budget ·{' '}
+                  <Text variant="caption" weight="600" tabular>
+                    {privacy ? '••••' : formatPaise(spent, { currency, locale, compact: true })}
+                  </Text>{' '}
+                  of{' '}
+                  <Text variant="caption" tabular>
+                    {privacy ? '••••' : formatPaise(limit, { currency, locale, compact: true })}
+                  </Text>
+                </Text>
+                <Text variant="caption" color={tone} weight="600">
+                  {privacy ? '••••' : statusText}
+                </Text>
+              </View>
+              <ProgressBar value={pct} tone={tone} height={5} />
+            </Pressable>
+          );
+        })()}
+
         <View style={[styles.splitRow, compact ? { gap: space.xs + 2 } : null, largeFont ? { flexDirection: 'column' } : null]}>
           <Pressable
             accessibilityRole="button"

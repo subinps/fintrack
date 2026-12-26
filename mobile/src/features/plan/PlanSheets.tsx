@@ -517,6 +517,19 @@ export function PlanLinesSheet({
       notifyError('Percentages add up to more than 100%');
       return;
     }
+    const parentIds = new Set(drafts.map((d) => d.parentId).filter((id): id is string => Boolean(id)));
+    const unlinked = drafts.find(
+      (d) =>
+        !(d.id && parentIds.has(d.id)) &&
+        d.accountIds.length === 0 &&
+        (d.categoryKeys?.length ?? 0) === 0,
+    );
+    if (unlinked) {
+      notifyError(
+        `Link at least one expense category or account for "${unlinked.label.trim() || 'your budget line'}" so spending is tracked.`,
+      );
+      return;
+    }
     Keyboard.dismiss();
     try {
       const payload = toPlanLinesPayload(drafts, plan.mode, currency);
