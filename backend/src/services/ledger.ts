@@ -17,19 +17,33 @@ export class LedgerError extends Error {
     }
 }
 
-/** ₹10 lakh in paise - at/above this, an explicit confirmation is required. */
-export const LARGE_AMOUNT_THRESHOLD_PAISE = 100_000_000n;
+function parseLargeAmountThreshold(): bigint {
+    const raw = process.env.LARGE_AMOUNT_THRESHOLD_PAISE?.trim();
+    if (!raw) return 100_000_000n;
+    try {
+        const parsed = BigInt(raw);
+        return parsed >= 0n ? parsed : 100_000_000n;
+    } catch {
+        return 100_000_000n;
+    }
+}
+
+/** Threshold in paise at/above which an explicit confirmation is required. Set to 0 to disable. */
+export const LARGE_AMOUNT_THRESHOLD_PAISE = parseLargeAmountThreshold();
 export const MAX_LEDGER_LINES = 100;
 
 export const maxAbsLine = (lines: LedgerLine[]): bigint =>
     lines.reduce((m, l) => { const a = l.amount < 0n ? -l.amount : l.amount; return a > m ? a : m; }, 0n);
 
 export function assertLargeAmountConfirmed(lines: LedgerLine[], confirmLargeAmount?: boolean): void {
+    const threshold = LARGE_AMOUNT_THRESHOLD_PAISE;
+    if (threshold <= 0n) return;
     const max = maxAbsLine(lines);
-    if (max >= LARGE_AMOUNT_THRESHOLD_PAISE && confirmLargeAmount !== true) {
+    if (max >= threshold && confirmLargeAmount !== true) {
+        const rupees = (Number(threshold) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 });
         throw new LedgerError(409, 'LARGE_AMOUNT_CONFIRMATION_REQUIRED',
-            'This amount is ₹10 lakh or more. Confirm the amount to continue.',
-            { amountPaise: max.toString(), thresholdPaise: LARGE_AMOUNT_THRESHOLD_PAISE.toString(), confirmField: 'confirmLargeAmount' });
+            `This amount is ₹${rupees} or more. Confirm the amount to continue.`,
+            { amountPaise: max.toString(), thresholdPaise: threshold.toString(), confirmField: 'confirmLargeAmount' });
     }
 }
 
