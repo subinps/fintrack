@@ -127,8 +127,8 @@ export async function checkAndFetchOtaUpdate(): Promise<OtaCheckResult> {
         return {
           status: 'downloaded',
           isRollBackToEmbedded: Boolean(fetched.isRollBackToEmbedded),
-          message,
-          updateId,
+          ...(message ? { message } : {}),
+          ...(updateId ? { updateId } : {}),
         };
       }
       return { status: 'up_to_date' };

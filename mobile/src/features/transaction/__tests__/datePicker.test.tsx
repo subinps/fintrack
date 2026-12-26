@@ -46,6 +46,10 @@ jest.mock('expo-router', () => ({
   }),
   usePathname: () => '/add-transaction',
   useSegments: () => ['add-transaction'],
+  useNavigation: () => ({
+    addListener: () => () => {},
+    dispatch: jest.fn(),
+  }),
   useLocalSearchParams: () => ({}),
   useFocusEffect: () => {},
 }));

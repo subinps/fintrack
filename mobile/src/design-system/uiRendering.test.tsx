@@ -56,7 +56,12 @@ import { CategoryAccountFields, EMPTY_CATEGORY_TERMS } from '../components/Categ
 import api from '../lib/api';
 
 jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn().mockResolvedValue(null),
+  getItemAsync: jest.fn(async (key: string) => {
+    if (key === 'display_currency') return 'INR';
+    if (key === 'display_locale') return 'en-IN';
+    if (key === 'number_system') return 'indian';
+    return null;
+  }),
   setItemAsync: jest.fn().mockResolvedValue(undefined),
   deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
