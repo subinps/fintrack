@@ -637,6 +637,30 @@ export function EditPlanLineSheet({
     setTrackMode(cats.length > 0 ? 'CATEGORIES' : 'ACCOUNTS');
   }, [visible, line, currency]);
 
+  const availableGroups = useMemo(
+    () => (plan?.lines ?? []).filter((entry) => entry.id !== line?.id),
+    [plan?.lines, line?.id],
+  );
+  const parentLine = useMemo(
+    () =>
+      parentId && plan?.lines
+        ? flattenPlanLines(plan.lines).find((entry) => entry.id === parentId) ?? null
+        : null,
+    [parentId, plan?.lines],
+  );
+  const parentMatchedIds = useMemo(() => {
+    const ids = new Set<number>();
+    if (!parentLine) return ids;
+    for (const id of parentLine.accountIds ?? []) ids.add(id);
+    const parentCats = parentLine.categoryKeys ?? [];
+    if (parentCats.length > 0) {
+      for (const acc of expenseAccounts) {
+        if (parentCats.includes(subTypeKeyOf(acc))) ids.add(acc.id);
+      }
+    }
+    return ids;
+  }, [parentLine, expenseAccounts]);
+
   if (!plan || !line) return null;
 
   const isPercentMode = plan.mode !== 'FIXED';
@@ -678,7 +702,7 @@ export function EditPlanLineSheet({
       (updatedLine.categoryKeys?.length ?? 0) === 0 &&
       !updatedLine.label
     ) {
-      notifyError('Give this line a name or link at least one category or ledger.');
+      notifyError('Give this line a name or link at least one category or account.');
       return;
     }
 
@@ -715,31 +739,12 @@ export function EditPlanLineSheet({
   };
 
   const childCount = line.children?.length ?? 0;
-  const availableGroups = useMemo(
-    () => (plan.lines ?? []).filter((entry) => entry.id !== line.id),
-    [plan.lines, line.id],
-  );
-  const parentLine = parentId
-    ? flattenPlanLines(plan.lines).find((entry) => entry.id === parentId) ?? null
-    : null;
   const subLineSumPaise = (line.children ?? []).reduce(
     (sum, child) => sum + minor(child.effectiveTargetPaise),
     0n,
   );
 
   const filteredCats = expenseCategories.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const parentMatchedIds = useMemo(() => {
-    const ids = new Set<number>();
-    if (!parentLine) return ids;
-    for (const id of parentLine.accountIds ?? []) ids.add(id);
-    const parentCats = parentLine.categoryKeys ?? [];
-    if (parentCats.length > 0) {
-      for (const acc of expenseAccounts) {
-        if (parentCats.includes(subTypeKeyOf(acc))) ids.add(acc.id);
-      }
-    }
-    return ids;
-  }, [parentLine, expenseAccounts]);
   const isParentScoped = childCount === 0 && parentMatchedIds.size > 0;
   const filteredAccounts = expenseAccounts.filter((a) => {
     if (isParentScoped && !showAllAccounts && !parentMatchedIds.has(a.id) && !accountIds.includes(a.id)) {
