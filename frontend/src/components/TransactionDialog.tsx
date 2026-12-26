@@ -590,6 +590,18 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const simplePaise = parseRupeesToPaise(simpleForm.amount);
   const fromAccount = accounts?.find((account) => String(account.id) === simpleForm.fromAccountId);
   const toAccount = accounts?.find((account) => String(account.id) === simpleForm.toAccountId);
+  const fromLabel =
+    fromAccount?.type === 'INCOME'
+      ? 'Income source'
+      : toAccount?.type === 'EXPENSE'
+        ? 'Paid from'
+        : 'From';
+  const toLabel =
+    toAccount?.type === 'EXPENSE'
+      ? 'Spent on'
+      : fromAccount?.type === 'INCOME'
+        ? 'Deposited to'
+        : 'To';
   const showSimpleUnitsInput = isInvestmentAccount(simpleForm.fromAccountId) || isInvestmentAccount(simpleForm.toAccountId);
   const activeSplitCount = advancedSplits.filter((split) => split.accountId && (split.debit || split.credit)).length;
 
@@ -653,7 +665,7 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
 
       if (mode === 'simple') {
         if (!simpleForm.fromAccountId || !simpleForm.toAccountId) {
-          failWith('Pick both accounts, one money leaves and one it lands in.', 'accounts');
+          failWith('Pick both a "From" and a "To" account.', 'accounts');
           return;
         }
         if (simpleForm.fromAccountId === simpleForm.toAccountId) {
@@ -1068,11 +1080,11 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                   <div className="relative grid gap-2.5 rounded-[20px] border border-border/80 bg-surface/65 p-3.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-end sm:gap-2.5 sm:rounded-2xl sm:p-4">
                     <div className="space-y-1.5">
                       <Label htmlFor="tx-from" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm sm:text-foreground">
-                        <ArrowUpRight className="size-3.5 text-expense" aria-hidden /> Money leaves
+                        <ArrowUpRight className="size-3.5 text-expense" aria-hidden /> {fromLabel}
                       </Label>
                       <AccountPicker
                         id="tx-from"
-                        label="Money leaves"
+                        label={fromLabel}
                         value={simpleForm.fromAccountId}
                         onChange={(accountId) => {
                           markTouched();
@@ -1107,11 +1119,11 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="tx-to" className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm sm:text-foreground">
-                        <ArrowDownLeft className="size-3.5 text-income" aria-hidden /> Money lands in
+                        <ArrowDownLeft className="size-3.5 text-income" aria-hidden /> {toLabel}
                       </Label>
                       <AccountPicker
                         id="tx-to"
-                        label="Money lands in"
+                        label={toLabel}
                         value={simpleForm.toAccountId}
                         onChange={(accountId) => {
                           markTouched();
