@@ -787,23 +787,23 @@ export function OnboardingWizard({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-[92dvh] w-[min(960px,95vw)] max-w-[960px] sm:w-[min(960px,95vw)] sm:max-w-[960px] overflow-hidden rounded-[26px] border-border/80 bg-card p-0 shadow-lifted">
+      <DialogContent className="flex max-h-[90dvh] w-[min(960px,95vw)] max-w-[960px] flex-col gap-0 overflow-hidden rounded-[26px] border-border/80 bg-card p-0 shadow-lifted sm:max-h-[90dvh] sm:w-[min(960px,95vw)] sm:max-w-[960px] sm:p-0 sm:pb-0">
         <DialogTitle className="sr-only">Workspace setup</DialogTitle>
         <DialogDescription className="sr-only">
           Interactive onboarding to personalize your accounts, categories, workspace tools, and starter budget.
         </DialogDescription>
 
         {/* Subtle progress rail */}
-        <div className="h-1 w-full bg-surface-strong/70">
+        <div className="h-1 w-full shrink-0 bg-surface-strong/70">
           <div
             className="h-full bg-primary-solid transition-all duration-300 ease-out"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
-        <div className="grid max-h-[calc(92dvh-4px)] grid-cols-1 lg:grid-cols-[290px_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[290px_1fr]">
           {/* Left live preview rail (desktop) */}
-          <aside className="hidden flex-col justify-between border-r border-border/70 bg-surface/75 p-6 lg:flex">
+          <aside className="hidden min-h-0 flex-col justify-between overflow-y-auto border-r border-border/70 bg-surface/75 p-6 lg:flex">
             <div className="space-y-6">
               <Wordmark tagline="Guided setup" />
 
@@ -905,9 +905,9 @@ export function OnboardingWizard({
           </aside>
 
           {/* Right interactive stage */}
-          <div className="flex min-h-0 flex-col">
+          <div className="flex min-h-0 flex-col overflow-hidden">
             {/* Top header bar */}
-            <header className="flex items-center justify-between gap-3 border-b border-border/70 px-6 py-4 pr-14">
+            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-6 py-4 pr-14">
               <div className="flex items-center gap-2">
                 {GUIDED_STAGES.map((s, idx) => {
                   const active = stage === s.id;
@@ -2242,7 +2242,7 @@ export function OnboardingWizard({
 
             {/* Footer action bar */}
             {stage !== 'saving' && stage !== 'done' && (
-              <footer className="flex items-center justify-between gap-3 border-t border-border/70 bg-surface/40 px-6 py-4">
+              <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-surface/40 px-6 py-3.5">
                 <Button
                   type="button"
                   variant="ghost"
