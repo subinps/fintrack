@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CalendarDays,
@@ -1144,6 +1145,7 @@ function NewPlanDialog({
   onClose: () => void;
 }) {
   const create = useCreatePlan();
+  const queryClient = useQueryClient();
   const [name, setName] = useState('Monthly plan');
   const [mode, setMode] = useState<'PERCENT' | 'FIXED' | 'HYBRID'>('PERCENT');
   const [rollover, setRollover] = useState(false);
@@ -1163,19 +1165,18 @@ function NewPlanDialog({
       const created = await create.mutateAsync({ name: name.trim(), period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
       const tpl = INCOME_PLAN_TEMPLATES.find((t) => t.id === templateId);
       if (created?.id && tpl && tpl.lines.length > 0 && mode !== 'FIXED') {
-        await api
-          .put(`/budget-plans/${created.id}/lines`, {
-            version: created.version ?? 1,
-            lines: tpl.lines.map((line, index) => ({
-              label: line.label,
-              percent: line.percent,
-              accountIds: [],
-              categoryKeys: [],
-              sortOrder: index,
-              rollover,
-            })),
-          })
-          .catch(() => undefined);
+        await api.put(`/budget-plans/${created.id}/lines`, {
+          version: created.version ?? 1,
+          lines: tpl.lines.map((line, index) => ({
+            label: line.label,
+            percent: line.percent,
+            accountIds: [],
+            categoryKeys: [],
+            order: index,
+            rollover,
+          })),
+        });
+        await queryClient.invalidateQueries({ queryKey: ['budget-plans'] });
       }
       if (created?.id) onCreated?.(String(created.id));
       toast.success(

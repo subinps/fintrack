@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Keyboard, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
@@ -124,6 +125,7 @@ export function NewPlanSheet({
   onClose: () => void;
 }) {
   const { colors } = useTheme();
+  const queryClient = useQueryClient();
   const isLocalMode = useOptionalAuth()?.isLocalMode ?? false;
   const snackbar = useSnackbar();
   const createPlan = useCreatePlan();
@@ -180,19 +182,18 @@ export function NewPlanSheet({
         });
         const tpl = INCOME_PLAN_TEMPLATES.find((t) => t.id === templateId);
         if (created?.id && tpl && tpl.lines.length > 0 && mode !== 'FIXED') {
-          await api
-            .put(`/budget-plans/${created.id}/lines`, {
-              version: created.version ?? 1,
-              lines: tpl.lines.map((line, index) => ({
-                label: line.label,
-                percent: line.percent,
-                accountIds: [],
-                categoryKeys: [],
-                sortOrder: index,
-                rollover: rolloverDefault,
-              })),
-            })
-            .catch(() => undefined);
+          await api.put(`/budget-plans/${created.id}/lines`, {
+            version: created.version ?? 1,
+            lines: tpl.lines.map((line, index) => ({
+              label: line.label,
+              percent: line.percent,
+              accountIds: [],
+              categoryKeys: [],
+              order: index,
+              rollover: rolloverDefault,
+            })),
+          });
+          await queryClient.invalidateQueries({ queryKey: ['budget-plans'] });
         }
         if (created?.id) onCreated?.(String(created.id));
         if (!tpl || tpl.lines.length === 0) {
