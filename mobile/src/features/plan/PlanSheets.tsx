@@ -1503,7 +1503,12 @@ export function BudgetFormSheet({
                   No templates available. Switch to Custom budget to create one.
                 </Text>
               ) : (
-                templates.map((tpl) => (
+                templates
+                  .filter((tpl) => {
+                    const lower = `${tpl.id} ${tpl.name}`.toLowerCase();
+                    return !lower.includes('50') && !lower.includes('zero');
+                  })
+                  .map((tpl) => (
                   <Card
                     key={tpl.id}
                     padding={space.md}

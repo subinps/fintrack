@@ -144,7 +144,12 @@ function NewEnvelopeDialog({ onClose }: { onClose: () => void }) {
 
         {tab === 'template' ? (
           <div className="space-y-2.5 pt-1">
-            {(templates.data ?? []).map((tpl) => (
+            {(templates.data ?? [])
+              .filter((tpl) => {
+                const lower = `${tpl.id} ${tpl.name}`.toLowerCase();
+                return !lower.includes('50') && !lower.includes('zero');
+              })
+              .map((tpl) => (
               <button
                 key={tpl.id}
                 type="button"
@@ -170,6 +175,9 @@ function NewEnvelopeDialog({ onClose }: { onClose: () => void }) {
                 <Plus className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               </button>
             ))}
+            <p className="pt-1 text-[11.5px] text-muted-foreground">
+              Looking for 50/30/20 or Zero-based income splits? Use <span className="font-medium text-foreground">New income plan</span> instead so you can map which categories go under Needs, Wants, and Savings.
+            </p>
           </div>
         ) : (
           <form onSubmit={(event) => void submitCustom(event)} noValidate className="space-y-4">
