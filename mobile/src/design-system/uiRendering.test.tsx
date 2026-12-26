@@ -168,7 +168,10 @@ describe('UI rendering and native interaction components', () => {
       expect(flat.flexDirection).toBe('row');
       expect(flat.backgroundColor).toBe(COLORS.light.primarySoft);
       expect(flat.borderWidth).toBe(1);
-      expect(flat.minHeight).toBe(48);
+      expect(flat.minHeight).toBe(34);
+      const hitTop = chip.props.hitSlop?.top ?? 0;
+      const hitBottom = chip.props.hitSlop?.bottom ?? 0;
+      expect(flat.minHeight + hitTop + hitBottom).toBeGreaterThanOrEqual(48);
     });
   });
 
