@@ -16,8 +16,50 @@ export interface OtaDiagnostics {
 export type OtaCheckResult =
   | { status: 'disabled'; reason: string }
   | { status: 'up_to_date' }
-  | { status: 'downloaded'; isRollBackToEmbedded?: boolean }
+  | {
+      status: 'downloaded';
+      isRollBackToEmbedded?: boolean;
+      message?: string | null;
+      updateId?: string | null;
+    }
   | { status: 'error'; message: string };
+
+function extractManifestMessage(manifest: unknown): string | null {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const rec = manifest as Record<string, unknown>;
+  const extra = rec.extra && typeof rec.extra === 'object' ? (rec.extra as Record<string, unknown>) : null;
+  const expoClient =
+    extra?.expoClient && typeof extra.expoClient === 'object'
+      ? (extra.expoClient as Record<string, unknown>)
+      : null;
+  const expoClientExtra =
+    expoClient?.extra && typeof expoClient.extra === 'object'
+      ? (expoClient.extra as Record<string, unknown>)
+      : null;
+  const metadata =
+    rec.metadata && typeof rec.metadata === 'object' ? (rec.metadata as Record<string, unknown>) : null;
+  const candidates = [
+    rec.message,
+    extra?.message,
+    extra?.changelog,
+    extra?.releaseNotes,
+    expoClientExtra?.message,
+    expoClientExtra?.changelog,
+    metadata?.message,
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+function extractManifestUpdateId(manifest: unknown): string | null {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const id = (manifest as Record<string, unknown>).id;
+  return typeof id === 'string' && id.trim() ? id.trim() : null;
+}
 
 let checkInFlight: Promise<OtaCheckResult> | null = null;
 
@@ -78,9 +120,15 @@ export async function checkAndFetchOtaUpdate(): Promise<OtaCheckResult> {
       }
       const fetched = await Updates.fetchUpdateAsync();
       if (fetched.isNew || fetched.isRollBackToEmbedded) {
+        const message =
+          extractManifestMessage(fetched.manifest) ?? extractManifestMessage(check.manifest);
+        const updateId =
+          extractManifestUpdateId(fetched.manifest) ?? extractManifestUpdateId(check.manifest);
         return {
           status: 'downloaded',
           isRollBackToEmbedded: Boolean(fetched.isRollBackToEmbedded),
+          message,
+          updateId,
         };
       }
       return { status: 'up_to_date' };

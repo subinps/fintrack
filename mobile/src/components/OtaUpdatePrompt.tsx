@@ -21,13 +21,14 @@ export function OtaUpdatePrompt() {
   const { colors, dark, shadow, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const [updateReady, setUpdateReady] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [updateId, setUpdateId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const lastCheckRef = useRef(0);
   const diag = getOtaDiagnostics();
-  const versionLabel = diag.shortUpdateId
-    ? `v${diag.appVersion} (${diag.shortUpdateId})`
-    : `v${diag.appVersion}`;
+  const shortId = updateId ? updateId.slice(0, 8) : diag.shortUpdateId;
+  const versionLabel = shortId ? `v${diag.appVersion} (${shortId})` : `v${diag.appVersion}`;
 
   const runCheck = useCallback(async (force = false) => {
     const diag = getOtaDiagnostics();
@@ -38,6 +39,8 @@ export function OtaUpdatePrompt() {
 
     const result = await checkAndFetchOtaUpdate();
     if (result.status === 'downloaded' && claimUpdatePrompt('ota')) {
+      setUpdateMessage(result.message ?? null);
+      setUpdateId(result.updateId ?? null);
       setDismissed(false);
       setUpdateReady(true);
     }
@@ -86,22 +89,23 @@ export function OtaUpdatePrompt() {
         style={[
           styles.banner,
           {
-            backgroundColor: colors.card,
-            borderColor: alpha(colors.primary, dark ? 0.42 : 0.3),
+            backgroundColor: dark ? colors.popover : colors.card,
           },
           shadow(2),
         ]}
       >
-        <View style={[styles.iconBadge, { backgroundColor: alpha(colors.primary, 0.14) }]}>
-          <Ionicons name="sparkles-outline" size={16} color={colors.primaryStrong} />
-        </View>
-        <View style={styles.textWrap}>
-          <Text variant="label" numberOfLines={3}>
-            Update ready · {versionLabel}
-          </Text>
-          <Text variant="caption" tone="muted" numberOfLines={3}>
-            Restart to apply the latest changes
-          </Text>
+        <View style={styles.bannerTop}>
+          <View style={[styles.iconBadge, { backgroundColor: alpha(colors.primary, dark ? 0.16 : 0.12) }]}>
+            <Ionicons name="sparkles-outline" size={18} color={colors.primaryStrong} />
+          </View>
+          <View style={styles.textWrap}>
+            <Text variant="label" weight="700" numberOfLines={2}>
+              Update ready · {versionLabel}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={updateMessage ? 6 : 2}>
+              {updateMessage ? updateMessage : 'Restart to apply the latest changes.'}
+            </Text>
+          </View>
         </View>
         <View style={styles.actionsWrap}>
           <Pressable
@@ -149,48 +153,49 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   banner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
+    flexDirection: 'column',
     gap: space.sm,
-    borderWidth: 1,
-    borderRadius: radius.lg,
+    borderRadius: 20,
     borderCurve: 'continuous',
-    paddingHorizontal: space.sm + 4,
-    paddingVertical: space.sm + 2,
+    padding: space.md,
+  },
+  bannerTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.sm,
   },
   iconBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   textWrap: {
     flex: 1,
-    minWidth: 120,
-    gap: 1,
+    minWidth: 0,
+    gap: 2,
   },
   actionsWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    marginLeft: 'auto',
-    flexShrink: 0,
+    justifyContent: 'flex-end',
+    gap: space.sm,
   },
   laterBtn: {
-    minWidth: 48,
+    minWidth: 64,
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space.sm,
+    paddingHorizontal: space.md,
   },
   restartBtn: {
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 999,
-    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.lg,
   },
 });

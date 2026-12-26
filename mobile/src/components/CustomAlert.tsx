@@ -102,7 +102,7 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
         }}
         style={[
           StyleSheet.absoluteFillObject,
-          { backgroundColor: dark ? 'rgba(0,0,0,0.74)' : 'rgba(15,23,42,0.52)' },
+          { backgroundColor: dark ? 'rgba(0,0,0,0.64)' : 'rgba(15,23,42,0.42)' },
         ]}
       />
       <Animated.View
@@ -111,14 +111,11 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
           styles.card,
           {
             backgroundColor: dark ? colors.popover : colors.card,
-            borderColor: alpha(colors.borderStrong, dark ? 0.85 : 0.75),
             ...shadow(2),
           },
           cardAnim,
         ]}
       >
-        <View style={[styles.topAccent, { backgroundColor: tone }]} />
-
         <ScrollView
           style={styles.bodyScroll}
           contentContainerStyle={[styles.body, hasRichText && styles.bodyLeft]}
@@ -129,13 +126,12 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
             style={[
               styles.icon,
               {
-                backgroundColor: alpha(tone, dark ? 0.18 : 0.12),
-                borderColor: alpha(tone, dark ? 0.36 : 0.28),
+                backgroundColor: alpha(tone, dark ? 0.16 : 0.11),
                 alignSelf: hasRichText ? 'flex-start' : 'center',
               },
             ]}
           >
-            <Ionicons name={icon} size={26} color={tone} />
+            <Ionicons name={icon} size={24} color={tone} />
           </View>
           <Text variant="h3" style={{ textAlign: hasRichText ? 'left' : 'center', alignSelf: 'stretch' }}>
             {title}
@@ -174,10 +170,6 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
           style={[
             styles.actionsBar,
             stackActions && styles.actionsStacked,
-            {
-              borderTopColor: alpha(colors.borderStrong, dark ? 0.55 : 0.45),
-              backgroundColor: dark ? alpha(colors.surface, 0.55) : alpha(colors.surface, 0.78),
-            },
           ]}
         >
           {(stackActions ? [...actions].reverse() : actions).map((button, index) => {
@@ -188,18 +180,13 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
               : isCancel
                 ? dark
                   ? colors.surfaceStrong
-                  : colors.card
+                  : colors.surface
                 : colors.primarySolid;
             const fg = isDestructive
               ? colors.onExpense
               : isCancel
                 ? colors.foreground
                 : colors.onPrimary;
-            const border = isDestructive
-              ? alpha(colors.expense, 0.9)
-              : isCancel
-                ? alpha(colors.borderStrong, 0.95)
-                : alpha(colors.primarySolid, 0.9);
             return (
               <Pressable
                 key={`${button.text}-${index}`}
@@ -215,7 +202,6 @@ export default function CustomAlert({ visible, title, message, buttons, onClose 
                   stackActions ? styles.actionStacked : styles.actionFlex,
                   {
                     backgroundColor: bg,
-                    borderColor: border,
                     opacity: pressed ? 0.86 : 1,
                   },
                 ]}
@@ -236,44 +222,31 @@ const styles = StyleSheet.create({
   overlay: { zIndex: 99999, elevation: 99999, alignItems: 'center', justifyContent: 'center', padding: space.lg },
   card: {
     width: '100%',
-    maxWidth: 380,
+    maxWidth: 360,
     maxHeight: '85%',
-    borderRadius: radius.xl,
+    borderRadius: 24,
     borderCurve: 'continuous',
-    borderWidth: 1,
     overflow: 'hidden',
-  },
-  headerGlow: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 110,
-  },
-  topAccent: {
-    height: 3,
-    width: '100%',
-    opacity: 0.9,
   },
   bodyScroll: { flexShrink: 1 },
   body: {
     paddingHorizontal: space.xl,
-    paddingTop: space.xl,
-    paddingBottom: space.lg,
+    paddingTop: space.xl + 4,
+    paddingBottom: space.md,
     gap: space.sm,
     alignItems: 'center',
   },
   bodyLeft: { alignItems: 'stretch' },
   richMessage: { gap: 7, marginTop: 4 },
-  richPara: { textAlign: 'left', lineHeight: 20 },
+  richPara: { textAlign: 'left', lineHeight: 21 },
   bulletRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingRight: 4 },
-  bulletDot: { width: 5, height: 5, borderRadius: 3, marginTop: 7 },
+  bulletDot: { width: 5, height: 5, borderRadius: 3, marginTop: 8 },
   bulletText: { flex: 1, textAlign: 'left', lineHeight: 19 },
   icon: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    width: 48,
+    height: 48,
+    borderRadius: radius.md + 2,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: space.xs,
@@ -281,16 +254,15 @@ const styles = StyleSheet.create({
   actionsBar: {
     flexDirection: 'row',
     gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: space.xl,
+    paddingTop: space.sm,
+    paddingBottom: space.xl,
   },
   actionsStacked: { flexDirection: 'column' },
   actionBtn: {
     minHeight: 52,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     borderCurve: 'continuous',
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: space.lg,

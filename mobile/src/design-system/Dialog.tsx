@@ -77,7 +77,7 @@ export function Dialog({
     <Modal visible={visible} transparent animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <Animated.View
         entering={reduceMotion ? undefined : FadeIn.duration(160).easing(EASE_OUT_FN)}
-        style={[styles.scrim, { backgroundColor: dark ? 'rgba(0,0,0,0.74)' : 'rgba(15,23,42,0.52)' }]}
+        style={[styles.scrim, { backgroundColor: dark ? 'rgba(0,0,0,0.64)' : 'rgba(15,23,42,0.42)' }]}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Dismiss" />
         <KeyboardAvoidingView
@@ -89,14 +89,11 @@ export function Dialog({
               styles.card,
               {
                 backgroundColor: dark ? colors.popover : colors.card,
-                borderColor: alpha(colors.borderStrong, dark ? 0.85 : 0.75),
                 ...shadow(2),
               },
               cardAnimStyle,
             ]}
           >
-            <View style={[styles.topAccent, { backgroundColor: accent }]} />
-
             <ScrollView
               style={styles.bodyScroll}
               contentContainerStyle={styles.bodyContent}
@@ -108,19 +105,18 @@ export function Dialog({
                   style={[
                     styles.icon,
                     {
-                      backgroundColor: alpha(accent, dark ? 0.18 : 0.12),
-                      borderColor: alpha(accent, dark ? 0.36 : 0.28),
+                      backgroundColor: alpha(accent, dark ? 0.16 : 0.11),
                     },
                   ]}
                 >
-                  <Ionicons name={icon} size={23} color={accent} />
+                  <Ionicons name={icon} size={22} color={accent} />
                 </View>
               ) : null}
-              <Text variant="h3" style={{ letterSpacing: -0.25 }}>
+              <Text variant="h3" style={{ letterSpacing: -0.3 }}>
                 {title}
               </Text>
               {message ? (
-                <Text variant="body" tone="muted" style={{ lineHeight: 21 }}>
+                <Text variant="body" tone="muted" style={{ lineHeight: 22 }}>
                   {message}
                 </Text>
               ) : null}
@@ -131,10 +127,6 @@ export function Dialog({
               style={[
                 styles.actionsBar,
                 twoUp && styles.actionsRow,
-                {
-                  borderTopColor: alpha(colors.borderStrong, dark ? 0.6 : 0.45),
-                  backgroundColor: dark ? alpha(colors.surface, 0.55) : alpha(colors.surface, 0.75),
-                },
               ]}
             >
               {actions.map((action) => (
@@ -167,35 +159,22 @@ const styles = StyleSheet.create({
   bodyScroll: { maxHeight: 420, flexGrow: 0 },
   bodyContent: {
     paddingHorizontal: space.xl,
-    paddingTop: space.xl,
-    paddingBottom: space.lg,
+    paddingTop: space.xl + 2,
+    paddingBottom: space.md,
     gap: space.sm + 2,
   },
   card: {
     width: '100%',
-    maxWidth: 400,
-    borderRadius: radius.xl,
+    maxWidth: 380,
+    borderRadius: 24,
     borderCurve: 'continuous',
-    borderWidth: 1,
     overflow: 'hidden',
   },
-  headerGlow: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 110,
-  },
-  topAccent: {
-    height: 3,
-    width: '100%',
-    opacity: 0.9,
-  },
   icon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: space.xxs,
@@ -204,8 +183,8 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     gap: space.sm,
     paddingHorizontal: space.xl,
-    paddingVertical: space.md + 2,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.sm,
+    paddingBottom: space.xl,
   },
   actionsRow: {
     flexDirection: 'row',
