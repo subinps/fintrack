@@ -14,6 +14,14 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../lib/api', () => ({
+  __esModule: true,
+  default: {
+    get: jest.fn().mockResolvedValue({ data: [] }),
+    post: jest.fn().mockResolvedValue({ data: {} }),
+  },
+}));
+
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: () => null,
 }));

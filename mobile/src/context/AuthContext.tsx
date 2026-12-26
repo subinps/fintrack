@@ -143,12 +143,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       router.replace('/auth/welcome');
     } else if (user && inAuthGroup) {
       void (async () => {
-        const [userOnboarded, legacyOnboarded] = await Promise.all([
-          SecureStore.getItemAsync(`modules_onboarded_${user.id}`),
-          SecureStore.getItemAsync('modules_onboarded'),
-        ]);
-        const onboarded = userOnboarded ?? legacyOnboarded;
-        if (onboarded !== '1') {
+        const userOnboarded = await SecureStore.getItemAsync(`modules_onboarded_${user.id}`);
+        if (userOnboarded !== '1') {
           router.replace('/setup-modules');
           return;
         }

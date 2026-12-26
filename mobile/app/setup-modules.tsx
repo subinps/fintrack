@@ -40,6 +40,8 @@ import {
 import { alpha, motion, radius, space, switchColors } from '../src/design-system/tokens';
 import { ensureAllFontPresetsLoaded } from '../src/design-system/fontLoader';
 import { selectionHaptic } from '../src/lib/haptics';
+import api from '../src/lib/api';
+import { GuideCharacter } from '../src/components/GuideCharacter';
 import { formatPaise, type NumberSystem } from '../src/lib/money';
 import {
   CLOUD_PROVIDER_PRESETS,
@@ -67,6 +69,29 @@ const WIZARD_STEPS = [
   { id: 'features', label: 'Features', icon: 'apps-outline' as const },
   { id: 'finish', label: 'Done', icon: 'checkmark-done-outline' as const },
 ] as const;
+
+interface StarterAccountDef {
+  key: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'INCOME' | 'EXPENSE';
+  subType: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  defaultOn: boolean;
+}
+
+const STARTER_ACCOUNTS: readonly StarterAccountDef[] = [
+  { key: 'bank', name: 'Savings bank', type: 'ASSET', subType: 'savings', icon: 'business-outline', defaultOn: true },
+  { key: 'cash', name: 'Cash wallet', type: 'ASSET', subType: 'cash', icon: 'cash-outline', defaultOn: true },
+  { key: 'card', name: 'Credit card', type: 'LIABILITY', subType: 'credit-card', icon: 'card-outline', defaultOn: false },
+  { key: 'salary', name: 'Salary', type: 'INCOME', subType: 'salary', icon: 'trending-up-outline', defaultOn: true },
+  { key: 'groceries', name: 'Groceries', type: 'EXPENSE', subType: 'groceries', icon: 'basket-outline', defaultOn: true },
+  { key: 'dining', name: 'Dining', type: 'EXPENSE', subType: 'dining', icon: 'restaurant-outline', defaultOn: true },
+  { key: 'rent', name: 'Rent', type: 'EXPENSE', subType: 'rent', icon: 'home-outline', defaultOn: true },
+  { key: 'transport', name: 'Transport', type: 'EXPENSE', subType: 'transport', icon: 'car-outline', defaultOn: true },
+  { key: 'utilities', name: 'Utilities', type: 'EXPENSE', subType: 'utilities', icon: 'flash-outline', defaultOn: false },
+] as const;
+
+const BUDGET_PRESETS = ['25000', '50000', '75000', '100000'] as const;
 
 const THEME_OPTIONS: readonly {
   id: ThemeMode;
@@ -247,7 +272,23 @@ export default function SetupModulesScreen() {
   const [aiTesting, setAiTesting] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [showAllModules, setShowAllModules] = useState(false);
+  const [userFirstName, setUserFirstName] = useState<string>('');
+  const [selectedStarterKeys, setSelectedStarterKeys] = useState<string[]>(() =>
+    STARTER_ACCOUNTS.filter((a) => a.defaultOn).map((a) => a.key),
+  );
+  const [wantBudget, setWantBudget] = useState<'yes' | 'no'>('yes');
+  const [budgetAmount, setBudgetAmount] = useState('50000');
   const progressAnim = useSharedValue((stepIdx + 1) / WIZARD_STEPS.length);
+
+  useEffect(() => {
+    void SecureStore.getItemAsync('user')
+      .then((raw) => {
+        const parsed = raw ? (JSON.parse(raw) as { name?: string }) : null;
+        const first = (parsed?.name ?? '').trim().split(/\s+/)[0] ?? '';
+        if (first) setUserFirstName(first);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const target = (stepIdx + 1) / WIZARD_STEPS.length;
@@ -521,6 +562,51 @@ export default function SetupModulesScreen() {
         return undefined;
       })
       .catch(() => undefined);
+    // Best-effort starter account & monthly budget creation for new accounts (never blocks launch).
+    if (isInitialSetup && !skipped) {
+      const picks = STARTER_ACCOUNTS.filter((a) => selectedStarterKeys.includes(a.key));
+      const cleanBudget = Number(budgetAmount.replace(/[^0-9.]/g, ''));
+      void (async () => {
+        try {
+          if (picks.length > 0) {
+            const existingRes = await api.get('/accounts').catch(() => null);
+            const existingNames = new Set(
+              Array.isArray(existingRes?.data)
+                ? existingRes.data.map((a: { name?: string }) => (a.name ?? '').trim().toLowerCase())
+                : [],
+            );
+            for (const item of picks) {
+              if (existingNames.has(item.name.toLowerCase())) continue;
+              await api
+                .post('/accounts', {
+                  name: item.name,
+                  type: item.type,
+                  subType: item.subType,
+                  balance: '0',
+                })
+                .catch(() => undefined);
+            }
+          }
+          if (wantBudget === 'yes' && Number.isFinite(cleanBudget) && cleanBudget > 0) {
+            const now = new Date();
+            const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+            const amountPaise = BigInt(Math.round(cleanBudget * 100)).toString();
+            await api
+              .post('/budgets', {
+                name: `${monthName} budget`,
+                period: 'MONTHLY',
+                type: 'FIXED',
+                startDate,
+                items: [{ name: 'Monthly spending', amountPaise }],
+              })
+              .catch(() => undefined);
+          }
+        } catch {
+          // Starter creation is optional; user can add/edit anytime in Accounts & Plan.
+        }
+      })();
+    }
     const resolvedStart: StartTab = !modulesToApply.budgets && startTab === 'plan' ? 'index' : startTab;
     if (skipped) {
       snackbar.show({
@@ -688,6 +774,15 @@ export default function SetupModulesScreen() {
       <SubTabScene tabKey={currentStep.id} direction={stepDir} style={{ gap: space.lg }}>
         {currentStep.id === 'look' ? (
           <>
+            <GuideCharacter
+              mood="wave"
+              message={
+                userFirstName
+                  ? `Hi ${userFirstName}! I'm Fynd. Let's pick a look that feels comfortable to read.`
+                  : "Hi! I'm Fynd. Let's pick a look that feels comfortable to read."
+              }
+              hint="You can change any choice later in Settings."
+            />
             {/* Anchored live preview at top so every tap below reacts immediately above the fold */}
             <Card variant="tonal" accent={colors.primary} padding={space.md + 2} style={{ gap: space.xs }}>
               <View style={styles.previewRow}>
@@ -856,6 +951,48 @@ export default function SetupModulesScreen() {
           </>
         ) : currentStep.id === 'features' ? (
           <>
+            <GuideCharacter
+              mood="thinking"
+              message={
+                isInitialSetup
+                  ? 'Which accounts & categories do you use? Pick as many as you like and I will set them up for you.'
+                  : 'Choose which tools show up in your app.'
+              }
+              hint={
+                isInitialSetup
+                  ? `${selectedStarterKeys.length} starter accounts selected · existing ones will not be duplicated.`
+                  : undefined
+              }
+            />
+            {isInitialSetup ? (
+              <Card padding={space.md + 2} style={{ gap: space.sm }}>
+                <SectionHeader
+                  title="Your starter accounts"
+                  hint="Tap to include or skip"
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                  {STARTER_ACCOUNTS.map((item) => {
+                    const selected = selectedStarterKeys.includes(item.key);
+                    return (
+                      <Chip
+                        key={item.key}
+                        label={item.name}
+                        icon={item.icon}
+                        selected={selected}
+                        onPress={() => {
+                          void selectionHaptic();
+                          setSelectedStarterKeys((prev) =>
+                            prev.includes(item.key)
+                              ? prev.filter((k) => k !== item.key)
+                              : [...prev, item.key],
+                          );
+                        }}
+                      />
+                    );
+                  })}
+                </View>
+              </Card>
+            ) : null}
             <StaggerView index={0}>
               <ChoiceCard
                 title="Core Ledger always stays ready"
@@ -1164,6 +1301,71 @@ export default function SetupModulesScreen() {
           </>
         ) : (
           <>
+            <GuideCharacter
+              mood={wantBudget === 'yes' ? 'party' : 'sparkle'}
+              message={
+                isInitialSetup
+                  ? wantBudget === 'yes'
+                    ? 'Want a simple monthly budget? Pick a target and I will create it for this month.'
+                    : 'No problem, you can set a budget anytime in Plan. Almost ready!'
+                  : 'All set! Review your start screen and preferences.'
+              }
+              hint={
+                isInitialSetup
+                  ? 'Tap Finish and I will get everything ready for you.'
+                  : undefined
+              }
+            />
+            {isInitialSetup ? (
+              <Card padding={space.md + 2} style={{ gap: space.md }}>
+                <SectionHeader
+                  title="Monthly budget"
+                  hint="Track your total spending limit for this month"
+                />
+                <SegmentedControl<'yes' | 'no'>
+                  value={wantBudget}
+                  onChange={(next) => {
+                    void selectionHaptic();
+                    setWantBudget(next);
+                  }}
+                  accessibilityLabel="Create a monthly budget"
+                  options={[
+                    { value: 'yes', label: 'Yes, create one' },
+                    { value: 'no', label: 'Skip for now' },
+                  ]}
+                />
+                {wantBudget === 'yes' ? (
+                  <View style={{ gap: space.sm }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                      {BUDGET_PRESETS.map((presetAmt) => (
+                        <Chip
+                          key={presetAmt}
+                          label={formatPaise(BigInt(presetAmt) * 100n, {
+                            currency,
+                            locale,
+                            decimals: 0,
+                          })}
+                          compact
+                          selected={budgetAmount === presetAmt}
+                          onPress={() => {
+                            void selectionHaptic();
+                            setBudgetAmount(presetAmt);
+                          }}
+                        />
+                      ))}
+                    </View>
+                    <TextField
+                      label="Custom monthly limit"
+                      value={budgetAmount}
+                      onChangeText={(next) => setBudgetAmount(next.replace(/[^0-9.]/g, ''))}
+                      keyboardType="decimal-pad"
+                      placeholder="50000"
+                      hint="Creates a monthly spending budget in your Plan tab."
+                    />
+                  </View>
+                ) : null}
+              </Card>
+            ) : null}
             <View style={{ gap: space.sm }}>
               <SectionHeader title="Start screen" hint="Where fynd.money opens on launch" />
               <View style={styles.compactGrid}>
