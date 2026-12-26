@@ -787,7 +787,7 @@ export function OnboardingWizard({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-[92dvh] w-[min(960px,96vw)] max-w-[960px] overflow-hidden rounded-[26px] border-border/80 bg-card p-0 shadow-lifted">
+      <DialogContent className="max-h-[92dvh] w-[min(960px,95vw)] max-w-[960px] sm:w-[min(960px,95vw)] sm:max-w-[960px] overflow-hidden rounded-[26px] border-border/80 bg-card p-0 shadow-lifted">
         <DialogTitle className="sr-only">Workspace setup</DialogTitle>
         <DialogDescription className="sr-only">
           Interactive onboarding to personalize your accounts, categories, workspace tools, and starter budget.
