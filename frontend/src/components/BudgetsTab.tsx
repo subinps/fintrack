@@ -46,6 +46,7 @@ import { categoryKey, categoryLabel } from '../lib/categories';
 import { parseRupeesToPaiseDetailed, parseRupeesToPaiseString, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 import { extractServerError } from '@/lib/server-error';
 import { formatINR } from '../lib/finance';
+import api from '../lib/api';
 import { cn } from '@/lib/utils';
 import { DatePicker } from '@/components/system/DatePicker';
 import { ErrorState, SectionHeading, SkeletonBlock } from './overview/primitives';
@@ -1103,6 +1104,36 @@ function PlanSettingsDialog({ plan, onClose }: { plan: PlanStatus; onClose: () =
   );
 }
 
+const INCOME_PLAN_TEMPLATES = [
+  {
+    id: '50-30-20',
+    label: '50 / 30 / 20',
+    subtitle: 'Needs 50%, Wants 30%, Savings 20%',
+    lines: [
+      { label: 'Needs', percent: 50 },
+      { label: 'Wants', percent: 30 },
+      { label: 'Savings', percent: 20 },
+    ],
+  },
+  {
+    id: 'zero-based',
+    label: 'Essentials / Lifestyle',
+    subtitle: 'Housing 40%, Food 25%, Wants 15%, Savings 20%',
+    lines: [
+      { label: 'Housing & Bills', percent: 40 },
+      { label: 'Food & Transport', percent: 25 },
+      { label: 'Fun & Wants', percent: 15 },
+      { label: 'Savings', percent: 20 },
+    ],
+  },
+  {
+    id: 'blank',
+    label: 'Start blank',
+    subtitle: 'Add your own lines manually',
+    lines: [],
+  },
+] as const;
+
 function NewPlanDialog({
   monthKey,
   onCreated,
@@ -1116,6 +1147,7 @@ function NewPlanDialog({
   const [name, setName] = useState('Monthly plan');
   const [mode, setMode] = useState<'PERCENT' | 'FIXED' | 'HYBRID'>('PERCENT');
   const [rollover, setRollover] = useState(false);
+  const [templateId, setTemplateId] = useState<'50-30-20' | 'zero-based' | 'blank'>('50-30-20');
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -1129,8 +1161,28 @@ function NewPlanDialog({
     setFormError(null);
     try {
       const created = await create.mutateAsync({ name: name.trim(), period: 'MONTHLY', mode, rolloverDefault: rollover, anchorMonth: monthKey });
+      const tpl = INCOME_PLAN_TEMPLATES.find((t) => t.id === templateId);
+      if (created?.id && tpl && tpl.lines.length > 0 && mode !== 'FIXED') {
+        await api
+          .put(`/budget-plans/${created.id}/lines`, {
+            version: created.version ?? 1,
+            lines: tpl.lines.map((line, index) => ({
+              label: line.label,
+              percent: line.percent,
+              accountIds: [],
+              categoryKeys: [],
+              sortOrder: index,
+              rollover,
+            })),
+          })
+          .catch(() => undefined);
+      }
       if (created?.id) onCreated?.(String(created.id));
-      toast.success('Plan created');
+      toast.success(
+        tpl && tpl.lines.length > 0
+          ? `Created with ${tpl.label}. Now click Edit lines to link categories.`
+          : 'Plan created',
+      );
       onClose();
     } catch (error) {
       const msg = extractServerError(error, 'Could not create the plan').message;
@@ -1171,6 +1223,43 @@ function NewPlanDialog({
               </SelectContent>
             </Select>
           </div>
+          {mode !== 'FIXED' ? (
+            <div className="space-y-2">
+              <Label>Starter template</Label>
+              <div className="space-y-1.5">
+                {INCOME_PLAN_TEMPLATES.map((tpl) => {
+                  const selected = templateId === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setTemplateId(tpl.id)}
+                      className={cn(
+                        'flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left transition-colors',
+                        selected
+                          ? 'border-primary/50 bg-primary/10 text-foreground'
+                          : 'border-border bg-card text-muted-foreground hover:bg-recessed',
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-foreground">{tpl.label}</p>
+                        <p className="text-[11.5px] text-muted-foreground">{tpl.subtitle}</p>
+                      </div>
+                      <span
+                        className={cn(
+                          'h-4 w-4 shrink-0 rounded-full border',
+                          selected ? 'border-primary bg-primary' : 'border-muted-foreground/40',
+                        )}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11.5px] text-muted-foreground">
+                After creating, link your categories to each bucket (Needs, Wants, Savings) so spending tracks automatically.
+              </p>
+            </div>
+          ) : null}
           <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
             <input
               type="checkbox"

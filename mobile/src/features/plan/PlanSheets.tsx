@@ -21,6 +21,7 @@ import {
 import { alpha, radius, space } from '../../design-system/tokens';
 import { useAddAccount, type Account } from '../../hooks/useQueries';
 import { useOptionalAuth } from '../../context/AuthContext';
+import api from '../../lib/api';
 import {
   type BudgetPeriod,
   type BudgetStatus,
@@ -79,6 +80,36 @@ const subTypeKeyOf = (account: Account) => (account.subType ? slugify(account.su
 // 1. New Income Budget Plan Sheet
 // ---------------------------------------------------------------------------
 
+const INCOME_PLAN_TEMPLATES = [
+  {
+    id: '50-30-20',
+    label: '50 / 30 / 20',
+    subtitle: 'Needs 50%, Wants 30%, Savings 20%',
+    lines: [
+      { label: 'Needs', percent: 50 },
+      { label: 'Wants', percent: 30 },
+      { label: 'Savings', percent: 20 },
+    ],
+  },
+  {
+    id: 'zero-based',
+    label: 'Essentials / Lifestyle',
+    subtitle: 'Housing 40%, Food 25%, Wants 15%, Savings 20%',
+    lines: [
+      { label: 'Housing & Bills', percent: 40 },
+      { label: 'Food & Transport', percent: 25 },
+      { label: 'Fun & Wants', percent: 15 },
+      { label: 'Savings', percent: 20 },
+    ],
+  },
+  {
+    id: 'blank',
+    label: 'Start blank',
+    subtitle: 'Add your own lines manually',
+    lines: [],
+  },
+] as const;
+
 export function NewPlanSheet({
   visible,
   monthKey,
@@ -103,6 +134,7 @@ export function NewPlanSheet({
   const [period, setPeriod] = useState<PlanPeriod>('MONTHLY');
   const [mode, setMode] = useState<PlanMode>('PERCENT');
   const [rolloverDefault, setRolloverDefault] = useState(false);
+  const [templateId, setTemplateId] = useState<'50-30-20' | 'zero-based' | 'blank'>('50-30-20');
 
   useEffect(() => {
     if (!visible) return;
@@ -116,6 +148,7 @@ export function NewPlanSheet({
       setPeriod('MONTHLY');
       setMode('PERCENT');
       setRolloverDefault(false);
+      setTemplateId('50-30-20');
     }
   }, [visible, plan]);
 
@@ -145,8 +178,30 @@ export function NewPlanSheet({
           rolloverDefault,
           anchorMonth: monthKey,
         });
+        const tpl = INCOME_PLAN_TEMPLATES.find((t) => t.id === templateId);
+        if (created?.id && tpl && tpl.lines.length > 0 && mode !== 'FIXED') {
+          await api
+            .put(`/budget-plans/${created.id}/lines`, {
+              version: created.version ?? 1,
+              lines: tpl.lines.map((line, index) => ({
+                label: line.label,
+                percent: line.percent,
+                accountIds: [],
+                categoryKeys: [],
+                sortOrder: index,
+                rollover: rolloverDefault,
+              })),
+            })
+            .catch(() => undefined);
+        }
         if (created?.id) onCreated?.(String(created.id));
-        snackbar.show({ message: 'Budget plan created', tone: 'income' });
+        snackbar.show({
+          message:
+            tpl && tpl.lines.length > 0
+              ? `Created with ${tpl.label}. Now tap each line to link categories.`
+              : 'Budget plan created',
+          tone: 'income',
+        });
       }
       onClose();
     } catch (cause) {
@@ -178,6 +233,51 @@ export function NewPlanSheet({
     >
       <View style={styles.sheetGap}>
         <TextField label="Plan name" placeholder="Monthly plan" value={name} onChangeText={setName} />
+
+        {!isEdit && mode !== 'FIXED' ? (
+          <View style={styles.fieldGap}>
+            <Text variant="eyebrow" tone="muted">
+              STARTER TEMPLATE
+            </Text>
+            <View style={{ gap: space.xs }}>
+              {INCOME_PLAN_TEMPLATES.map((tpl) => {
+                const selected = templateId === tpl.id;
+                return (
+                  <Pressable
+                    key={tpl.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setTemplateId(tpl.id)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: space.sm,
+                      paddingHorizontal: space.md,
+                      paddingVertical: space.sm + 2,
+                      borderRadius: radius.sm,
+                      backgroundColor: selected ? colors.primarySoft : colors.surfaceStrong,
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                        {tpl.label}
+                      </Text>
+                      <Text variant="caption" tone="muted">
+                        {tpl.subtitle}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={18}
+                      color={selected ? colors.primary : colors.mutedForeground}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.fieldGap}>
           <Text variant="eyebrow" tone="muted">
