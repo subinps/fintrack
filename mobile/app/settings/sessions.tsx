@@ -127,7 +127,7 @@ export default function ActiveSessionsScreen() {
     <ListItem
       key={session.id}
       title={session.device || 'Unknown device'}
-      subtitle={`${cleanIp(session.ip)} · ${session.isCurrent ? 'Active now' : ago(session.lastActive)}`}
+      subtitle={session.isCurrent ? 'Active now' : `Last active ${ago(session.lastActive)}`}
       icon={deviceIcon(session.device)}
       iconTone={session.isCurrent ? 'primary' : undefined}
       trailing={

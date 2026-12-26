@@ -598,7 +598,8 @@ function GroupedAccordionCard({
   accent: string;
   onPressLedger: (accountId: number) => void;
 }) {
-  const { colors, currency } = useTheme();
+  const { colors, currency, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const sum = rowsTotal(rows, currency);
   const groups = useMemo(
     () => groupReportLines(rows, subTypeLookup, currency),
@@ -855,7 +856,8 @@ function TrialBalanceAccordionCard({
   subTypeLookup: Map<number, string | null>;
   onPressLedger: (accountId: number) => void;
 }) {
-  const { colors, currency } = useTheme();
+  const { colors, currency, textScale, screenWidth } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
   const TYPE_ORDER = ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const;
   const groups = useMemo(() => {
     const map = new Map<string, typeof rows>();
@@ -945,6 +947,7 @@ function TrialBalanceAccordionCard({
               }}
               style={({ pressed }) => [
                 styles.trialRow,
+                largeFont ? { flexDirection: 'column', alignItems: 'stretch', gap: space.xs } : null,
                 {
                   backgroundColor: isOpen ? alpha(colors.primary, 0.05) : colors.card,
                   borderBottomWidth: StyleSheet.hairlineWidth,
@@ -953,18 +956,27 @@ function TrialBalanceAccordionCard({
                 },
               ]}
             >
-              <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <View style={{ flex: largeFont ? undefined : 1.5, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
                 <Ionicons
                   name={isOpen ? 'chevron-down' : 'chevron-forward'}
                   size={15}
                   color={isOpen ? colors.primary : colors.mutedForeground}
                 />
-                <Text variant="label" weight="600" numberOfLines={1} style={{ flex: 1 }}>
+                <Text variant="label" weight="600" numberOfLines={largeFont ? 2 : 1} style={{ flex: 1 }}>
                   {group.label}
                 </Text>
               </View>
-              <Money value={group.debit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
-              <Money value={group.credit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+              {largeFont ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 21, gap: space.md }}>
+                  <Text variant="caption" tone="muted">Dr <Money value={group.debit} size="caption" /></Text>
+                  <Text variant="caption" tone="muted">Cr <Money value={group.credit} size="caption" /></Text>
+                </View>
+              ) : (
+                <>
+                  <Money value={group.debit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+                  <Money value={group.credit} size="caption" numberOfLines={1} style={{ flex: 0.9, textAlign: 'right' }} />
+                </>
+              )}
             </Pressable>
 
             {isOpen
@@ -1002,6 +1014,7 @@ function TrialBalanceAccordionCard({
       <View
         style={[
           styles.trialRow,
+          largeFont ? { flexDirection: 'column', alignItems: 'stretch', gap: space.xs } : null,
           {
             borderTopWidth: StyleSheet.hairlineWidth,
             borderTopColor: colors.borderStrong,
@@ -1009,11 +1022,20 @@ function TrialBalanceAccordionCard({
           },
         ]}
       >
-        <Text variant="label" weight="600" style={{ flex: 1.5 }}>
+        <Text variant="label" weight="600" style={largeFont ? undefined : { flex: 1.5 }}>
           Total
         </Text>
-        <Money value={decimalToMinor(totalDebit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
-        <Money value={decimalToMinor(totalCredit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
+        {largeFont ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
+            <Text variant="caption" tone="muted">Dr <Money value={decimalToMinor(totalDebit)} size="caption" /></Text>
+            <Text variant="caption" tone="muted">Cr <Money value={decimalToMinor(totalCredit)} size="caption" /></Text>
+          </View>
+        ) : (
+          <>
+            <Money value={decimalToMinor(totalDebit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
+            <Money value={decimalToMinor(totalCredit)} size="caption" style={{ flex: 0.9, textAlign: 'right' }} />
+          </>
+        )}
       </View>
     </Card>
   );
