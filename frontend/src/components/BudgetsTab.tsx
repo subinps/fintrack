@@ -1180,8 +1180,8 @@ function NewPlanDialog({
       if (created?.id) onCreated?.(String(created.id));
       toast.success(
         tpl && tpl.lines.length > 0
-          ? `Created with ${tpl.label}. Now click Edit lines to link categories.`
-          : 'Plan created',
+          ? `Step 2 of 2: link categories to your ${tpl.label} slices.`
+          : 'Step 2 of 2: add your budget lines and link categories.',
       );
       onClose();
     } catch (error) {
@@ -1197,10 +1197,10 @@ function NewPlanDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
-            New income plan
+            Step 1 of 2 · New income plan
           </DialogTitle>
           <DialogDescription>
-            Like slicing a pizza: take your whole monthly income (say ₹1,00,000) and divide it into buckets (50% Needs, 30% Wants, 20% Savings). Best if you want to plan your whole month from your income.
+            Like slicing a pizza: divide your monthly income (50% Needs, 30% Wants, 20% Savings). Next, you will pick which categories go into each slice.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate>
@@ -1280,7 +1280,7 @@ function NewPlanDialog({
             Cancel
           </Button>
           <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? 'Creating…' : 'Create plan'}
+            {create.isPending ? 'Preparing lines…' : 'Next: Set up lines →'}
           </Button>
         </DialogFooter>
         </form>

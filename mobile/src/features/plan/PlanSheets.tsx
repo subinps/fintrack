@@ -195,13 +195,9 @@ export function NewPlanSheet({
             .catch(() => undefined);
         }
         if (created?.id) onCreated?.(String(created.id));
-        snackbar.show({
-          message:
-            tpl && tpl.lines.length > 0
-              ? `Created with ${tpl.label}. Now tap each line to link categories.`
-              : 'Budget plan created',
-          tone: 'income',
-        });
+        if (!tpl || tpl.lines.length === 0) {
+          snackbar.show({ message: 'Plan created. Now add your budget lines.', tone: 'income' });
+        }
       }
       onClose();
     } catch (cause) {
@@ -215,15 +211,24 @@ export function NewPlanSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      title={isEdit ? 'Edit income plan' : 'New income plan'}
+      title={isEdit ? 'Edit income plan' : 'Step 1 of 2 · New income plan'}
       description={
         isEdit
           ? 'Rename this income plan or change its period and rollover rules.'
-          : 'Like slicing a pizza: take your whole monthly income (say ₹1,00,000) and divide it into buckets (50% Needs, 30% Wants, 20% Savings). Best if you want to plan your whole month from your income.'
+          : 'Like slicing a pizza: divide your monthly income (50% Needs, 30% Wants, 20% Savings). Next, you will pick which categories go into each slice.'
       }
       footer={
         <Button
-          label={busy ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save settings' : 'Create plan'}
+          label={
+            busy
+              ? isEdit
+                ? 'Saving…'
+                : 'Preparing lines…'
+              : isEdit
+                ? 'Save settings'
+                : 'Next: Set up lines'
+          }
+          iconRight={isEdit ? undefined : 'arrow-forward'}
           loading={busy}
           disabled={busy}
           onPress={() => void submit()}
