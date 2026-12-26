@@ -160,11 +160,11 @@ export function NewPlanSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      title={isEdit ? 'Edit budget plan' : 'New budget plan'}
+      title={isEdit ? 'Edit income plan' : 'New income plan'}
       description={
-        isLocalMode
-          ? 'Splits your income across categories by percent or fixed amounts, stored on this device.'
-          : 'Splits your income across categories by percent or fixed amounts, synced with the web app.'
+        isEdit
+          ? 'Rename this income plan or change its period and rollover rules.'
+          : 'Like slicing a pizza: take your whole monthly income (say ₹1,00,000) and divide it into buckets (50% Needs, 30% Wants, 20% Savings). Best if you want to plan your whole month from your income.'
       }
       footer={
         <Button
@@ -1388,7 +1388,7 @@ export function BudgetFormSheet({
             ? 'Categories to track'
             : isEdit
               ? 'Edit envelope settings'
-              : 'New category envelope'
+              : 'New spending jar (envelope)'
       }
       description={
         step === 'pickAccounts'
@@ -1397,7 +1397,7 @@ export function BudgetFormSheet({
             ? 'Dynamic: any new account added under selected categories tracks automatically.'
             : isEdit
               ? 'Rename this envelope budget or change its period and rollover rules.'
-              : 'Set a spending cap across categories, accounts, or #tags with optional rollover, or start from a template.'
+              : 'Like a physical cash envelope: put a fixed amount (say ₹5,000) into a jar for Dining or Travel. When it hits ₹0, stop spending. If ₹1,000 is left at month end, it stays in the jar for next month automatically.'
       }
       footer={
         step !== 'form' ? (

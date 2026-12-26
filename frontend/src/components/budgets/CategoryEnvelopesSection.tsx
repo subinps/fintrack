@@ -112,10 +112,10 @@ function NewEnvelopeDialog({ onClose }: { onClose: () => void }) {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Wallet className="h-4 w-4 text-primary" aria-hidden="true" />
-            New envelope / category budget
+            New spending jar (envelope)
           </DialogTitle>
           <DialogDescription>
-            Standalone cash-pot limit for one or more categories, accounts, or #tags. Unused balance carries into the next period when rollover is enabled.
+            Like a physical cash envelope: put a fixed amount (say ₹5,000) into a jar for Dining or Travel. When it hits ₹0, stop spending. If ₹1,000 is left at month end, it stays in the jar for next month automatically.
           </DialogDescription>
         </DialogHeader>
 

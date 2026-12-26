@@ -1145,9 +1145,11 @@ function NewPlanDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-primary" aria-hidden="true" />
-            New budget plan
+            New income plan
           </DialogTitle>
-          <DialogDescription>Create as many plans as you need (Monthly, Household, Travel, etc.) and switch between them anytime.</DialogDescription>
+          <DialogDescription>
+            Like slicing a pizza: take your whole monthly income (say ₹1,00,000) and divide it into buckets (50% Needs, 30% Wants, 20% Savings). Best if you want to plan your whole month from your income.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} noValidate>
         <div className="space-y-4">
