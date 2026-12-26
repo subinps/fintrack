@@ -325,9 +325,9 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
       }}
       title={
         step === 'create'
-          ? 'New ledger'
+          ? 'New account'
           : step === 'category'
-            ? 'Choose ledger group'
+            ? 'Choose group'
             : title
       }
       description={
@@ -336,11 +336,26 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
           : step === 'category'
             ? `Suggestions for ${TYPE_LABEL[newType] ?? newType}`
             : scoped.length === 0
-              ? 'No ledgers yet. Create one to continue.'
+              ? 'No accounts yet. Create one to continue.'
               : `${scoped.length} accounts available`
       }
       height="84%"
       scroll={false}
+      footer={
+        step === 'create' ? (
+          <View style={styles.createActions}>
+            <Button label="Back" variant="outline" onPress={() => setStep('list')} />
+            <Button
+              label={busy ? 'Creating…' : 'Create & select'}
+              icon="checkmark"
+              onPress={() => void submitCreate()}
+              loading={busy}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : undefined
+      }
     >
       {step === 'category' ? (
         <View style={styles.body}>
@@ -472,16 +487,6 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
                 </Text>
                 <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
               </Pressable>
-            </View>
-            <View style={styles.createActions}>
-              <Button label="Back" variant="outline" onPress={() => setStep('list')} />
-              <Button
-                label={busy ? 'Creating…' : 'Create & select'}
-                icon="checkmark"
-                onPress={() => void submitCreate()}
-                loading={busy}
-                disabled={busy}
-              />
             </View>
           </View>
             </ScrollView>

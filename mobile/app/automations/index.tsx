@@ -219,7 +219,7 @@ export default function AutomationsScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+          contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
         >
           {(
             [

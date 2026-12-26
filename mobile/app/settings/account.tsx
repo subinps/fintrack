@@ -329,7 +329,13 @@ export default function AccountSettingsScreen() {
         </Card>
       </View>
 
-      <Sheet visible={showProfileSheet} onClose={() => setShowProfileSheet(false)} title="Edit profile" description="The name shown on your dashboard.">
+      <Sheet
+        visible={showProfileSheet}
+        onClose={() => setShowProfileSheet(false)}
+        title="Edit profile"
+        description="The name shown on your dashboard."
+        footer={<Button label="Save" fullWidth loading={savingProfile} onPress={() => void handleUpdateProfile()} />}
+      >
         <View style={{ gap: space.md }}>
           <TextField
             label="Name"
@@ -342,7 +348,6 @@ export default function AccountSettingsScreen() {
             autoCapitalize="words"
             error={profileError ?? undefined}
           />
-          <Button label="Save" fullWidth loading={savingProfile} onPress={() => void handleUpdateProfile()} />
         </View>
       </Sheet>
 
@@ -351,6 +356,7 @@ export default function AccountSettingsScreen() {
         onClose={() => setShowTimezoneSheet(false)}
         title="Account timezone"
         description="Controls today's date and chronological sort across mobile, web, and MCP."
+        footer={<Button label="Save timezone" fullWidth loading={savingTimezone} onPress={() => void handleUpdateTimezone()} />}
       >
         <View style={{ gap: space.md }}>
           {deviceTimezone !== editTimezone ? (
@@ -387,7 +393,6 @@ export default function AccountSettingsScreen() {
             searchable
             sheetTitle="Select timezone"
           />
-          <Button label="Save timezone" fullWidth loading={savingTimezone} onPress={() => void handleUpdateTimezone()} />
         </View>
       </Sheet>
 
@@ -399,6 +404,14 @@ export default function AccountSettingsScreen() {
           hasPassword
             ? 'Pick something you do not reuse elsewhere.'
             : 'Add a password (8+ characters) so you can also sign in with email.'
+        }
+        footer={
+          <Button
+            label={hasPassword ? 'Change password' : 'Create password'}
+            fullWidth
+            loading={changePassword.isPending}
+            onPress={() => void handleChangePassword()}
+          />
         }
       >
         <View style={{ gap: space.md }}>
@@ -417,12 +430,6 @@ export default function AccountSettingsScreen() {
             onChangeText={setNewPassword}
             secureTextEntry
             error={!hasPassword ? (passwordError ?? undefined) : undefined}
-          />
-          <Button
-            label={hasPassword ? 'Change password' : 'Create password'}
-            fullWidth
-            loading={changePassword.isPending}
-            onPress={() => void handleChangePassword()}
           />
         </View>
       </Sheet>

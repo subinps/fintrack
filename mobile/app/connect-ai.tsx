@@ -56,7 +56,7 @@ function describeTokenAccess(token: McpToken): string {
   const mode = token.scopes.includes('write:transactions')
     ? token.writeMode === 'DRAFT'
       ? 'Draft writes'
-      : 'Direct writes'
+      : 'Save without asking'
     : 'Read only';
   const allowCount = token.accountAllowList?.length ?? 0;
   const packCount = token.toolPacks?.length ?? 0;
@@ -746,7 +746,7 @@ export default function ConnectAiScreen() {
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   sectionNote: { paddingHorizontal: space.xs },
-  chipRow: { flexDirection: 'row', gap: space.xs },
+  chipRow: { flexDirection: 'row', gap: space.xs, paddingRight: space.xl },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   tokenBox: {
     borderRadius: radius.md,

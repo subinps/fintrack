@@ -213,7 +213,7 @@ export default function KeywordFilterSettingsScreen() {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+                  contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
                 >
                   {extraSuggested.map((kw) => (
                     <Chip key={kw} label={`+ ${kw}`} compact onPress={() => void handleAdd(kw)} />
@@ -261,7 +261,7 @@ export default function KeywordFilterSettingsScreen() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+              contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
             >
               {DEFAULT_SAFETY_IGNORED_KEYWORDS.map((kw) => (
                 <Chip key={kw} label={kw} icon="lock-closed-outline" compact tone={colors.expense} />
@@ -297,7 +297,7 @@ export default function KeywordFilterSettingsScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+                contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
               >
                 {ignoredKeywordList.map((kw) => (
                   <Chip
@@ -325,7 +325,7 @@ export default function KeywordFilterSettingsScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+                contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
               >
                 {extraIgnoreSuggested.map((kw) => (
                   <Chip key={kw} label={`+ ${kw}`} compact onPress={() => void handleAddIgnore(kw)} />

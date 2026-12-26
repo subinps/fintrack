@@ -235,6 +235,15 @@ export default function ActiveSessionsScreen() {
         onClose={() => setShowPassword(false)}
         title="Confirm logout"
         description="Your password proves it is really you."
+        footer={
+          <Button
+            label="Log out other devices"
+            fullWidth
+            variant="danger"
+            loading={revokeOthers.isPending}
+            onPress={() => void confirmOthers()}
+          />
+        }
       >
         <View style={{ gap: space.md }}>
           <TextField
@@ -247,13 +256,6 @@ export default function ActiveSessionsScreen() {
             secureTextEntry
             autoFocus
             error={passwordError ?? undefined}
-          />
-          <Button
-            label="Log out other devices"
-            fullWidth
-            variant="danger"
-            loading={revokeOthers.isPending}
-            onPress={() => void confirmOthers()}
           />
         </View>
       </Sheet>

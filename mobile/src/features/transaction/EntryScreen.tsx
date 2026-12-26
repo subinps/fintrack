@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -9,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { useRouter } from 'expo-router';
+import { useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
@@ -183,6 +184,8 @@ export function EntryScreen({
   initialDescription,
 }: EntryScreenProps) {
   const router = useRouter();
+  const navigation = useNavigation();
+  const allowExitRef = useRef(false);
   const insets = useSafeAreaInsets();
   const { colors, currency, locale, reduceMotion } = useTheme();
   const snackbar = useSnackbar();
@@ -944,6 +947,7 @@ export function EntryScreen({
           | undefined;
         if (edited?.queued) {
           snackbar.show({ message: 'Saved on this phone. It will send when you are back online.', tone: 'income' });
+          allowExitRef.current = true;
           router.back();
           return;
         }
@@ -973,6 +977,7 @@ export function EntryScreen({
             onAction: restoreEdit,
           });
         }
+        allowExitRef.current = true;
         router.back();
         return;
       }
@@ -1127,6 +1132,7 @@ export function EntryScreen({
           });
         },
       });
+      allowExitRef.current = true;
       router.back();
     } catch (error) {
       notifyError(errorMessage(error, 'Could not delete that transaction'));
@@ -1251,6 +1257,42 @@ export function EntryScreen({
   });
 
   const editBlocked = mode === 'edit' && (loading || loaded.isError || !loaded.data);
+  const editDirty = useMemo(() => {
+    if (mode !== 'edit' || !seeded || !loaded.data) return false;
+    const origDesc = loaded.data.description ?? '';
+    const origDate = /^\d{4}-\d{2}-\d{2}/.test(loaded.data.date ?? '') ? loaded.data.date.slice(0, 10) : origDesc;
+    const origTags = (loaded.data.tags ?? []).filter(Boolean).join(',');
+    const curTags = tagList.filter(Boolean).join(',');
+    return (
+      description !== origDesc ||
+      (/^\d{4}-\d{2}-\d{2}/.test(loaded.data.date ?? '') && date !== origDate) ||
+      curTags !== origTags
+    );
+  }, [mode, seeded, loaded.data, description, date, tagList]);
+
+  useEffect(() => {
+    if (mode !== 'edit') return;
+    const sub = navigation.addListener('beforeRemove', (e) => {
+      if (allowExitRef.current || !editDirty || saving) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved edits to this entry.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              allowExitRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return sub;
+  }, [navigation, mode, editDirty, saving]);
   const loadedSource = loaded.data ? normalizeTransactionSource(loaded.data.source) : 'MANUAL';
   const isSystemGenerated =
     mode === 'edit' &&

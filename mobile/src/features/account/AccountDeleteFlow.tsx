@@ -161,6 +161,29 @@ export function useAccountDeletion(onDone?: () => void) {
           ? `${hardTarget.name} will be removed for good. Its transactions are voided (kept in history as voided), and attached files are deleted. This cannot be undone.`
           : undefined
       }
+      footer={
+        <View style={{ gap: space.xs }}>
+          <Button
+            label="Permanently delete"
+            variant="danger"
+            fullWidth
+            loading={busy}
+            disabled={
+              !hardTarget ||
+              confirmName.trim() !== hardTarget.name ||
+              (!isLocalMode && (challengeToken ? otp.trim().length < 6 : password.length === 0))
+            }
+            onPress={() => void submitHardDelete()}
+          />
+          <Button
+            label="Cancel"
+            variant="ghost"
+            fullWidth
+            disabled={busy}
+            onPress={() => setHardTarget(null)}
+          />
+        </View>
+      }
     >
       <View style={{ gap: space.md }}>
         <TextField
@@ -206,25 +229,6 @@ export function useAccountDeletion(onDone?: () => void) {
             {challengeToken ? 'Enter the 6-digit code sent to your email to continue.' : 'Enter your password to continue.'}
           </Text>
         ) : null}
-        <Button
-          label="Permanently delete"
-          variant="danger"
-          fullWidth
-          loading={busy}
-          disabled={
-            !hardTarget ||
-            confirmName.trim() !== hardTarget.name ||
-            (!isLocalMode && (challengeToken ? otp.trim().length < 6 : password.length === 0))
-          }
-          onPress={() => void submitHardDelete()}
-        />
-        <Button
-          label="Cancel"
-          variant="ghost"
-          fullWidth
-          disabled={busy}
-          onPress={() => setHardTarget(null)}
-        />
         {isLocalMode ? null : challengeToken ? (
           <Button
             label="Use password instead"

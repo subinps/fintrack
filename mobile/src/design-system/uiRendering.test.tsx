@@ -92,6 +92,10 @@ jest.mock('expo-router', () => ({
   }),
   usePathname: () => '/',
   useSegments: () => ['(tabs)', 'index'],
+  useNavigation: () => ({
+    addListener: () => () => {},
+    dispatch: jest.fn(),
+  }),
   useLocalSearchParams: () => ({}),
   useFocusEffect: () => {},
 }));
@@ -255,7 +259,7 @@ describe('UI rendering and native interaction components', () => {
     await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());
     fireEvent.changeText(getByPlaceholderText('e.g. Groceries, HDFC Savings'), 'Coffee');
     fireEvent.press(getByRole('button', { name: /Ledger group,/ }));
-    await waitFor(() => expect(getByText('Choose ledger group')).toBeTruthy());
+    await waitFor(() => expect(getByText('Choose group')).toBeTruthy());
     fireEvent.press(getByText('Groceries'));
     await waitFor(() => expect(getByText('Create & select')).toBeTruthy());
     fireEvent.press(getByText('Create & select'));
@@ -278,7 +282,7 @@ describe('UI rendering and native interaction components', () => {
       />,
     );
 
-    await waitFor(() => expect(getByText('No ledgers yet. Create one to continue.')).toBeTruthy());
+    await waitFor(() => expect(getByText('No accounts yet. Create one to continue.')).toBeTruthy());
     expect(queryByText('Cash')).toBeNull();
     fireEvent.press(getByText('Create ledger'));
     await waitFor(() => expect(getByPlaceholderText('e.g. Groceries, HDFC Savings')).toBeTruthy());

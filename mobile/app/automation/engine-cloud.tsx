@@ -1076,7 +1076,7 @@ const styles = StyleSheet.create({
   actionsRow: { flexDirection: 'row', gap: space.sm },
   sheetContainer: { flex: 1, minHeight: 0, gap: space.md },
   sheetTopControls: { gap: space.sm },
-  filterChipsRow: { flexDirection: 'row', gap: space.xs },
+  filterChipsRow: { flexDirection: 'row', gap: space.xs, paddingRight: space.xl },
   sheetScroll: { flex: 1, minHeight: 0 },
   modelOptionRow: {
     flexDirection: 'row',
