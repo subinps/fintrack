@@ -148,16 +148,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           router.replace('/setup-modules');
           return;
         }
-        if (user.id === 'local') {
-          const [ledgerOnboarded, hasAccounts] = await Promise.all([
-            readLedgerOnboarded(),
-            hasLocalAccounts(),
-          ]);
-          if (!ledgerOnboarded && !hasAccounts) {
-            router.replace('/onboarding-ledger');
-            return;
-          }
-        }
         const storedStart = await SecureStore.getItemAsync('start_tab');
         const routeMap: Record<string, '/(tabs)' | '/(tabs)/transactions' | '/(tabs)/plan' | '/(tabs)/accounts'> = {
           index: '/(tabs)',

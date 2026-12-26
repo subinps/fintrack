@@ -42,6 +42,7 @@ import { ensureAllFontPresetsLoaded } from '../src/design-system/fontLoader';
 import { selectionHaptic } from '../src/lib/haptics';
 import { formatPaise } from '../src/lib/money';
 import api from '../src/lib/api';
+import { writeLedgerOnboarded } from '../src/features/onboarding/starterData';
 import { GuideCharacter } from '../src/components/GuideCharacter';
 import {
   CLOUD_PROVIDER_PRESETS,
@@ -328,37 +329,58 @@ export default function SetupModulesScreen() {
           return undefined;
         })
         .catch(() => undefined);
+      if (isInitialSetup) {
+        void writeLedgerOnboarded(true).catch(() => undefined);
+      }
 
       if (isInitialSetup && !skipped) {
         const picks = STARTER_ACCOUNTS.filter((a) => selectedAccounts.includes(a.key));
         const budgetAmt = budgetEnabled ? budgetValue : 0;
         void (async () => {
           try {
-            if (picks.length > 0) {
-              const existingRes = await api.get('/accounts').catch(() => null);
-              const existing = new Set(
-                Array.isArray(existingRes?.data)
-                  ? existingRes.data.map((a: { name?: string }) => (a.name ?? '').trim().toLowerCase())
-                  : [],
-              );
-              for (const item of picks) {
-                if (existing.has(item.name.toLowerCase())) continue;
-                await api
-                  .post('/accounts', { name: item.name, type: item.type, subType: item.subType, balance: '0' })
-                  .catch(() => undefined);
+            const existingRes = await api.get('/accounts').catch(() => null);
+            const existingList: { id?: number; name?: string; type?: string; subType?: string | null }[] =
+              Array.isArray(existingRes?.data) ? existingRes.data : [];
+            const existingNames = new Set(
+              existingList.map((a) => (a.name ?? '').trim().toLowerCase()),
+            );
+            const expenseIds = new Set<number>();
+            for (const acc of existingList) {
+              if (acc.type === 'EXPENSE' && typeof acc.id === 'number') {
+                expenseIds.add(acc.id);
+              }
+            }
+            for (const item of picks) {
+              if (existingNames.has(item.name.toLowerCase())) continue;
+              const created = await api
+                .post('/accounts', { name: item.name, type: item.type, subType: item.subType, balance: '0' })
+                .catch(() => null);
+              const createdId = (created?.data as { id?: number } | undefined)?.id;
+              if (item.type === 'EXPENSE' && typeof createdId === 'number') {
+                expenseIds.add(createdId);
               }
             }
             if (budgetAmt > 0) {
               const now = new Date();
               const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
               const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+              const expenseCategoryKeys = picks
+                .filter((p) => p.type === 'EXPENSE')
+                .map((p) => p.subType);
               await api
                 .post('/budgets', {
                   name: `${monthName} budget`,
                   period: 'MONTHLY',
                   type: 'FIXED',
                   startDate,
-                  items: [{ name: 'Monthly spending', amountPaise: BigInt(Math.round(budgetAmt * 100)).toString() }],
+                  items: [
+                    {
+                      name: 'Monthly spending',
+                      amountPaise: BigInt(Math.round(budgetAmt * 100)).toString(),
+                      accountIds: [...expenseIds],
+                      ...(expenseCategoryKeys.length > 0 ? { categoryKeys: expenseCategoryKeys } : {}),
+                    },
+                  ],
                 })
                 .catch(() => undefined);
             }
@@ -668,55 +690,67 @@ export default function SetupModulesScreen() {
             <>
               <GuideCharacter
                 mood="thinking"
-                message="Which accounts and categories do you want ready on day one?"
-                hint={`${selectedAccounts.length} selected · existing ones are never duplicated.`}
+                message="Pick the accounts and categories you want ready. Existing ones are kept."
               />
 
-              <View style={styles.grid2}>
-                {STARTER_ACCOUNTS.map((item) => {
-                  const selected = selectedAccounts.includes(item.key);
-                  return (
-                    <Pressable
-                      key={item.key}
-                      accessibilityRole="button"
-                      accessibilityLabel={item.name}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        void selectionHaptic();
-                        setSelectedAccounts((prev) =>
-                          prev.includes(item.key) ? prev.filter((k) => k !== item.key) : [...prev, item.key],
-                        );
-                      }}
-                      style={({ pressed }) => [
-                        styles.accountTile,
-                        {
-                          backgroundColor: selected ? colors.primarySoft : surface,
-                          opacity: pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={item.icon}
-                        size={20}
-                        color={selected ? colors.primaryStrong : colors.mutedForeground}
-                      />
-                      <Text
-                        variant="label"
-                        color={selected ? colors.primaryStrong : colors.foreground}
-                        numberOfLines={2}
-                        style={{ flex: 1 }}
-                      >
-                        {item.name}
-                      </Text>
-                      <Ionicons
-                        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={18}
-                        color={selected ? colors.primary : colors.mutedForeground}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
+              {(
+                [
+                  { label: 'WHERE MONEY LIVES', filter: (a: (typeof STARTER_ACCOUNTS)[number]) => a.type === 'ASSET' || a.type === 'LIABILITY' },
+                  { label: 'INCOME', filter: (a: (typeof STARTER_ACCOUNTS)[number]) => a.type === 'INCOME' },
+                  { label: 'SPENDING CATEGORIES', filter: (a: (typeof STARTER_ACCOUNTS)[number]) => a.type === 'EXPENSE' },
+                ] as const
+              ).map((group) => (
+                <View key={group.label} style={styles.optionBlock}>
+                  <Text variant="caption" tone="muted">
+                    {group.label}
+                  </Text>
+                  <View style={styles.grid2}>
+                    {STARTER_ACCOUNTS.filter(group.filter).map((item) => {
+                      const selected = selectedAccounts.includes(item.key);
+                      return (
+                        <Pressable
+                          key={item.key}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.name}
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            void selectionHaptic();
+                            setSelectedAccounts((prev) =>
+                              prev.includes(item.key) ? prev.filter((k) => k !== item.key) : [...prev, item.key],
+                            );
+                          }}
+                          style={({ pressed }) => [
+                            styles.accountTile,
+                            {
+                              backgroundColor: selected ? colors.primarySoft : surface,
+                              opacity: pressed ? 0.85 : 1,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={item.icon}
+                            size={20}
+                            color={selected ? colors.primaryStrong : colors.mutedForeground}
+                          />
+                          <Text
+                            variant="label"
+                            color={selected ? colors.primaryStrong : colors.foreground}
+                            numberOfLines={2}
+                            style={{ flex: 1 }}
+                          >
+                            {item.name}
+                          </Text>
+                          <Ionicons
+                            name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                            size={18}
+                            color={selected ? colors.primary : colors.mutedForeground}
+                          />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
             </>
           ) : null}
 
@@ -824,6 +858,10 @@ export default function SetupModulesScreen() {
                       );
                     })}
                   </View>
+
+                  <Text variant="caption" tone="muted" align="center">
+                    Tracks all spending across your selected expense categories ({STARTER_ACCOUNTS.filter((a) => a.type === 'EXPENSE' && selectedAccounts.includes(a.key)).length || 'all'}).
+                  </Text>
                 </Animated.View>
               ) : null}
             </>

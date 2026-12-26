@@ -112,7 +112,7 @@ describe('Bespoke 6-step interactive onboarding', () => {
     fireEvent.press(utils.getByRole('button', { name: 'Next' }));
 
     // Step 3: Starter accounts
-    await waitFor(() => expect(utils.getByText(/Which accounts and categories/)).toBeTruthy());
+    await waitFor(() => expect(utils.getByText(/Pick the accounts and categories/)).toBeTruthy());
     fireEvent.press(utils.getByRole('button', { name: 'Credit card' }));
     fireEvent.press(utils.getByRole('button', { name: 'Next' }));
 
