@@ -193,14 +193,19 @@ export function RecurringTab() {
     [activeRules]
   );
 
-  const nextOccurrences = useMemo(
-    () =>
-      rules
-        .flatMap((rule) => (upcoming[rule.id] ?? []).filter((entry) => entry.status === 'PENDING').map((entry) => ({ rule, dueDate: entry.dueDate })))
-        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-        .slice(0, 6),
-    [rules, upcoming]
-  );
+  const nextOccurrences = useMemo(() => {
+    const fromUpcoming = rules
+      .flatMap((rule) => (upcoming[rule.id] ?? []).filter((entry) => entry.status === 'PENDING').map((entry) => ({ rule, dueDate: entry.dueDate })))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 6);
+    if (fromUpcoming.length > 0) return fromUpcoming;
+    return activeRules
+      .filter((rule) => Boolean(rule.nextRunAt))
+      .slice()
+      .sort((a, b) => a.nextRunAt.localeCompare(b.nextRunAt))
+      .slice(0, 6)
+      .map((rule) => ({ rule, dueDate: rule.nextRunAt }));
+  }, [rules, upcoming, activeRules]);
 
   const upcomingDays = useMemo(() => {
     const map = new Map<string, RecurringRule[]>();
@@ -647,13 +652,23 @@ export function RecurringTab() {
                 <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing scheduled in the next five weeks.</p>
               ) : (
                 nextOccurrences.map((entry) => (
-                  <div key={`${entry.rule.id}-${entry.dueDate}`} className="flex items-baseline justify-between gap-3 border-b border-border/70 py-2.5 last:border-0">
+                  <button
+                    key={`${entry.rule.id}-${entry.dueDate}`}
+                    type="button"
+                    onClick={() => {
+                      setStatView(null);
+                      setEditing(entry.rule);
+                      setSeed(null);
+                      setEditorOpen(true);
+                    }}
+                    className="flex w-full items-baseline justify-between gap-3 border-b border-border/70 py-2.5 text-left transition-colors last:border-0 hover:bg-surface/60"
+                  >
                     <div className="min-w-0">
                       <p className="truncate text-[13px] text-foreground">{entry.rule.name}</p>
                       <p className="text-[11px] text-muted-foreground">{nextDateLabel(entry.dueDate)}</p>
                     </div>
                     <span className="mono shrink-0 text-[12px] text-foreground">{entry.rule.amountMode === 'FORMULA' ? 'At run time' : formatINR(ruleAmountPaise(entry.rule))}</span>
-                  </div>
+                  </button>
                 ))
               ))}
 
