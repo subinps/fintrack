@@ -34,7 +34,7 @@ Anywhere you can run Docker (or Node 20+ and PostgreSQL 15+) and expose a port w
 
 | Host | Good for | Notes |
 | --- | --- | --- |
-| **A small VPS** (Hetzner, DigitalOcean, Linode, Vultr, …) | Always-on instance reachable from your phone and laptop | 1 vCPU / 1 GB RAM is enough for a single user. Pick a region close to you. |
+| **A small VPS** (Hetzner, DigitalOcean, Linode, Vultr, …) | Always-on instance reachable from your phone and laptop | 1 vCPU / 1 GB RAM is enough to run a single user. The first `docker compose up --build` compiles the frontend and can need ~1.5–2 GB RAM — add swap on a 1 GB box, or build the image on your machine and push it to a registry. Pick a region close to you. |
 | **A home server / mini PC / Raspberry Pi (arm64)** | Keeping data on your own network | Build the image on the machine (the Dockerfile is multi-arch). If it is LAN-only, use `http://<lan-ip>:3000` and set `APP_URL`, `FRONTEND_URL`, `PUBLIC_URL` to it. |
 | **Your own laptop** | Trying it out | `docker compose up -d --build` and open `http://localhost:3000`. |
 | **A PaaS that takes a Dockerfile** (Fly.io, Railway, Render, Coolify, Dokploy, …) | Managed deploys without owning a box | You must bring a managed Postgres and set `DATABASE_URL` yourself; the Compose `db` service does not apply. Set `RUN_MIGRATIONS_ON_BOOT=true` on first deploy (or run `npx prisma db push --skip-generate` as a release command). |
@@ -101,7 +101,7 @@ Verify:
 curl http://localhost:3000/api/health
 ```
 
-Open `http://localhost:3000` (or your domain), click **Sign up**, and create your account. Because `ALLOW_SIGNUP=first-user` and no users exist yet, the first account is created, auto-verified, and — since no admin exists — promoted to admin (`ADMIN_BOOTSTRAP=true`). Signups then close automatically, so nobody else can register.
+Open `http://localhost:3000` (or your domain), click **Sign up**, and create your account. Because `ALLOW_SIGNUP=first-user` and no users exist yet, the first account is created, auto-verified, and — since no admin exists — promoted to admin at signup (`ADMIN_BOOTSTRAP=true`; the oldest account is promoted when it signs up). Signups then close automatically, so nobody else can register.
 
 ### What Compose gives you
 
@@ -181,7 +181,7 @@ The startup validator (`backend/src/lib/env.ts`) fails closed in production if a
 | Variable | Default | What it does | Values |
 | --- | --- | --- | --- |
 | `ALLOW_SIGNUP` | `first-user` | Who can register. `first-user` = only the very first account, then signups close. `open` = anyone (shared instances). `closed` = no signups. Can be overridden at runtime in the admin panel. | `first-user` \| `open` \| `closed` |
-| `ADMIN_BOOTSTRAP` | `true` | On boot, if no admin account exists, the oldest account is promoted once. Set `false` to provision admins only via CLI. | `true` \| `false` |
+| `ADMIN_BOOTSTRAP` | `true` | When an account signs up (or Google sign-in creates one) and the deployment has no admin yet, the oldest account is promoted once. Set `false` to provision admins only via CLI or the panel. | `true` \| `false` |
 | `ADMIN_ALLOWED_IPS` | empty | Optional IP/CIDR fence for `/api/admin/*` (`10.0.0.0/8,203.0.113.7`). Empty = anywhere. Loopback always allowed. | e.g. your home IP |
 | `EMAIL_VERIFICATION_REQUIRED` | blank → auto | Whether new accounts must click an email link. Blank means "on if SMTP is configured or signup is open; off otherwise". | `true` \| `false` \| blank |
 | `SMTP_REQUIRED` | `false` | Fail closed if SMTP is missing. Intended for hosted multi-user servers. Leave `false` for a personal instance. | `false` |
@@ -225,7 +225,7 @@ Where to find SMTP credentials (pick one):
 | `GOOGLE_CLIENT_ID` | Enables "Continue with Google". | Google Cloud Console → APIs & Services → Credentials → *Create credentials* → OAuth client ID → **Web application** |
 | `GOOGLE_CLIENT_SECRET` | Paired secret shown next to the client ID. | Same screen |
 | `GOOGLE_CALLBACK_URL` | Overrides the computed redirect URI. Blank = derived from `PUBLIC_URL` (or the request origin). | Usually leave blank |
-| `GOOGLE_DRIVE_CALLBACK_URL` | Separate redirect URI for the Drive storage connect flow. Blank = reuse the sign-in callback's origin. | Only needed if the Drive client has its own redirect URI |
+| `GOOGLE_DRIVE_CALLBACK_URL` | Separate redirect URI for the Drive storage connect flow. Blank = reuse the sign-in callback URI (`/api/auth/google/callback`). | Only needed if you registered a separate redirect URI for Drive |
 | `ALLOWED_OAUTH_REDIRECTS` | Extra comma-separated redirect URIs allowed after OAuth (e.g. a native app scheme). | Optional |
 | `ALLOW_DEV_OAUTH_REDIRECTS` | `true` allows `localhost` / `exp://` redirects in production. | `false`; only for testing |
 
@@ -233,9 +233,7 @@ Steps in the Google Cloud Console:
 
 1. Create (or pick) a project → **APIs & Services → OAuth consent screen**; choose *External*, fill in app name and email, and add your own Google account under *Test users* if the app is in testing mode.
 2. **Credentials → Create credentials → OAuth client ID → Web application**.
-3. Add **Authorized redirect URIs**:
-   - `https://money.example.com/api/auth/google/callback` (sign-in; this is `<PUBLIC_URL>/api/auth/google/callback`)
-   - If you use Drive with a separate client: `https://money.example.com/api/auth/google/drive/callback` as well, and set `GOOGLE_DRIVE_CALLBACK_URL` to match.
+3. Add one **Authorized redirect URI**: `https://money.example.com/api/auth/google/callback` — that is `<PUBLIC_URL>/api/auth/google/callback`. Sign-in and Google Drive receipt storage both go through it (the Drive connect flow starts at `/api/storage/google/start` and returns to the same callback). Only add a second URI and set `GOOGLE_DRIVE_CALLBACK_URL` if you deliberately register Drive as its own OAuth client.
 4. Copy the Client ID and Client secret into `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
 5. For Google Drive receipt storage, also enable the **Google Drive API** in *APIs & Services → Library*.
 
@@ -316,7 +314,7 @@ These have sensible defaults; you only need them if you are tuning or trimming d
 
 | App | File | Variable | Value |
 | --- | --- | --- | --- |
-| **Web (Vite)** | `frontend/.env` | `VITE_API_URL` | `/api` when the web app and API share an origin (the Docker image, or local dev with the Vite proxy). Only set an absolute URL like `https://api.example.com/api` if you host the API separately — and then set `FRONTEND_URL` on the backend to the web origin. |
+| **Web (Vite)** | `frontend/.env` | `VITE_API_URL` | `/api` when the web app and API share an origin (the Docker image, or local dev with the Vite proxy). Only set an absolute URL like `https://api.example.com/api` if you host the API separately — and then set `FRONTEND_URL` on the backend to the web origin. Dev-server only: `VITE_ALLOWED_HOSTS` (extra comma-separated hostnames the Vite dev server accepts) and `VITE_DEV_HOST` (bind address, default `127.0.0.1`). |
 | **Mobile (Expo)** | `mobile/.env` | `EXPO_PUBLIC_API_URL` | `https://money.example.com/api` for a native build against your server. For running on a physical phone against a dev machine, use the machine's LAN IP (`http://192.168.1.20:3005/api`), not `localhost`. |
 
 Neither value is a secret; both are baked into the built client.
@@ -451,18 +449,20 @@ sudo chown -R 1000:1000 /path/to/bind-mounted-uploads
 
 ### Admin panel
 
-Open `/admin`. The first account is the admin. From there you can see users, sessions, storage usage, request metrics and server health, and change runtime settings (signup mode, maintenance mode). See [docs/admin.md](admin.md) for details. Privileged writes ask for a step-up confirmation (your password, or an emailed 6-digit code when SMTP is configured).
+Open `/admin`. The first account is the admin. From there you can see users, sessions, storage usage, request metrics and server health, and change runtime settings (signup mode, maintenance mode). See [docs/admin.md](admin.md) for details. Privileged writes ask for a step-up confirmation (your password, or an emailed 6-digit code — without SMTP, use the password).
 
 From the CLI:
 
 ```bash
-# inside the Docker image:
-docker compose exec app node scripts/set-admin-role.ts someone@example.com ADMIN
-# manual install:
+# manual install (from backend/):
 cd backend && npx tsx scripts/set-admin-role.ts someone@example.com ADMIN
+
+# inside the container the script is at /app/scripts, but tsx is a dev dependency that the
+# production image prunes, so let npx fetch it once (needs outbound network):
+docker compose exec app npx --yes tsx scripts/set-admin-role.ts someone@example.com ADMIN
 ```
 
-Pass `USER` to demote. The last admin cannot be removed.
+Pass `USER` to demote. The last admin cannot be removed. If you have an admin account already, promoting and demoting from `/admin` → Users is easier and audited the same way.
 
 ### Resetting a password without email
 
@@ -515,7 +515,7 @@ gunzip -c /backups/fynd-2026-01-31.sql.gz | docker compose exec -T db psql -U fy
 | Symptom | Cause / fix |
 | --- | --- |
 | `docker compose up` exits with `Set JWT_SECRET ... in .env` | The required variable is missing from the root `.env`. |
-| App container restarts with "Invalid JWT_SECRET" / "weak secret" | Secret is under 32 chars or matches a placeholder pattern. Regenerate with `openssl rand -hex 32`. |
+| App container exits at startup with `CRITICAL: Weak JWT_SECRET` / `Weak ENCRYPTION_KEY` / `Missing required environment variable` | Secret is under 32 chars, matches a placeholder pattern (`example`, `change_me`, …), or is absent. Regenerate with `openssl rand -hex 32`; in production `ENCRYPTION_KEY` is required and must be distinct from `JWT_SECRET`. Check `docker compose logs app`. |
 | Login works, but the page shows "Failed to fetch" on every action | `FRONTEND_URL` doesn't match the origin you opened the site on (CORS). Set it to the exact scheme + host (+ port). |
 | Password-reset / verification links point at `localhost` | `APP_URL` / `PUBLIC_URL` still have the default value. |
 | "Too many requests" for everyone at once behind a proxy | `TRUST_PROXY` is `false`/wrong so the limiter sees the proxy's IP. Set `TRUST_PROXY=1` (or `TRUST_CF_HEADERS=true` behind Cloudflare). |

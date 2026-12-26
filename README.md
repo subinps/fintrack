@@ -89,6 +89,8 @@ Money is stored as **integer paise** everywhere (`amountPaise`, `balancePaise`).
 
 ## Quick start (self-hosting locally)
 
+> Full self-hosting guide — where to host, networking/TLS, every environment variable and where to get its value, backups and troubleshooting: [`docs/self-hosting.md`](docs/self-hosting.md).
+
 ### Option A: One-command Docker Compose (recommended)
 
 No SMTP, Google OAuth, Redis, or cloud storage is required.
