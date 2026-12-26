@@ -502,11 +502,11 @@ function HomeScreenContent() {
           onPress: () => router.navigate(enabledModules.budgets ? '/(tabs)/plan' : '/(tabs)/accounts'),
         },
     {
-      id: 'customise',
-      label: 'Customise',
-      icon: 'options-outline',
-      tone: colors.mutedForeground,
-      onPress: () => setOverviewCustomiseOpen(true),
+      id: 'scan',
+      label: 'Scan bill',
+      icon: 'camera-outline',
+      tone: colors.assets,
+      onPress: () => router.push('/receipts'),
     },
   ];
 

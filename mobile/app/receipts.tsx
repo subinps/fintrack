@@ -253,6 +253,34 @@ export default function ReceiptsVaultScreen() {
                   value={displayMax != null && displayMax > 0 ? Math.min(1, displayUsed / displayMax) : 0}
                   height={6}
                 />
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.xs, paddingTop: 2 }}>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {[
+                      { id: 'local', label: 'Server' },
+                      { id: 'google_drive', label: 'Google Drive' },
+                      { id: 'telegram', label: 'Telegram' },
+                      { id: 'r2', label: 'R2' },
+                    ].map((opt) => {
+                      const active = (usage.provider ?? 'local') === opt.id;
+                      return (
+                        <Chip
+                          key={opt.id}
+                          label={opt.label}
+                          compact
+                          selected={active}
+                          onPress={() => router.push('/settings/storage')}
+                        />
+                      );
+                    })}
+                  </View>
+                  <Button
+                    label="Storage settings"
+                    variant="ghost"
+                    size="sm"
+                    icon="settings-outline"
+                    onPress={() => router.push('/settings/storage')}
+                  />
+                </View>
               </Card>
             );
           })() : null}
@@ -338,6 +366,19 @@ export default function ReceiptsVaultScreen() {
                             compact
                             selected
                             onPress={() => handleCreateTransaction(att)}
+                          />
+                          <Chip
+                            label="Process with Fynd AI"
+                            icon="sparkles-outline"
+                            compact
+                            onPress={() =>
+                              router.push({
+                                pathname: '/ai-agent',
+                                params: {
+                                  prompt: `Create a transaction from my uploaded receipt "${att.filename || 'receipt'}" (attachment #${att.id}).`,
+                                },
+                              })
+                            }
                           />
                           <Chip
                             label="Link existing"
