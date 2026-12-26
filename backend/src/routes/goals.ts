@@ -12,10 +12,17 @@ import {
     findGoal,
     goalDetail,
     goalList,
+    inviteGoalMember,
+    leaveSharedGoal,
+    listGoalInvites,
+    removeGoalMember,
+    respondToGoalInvite,
     scheduleGoalContribution,
     serialiseGoal,
     serialiseGoalDetail,
+    serialiseGoalInvite,
     updateGoal,
+    updateMemberLinkedAccount,
 } from '../services/goals';
 
 const router = createAsyncRouter();
@@ -41,10 +48,26 @@ router.get('/', readLimiter, async (req: AuthRequest, res) => {
     res.json({ data: goals.map(serialiseGoal) });
 });
 
+router.get('/invites', readLimiter, async (req: AuthRequest, res) => {
+    const invites = await listGoalInvites(req.user!.id);
+    res.json({ data: invites.map(serialiseGoalInvite) });
+});
+
+router.post('/invites/:memberId/respond', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(z.object({ accept: z.boolean() }), req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    try {
+        const result = await respondToGoalInvite(req.user!.id, req.params.memberId, parsed.data.accept);
+        res.json({ data: result });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
 router.get('/:id', readLimiter, async (req: AuthRequest, res) => {
     const goal = await findGoal(req.user!.id, req.params.id);
     if (!goal) return res.status(404).json({ error: 'Goal not found', code: 'GOAL_NOT_FOUND' });
-    res.json({ data: serialiseGoalDetail(await goalDetail(goal)) });
+    res.json({ data: serialiseGoalDetail(await goalDetail(goal, new Date(), req.user!.id)) });
 });
 
 router.post('/', writeLimiter, async (req: AuthRequest, res) => {
@@ -98,6 +121,7 @@ router.post('/:id/contribute', writeLimiter, async (req: AuthRequest, res) => {
             amountPaise: paiseSchema,
             fromAccountId: z.coerce.number().int().positive().nullish(),
             date: isoDateSchema.optional(),
+            note: z.string().trim().max(200).nullish(),
             confirmOverdraft: z.boolean().optional(),
             confirmLargeAmount: z.boolean().optional(),
         }),
@@ -110,9 +134,50 @@ router.post('/:id/contribute', writeLimiter, async (req: AuthRequest, res) => {
             amountPaise: BigInt(parsed.data.amountPaise),
             fromAccountId: parsed.data.fromAccountId ?? null,
             date: parsed.data.date ? new Date(parsed.data.date) : null,
+            note: parsed.data.note ?? null,
             confirmOverdraft: parsed.data.confirmOverdraft,
             confirmLargeAmount: parsed.data.confirmLargeAmount,
         });
+        res.json({ data: serialiseGoal(goal) });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/:id/members', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(z.object({ email: z.string().trim().email().max(160) }), req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    try {
+        const goal = await inviteGoalMember(req.user!.id, req.params.id, parsed.data.email);
+        res.status(201).json({ data: serialiseGoal(goal) });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/:id/members/:memberId', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        const goal = await removeGoalMember(req.user!.id, req.params.id, req.params.memberId);
+        res.json({ data: serialiseGoal(goal) });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/:id/leave', writeLimiter, async (req: AuthRequest, res) => {
+    try {
+        const result = await leaveSharedGoal(req.user!.id, req.params.id);
+        res.json({ data: result });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.patch('/:id/my-account', writeLimiter, async (req: AuthRequest, res) => {
+    const parsed = parseBody(z.object({ linkedAccountId: z.coerce.number().int().positive().nullable() }), req.body);
+    if (!parsed.ok) return res.status(400).json(parsed.error);
+    try {
+        const goal = await updateMemberLinkedAccount(req.user!.id, req.params.id, parsed.data.linkedAccountId);
         res.json({ data: serialiseGoal(goal) });
     } catch (error) {
         sendError(res, error);

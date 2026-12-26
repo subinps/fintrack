@@ -86,6 +86,29 @@ export interface BudgetAlertEntry {
   createdAt: string;
 }
 
+export interface GoalMember {
+  id: string;
+  email: string;
+  name: string | null;
+  userId: string | null;
+  role: 'OWNER' | 'MEMBER';
+  status: 'INVITED' | 'ACTIVE' | 'DECLINED';
+  isMe: boolean;
+  contributedPaise: string;
+  sharePercent: number;
+}
+
+export interface GoalInvite {
+  memberId: string;
+  goalId: string;
+  goalName: string;
+  targetAmount: string;
+  targetDate: string | null;
+  ownerName: string;
+  ownerEmail: string;
+  invitedAt: string;
+}
+
 export interface Goal {
   id: string;
   name: string;
@@ -103,13 +126,19 @@ export interface Goal {
   status: 'ON_TRACK' | 'BEHIND' | 'DONE';
   notes: string | null;
   createdAt: string;
+  isShared?: boolean;
+  isOwner?: boolean;
+  memberCount?: number;
+  members?: GoalMember[];
 }
 
 export interface GoalHistoryEntry {
   date: string;
   amountPaise: string;
-  source: 'ledger' | 'manual' | 'opening';
+  source: 'ledger' | 'manual' | 'opening' | 'shared';
   label: string;
+  contributorName?: string | null;
+  isMe?: boolean;
 }
 
 export interface GoalDetail extends Goal {
@@ -352,6 +381,48 @@ export function useAutoContribute() {
       dayOfMonth: number;
       fromAccountId: number;
     }) => (await api.post(`/goals/${id}/auto-contribute`, { amountPaise, dayOfMonth, fromAccountId })).data.data,
+    onSuccess: () => invalidate(queryClient),
+  });
+}
+
+export function useGoalInvites() {
+  return useQuery<GoalInvite[]>({
+    queryKey: ['goals', 'invites'],
+    queryFn: async () => ((await api.get('/goals/invites')).data.data ?? []) as GoalInvite[],
+  });
+}
+
+export function useRespondGoalInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ memberId, accept }: { memberId: string; accept: boolean }) =>
+      (await api.post(`/goals/invites/${memberId}/respond`, { accept })).data.data,
+    onSuccess: () => invalidate(queryClient),
+  });
+}
+
+export function useInviteGoalMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ goalId, email }: { goalId: string; email: string }) =>
+      (await api.post(`/goals/${goalId}/members`, { email })).data.data as Goal,
+    onSuccess: () => invalidate(queryClient),
+  });
+}
+
+export function useRemoveGoalMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ goalId, memberId }: { goalId: string; memberId: string }) =>
+      (await api.delete(`/goals/${goalId}/members/${memberId}`)).data.data as Goal,
+    onSuccess: () => invalidate(queryClient),
+  });
+}
+
+export function useLeaveGoal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (goalId: string) => (await api.post(`/goals/${goalId}/leave`)).data.data,
     onSuccess: () => invalidate(queryClient),
   });
 }

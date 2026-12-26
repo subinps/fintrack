@@ -23,6 +23,7 @@ import {
   SkeletonList,
   SubTabScene,
   Text,
+  TextField,
   effectiveFontScale,
   paceColor,
   useSnackbar,
@@ -41,7 +42,12 @@ import {
   useBudgetTemplates,
   useDeleteGoal,
   useGoalDetail,
+  useGoalInvites,
   useGoals,
+  useInviteGoalMember,
+  useLeaveGoal,
+  useRemoveGoalMember,
+  useRespondGoalInvite,
   useSafeToSpend,
 } from '../../src/hooks/useBudgets';
 import {
@@ -173,6 +179,12 @@ function PlanScreenContent() {
   const templatesQuery = useBudgetTemplates();
   const goals = useGoals();
   const goalDetail = useGoalDetail(detailGoal?.id ?? null);
+  const goalInvites = useGoalInvites();
+  const respondGoalInvite = useRespondGoalInvite();
+  const inviteGoalMember = useInviteGoalMember();
+  const removeGoalMember = useRemoveGoalMember();
+  const leaveGoal = useLeaveGoal();
+  const [inviteEmail, setInviteEmail] = useState('');
   const rules = useRecurringRules();
 
   const deletePlan = useDeletePlan();
@@ -933,6 +945,43 @@ function PlanScreenContent() {
         </SubTabScene>
       ) : tab === 'GOALS' ? (
         <SubTabScene tabKey="GOALS" direction={tabDir} style={{ gap: space.xl }}>
+          {(goalInvites.data?.length ?? 0) > 0 ? (
+            <View style={{ gap: space.sm }}>
+              <SectionHeader title="Shared goal invites" icon="people-outline" iconTone={colors.primary} />
+              {goalInvites.data?.map((invite) => (
+                <Card key={invite.memberId} padding={space.lg} style={{ gap: space.sm }}>
+                  <View style={{ gap: 2 }}>
+                    <Text variant="title">{invite.goalName}</Text>
+                    <Text variant="caption" tone="muted">
+                      {invite.ownerName} invited you · Target {fmt(minor(invite.targetAmount))} · Your accounts stay private
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: space.sm }}>
+                    <Button
+                      label="Accept"
+                      size="sm"
+                      icon="checkmark"
+                      loading={respondGoalInvite.isPending}
+                      onPress={async () => {
+                        await respondGoalInvite.mutateAsync({ memberId: invite.memberId, accept: true });
+                        snackbar.show({ message: `Joined "${invite.goalName}"`, tone: 'income' });
+                      }}
+                    />
+                    <Button
+                      label="Decline"
+                      size="sm"
+                      variant="ghost"
+                      disabled={respondGoalInvite.isPending}
+                      onPress={async () => {
+                        await respondGoalInvite.mutateAsync({ memberId: invite.memberId, accept: false });
+                        snackbar.show({ message: 'Invite declined', tone: 'default' });
+                      }}
+                    />
+                  </View>
+                </Card>
+              ))}
+            </View>
+          ) : null}
           {goals.isLoading ? (
             <SkeletonList rows={3} />
           ) : (goals.data?.length ?? 0) === 0 ? (
@@ -1223,6 +1272,106 @@ function PlanScreenContent() {
             ) : null}
 
             <View style={{ gap: space.sm }}>
+              <SectionHeader
+                title="Shared goal members"
+                icon="people-outline"
+                iconTone={colors.primary}
+                action={
+                  goalDetail.data.isOwner === false ? (
+                    <Chip
+                      label="Leave goal"
+                      compact
+                      tone={colors.expense}
+                      toneText={colors.onExpense}
+                      onPress={async () => {
+                        try {
+                          await leaveGoal.mutateAsync(goalDetail.data.id);
+                          snackbar.show({ message: `Left "${goalDetail.data.name}"`, tone: 'default' });
+                          setDetailGoal(null);
+                        } catch (err) {
+                          notifyError(errorMessage(err, 'Could not leave goal'));
+                        }
+                      }}
+                    />
+                  ) : undefined
+                }
+              />
+              {(goalDetail.data.members?.length ?? 0) > 0 ? (
+                <Card padding={0}>
+                  {goalDetail.data.members!.map((member, idx) => {
+                    const displayName = member.isMe ? 'You' : (member.name || member.email);
+                    const statusTag = member.role === 'OWNER' ? 'Owner' : member.status === 'INVITED' ? 'Invited' : member.status === 'DECLINED' ? 'Declined' : 'Member';
+                    return (
+                      <ListItem
+                        key={member.id}
+                        title={`${displayName} · ${statusTag}`}
+                        subtitle={`${member.email} · ${member.sharePercent}% share`}
+                        icon={member.status === 'ACTIVE' ? 'person-outline' : 'mail-outline'}
+                        iconTone={member.isMe ? colors.primary : colors.mutedForeground}
+                        divider={idx < goalDetail.data.members!.length - 1}
+                        trailing={
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+                            <Money value={minor(member.contributedPaise)} size="title" />
+                            {goalDetail.data.isOwner !== false && member.role !== 'OWNER' ? (
+                              <IconButton
+                                icon="close-circle-outline"
+                                label={`Remove ${displayName}`}
+                                onPress={async () => {
+                                  try {
+                                    await removeGoalMember.mutateAsync({ goalId: goalDetail.data.id, memberId: member.id });
+                                    snackbar.show({ message: `Removed ${displayName}`, tone: 'default' });
+                                  } catch (err) {
+                                    notifyError(errorMessage(err, 'Could not remove member'));
+                                  }
+                                }}
+                              />
+                            ) : null}
+                          </View>
+                        }
+                      />
+                    );
+                  })}
+                </Card>
+              ) : (
+                <Text variant="caption" tone="muted">
+                  Invite a partner or family member by their fynd.money email to save together. Your accounts stay private.
+                </Text>
+              )}
+              {goalDetail.data.isOwner !== false ? (
+                <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <TextField
+                      value={inviteEmail}
+                      onChangeText={setInviteEmail}
+                      placeholder="Partner's fynd.money email"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  </View>
+                  <Button
+                    label="Invite"
+                    size="sm"
+                    variant="tonal"
+                    icon="person-add-outline"
+                    loading={inviteGoalMember.isPending}
+                    disabled={!inviteEmail.trim()}
+                    onPress={async () => {
+                      const trimmed = inviteEmail.trim();
+                      try {
+                        await inviteGoalMember.mutateAsync({ goalId: goalDetail.data.id, email: trimmed });
+                        setInviteEmail('');
+                        snackbar.show({ message: `Invite sent to ${trimmed}`, tone: 'income' });
+                      } catch (err) {
+                        notifyError(errorMessage(err, 'Could not send invite'));
+                      }
+                    }}
+                  />
+                </View>
+              ) : null}
+            </View>
+
+            <View style={{ gap: space.sm }}>
               <SectionHeader title="Contribution history" />
               {goalDetail.data.history.length === 0 ? (
                 <Text variant="caption" tone="muted">
@@ -1234,7 +1383,11 @@ function PlanScreenContent() {
                     <ListItem
                       key={`${entry.date}-${idx}`}
                       title={entry.label}
-                      subtitle={shortDate(entry.date, locale) || entry.date}
+                      subtitle={`${shortDate(entry.date, locale) || entry.date}${
+                        entry.source === 'shared'
+                          ? ` · ${entry.isMe ? 'You' : (entry.contributorName || 'Member')}`
+                          : ''
+                      }`}
                       trailing={<Money value={minor(entry.amountPaise)} size="title" tone="income" />}
                       divider={idx < goalDetail.data.history.length - 1}
                     />
@@ -1510,6 +1663,9 @@ function GoalCard({
             <Text variant="title" numberOfLines={2} style={{ flexShrink: 1 }}>
               {goal.name}
             </Text>
+            {goal.isShared ? (
+              <Chip label={`Shared · ${goal.memberCount ?? 2}`} compact tone={colors.primary} />
+            ) : null}
             {goal.recurringRuleId ? <Chip label="Auto" compact tone={colors.primary} /> : null}
             {overdue ? <Chip label="Overdue" compact tone={colors.expense} toneText={colors.onExpense} /> : null}
           </View>
@@ -1528,12 +1684,16 @@ function GoalCard({
           <Text variant="caption" weight="700" tabular color={tone}>
             {Math.round(goal.percentComplete)}% saved
           </Text>
-          <IconButton icon="create-outline" label={`Edit ${goal.name}`} onPress={onEdit} />
-          <IconButton
-            icon="ellipsis-vertical"
-            label={`More actions for ${goal.name}`}
-            onPress={onMore}
-          />
+          {goal.isOwner !== false ? (
+            <>
+              <IconButton icon="create-outline" label={`Edit ${goal.name}`} onPress={onEdit} />
+              <IconButton
+                icon="ellipsis-vertical"
+                label={`More actions for ${goal.name}`}
+                onPress={onMore}
+              />
+            </>
+          ) : null}
         </View>
       </View>
 

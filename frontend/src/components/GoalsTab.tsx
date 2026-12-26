@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RefreshingIndicator } from '@/components/system/RefreshingIndicator';
-import { Coins, Flag, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Coins, Flag, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHelpButton } from '@/components/system/PageGuide';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGetAccounts } from '../hooks/useQueries';
-import { useAutoContribute, useContributeToGoal, useCreateGoal, useDeleteGoal, useGoals, useUpdateGoal, type Goal } from '../hooks/useBudgets';
+import {
+  useAutoContribute,
+  useContributeToGoal,
+  useCreateGoal,
+  useDeleteGoal,
+  useGoalInvites,
+  useGoals,
+  useRespondGoalInvite,
+  useUpdateGoal,
+  type Goal,
+} from '../hooks/useBudgets';
 import { formatINR } from '../lib/finance';
 import { parseRupeesToPaiseDetailed, PARSE_RUPEES_MESSAGES } from '@/lib/money';
 import { extractServerError } from '@/lib/server-error';
@@ -52,8 +62,14 @@ function GoalCard({ goal, onOpen, onContribute, onEdit, onDelete }: { goal: Goal
           </span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-[13.5px] font-semibold text-foreground">{goal.name}</span>
+            {goal.isShared ? (
+              <span className="mono inline-flex items-center gap-1 rounded-full bg-surface px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+                <Users className="h-2.5 w-2.5" aria-hidden="true" />
+                {goal.memberCount ?? 2}
+              </span>
+            ) : null}
             {goal.recurringRuleId ? (
               <span className="mono rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-primary-strong">auto</span>
             ) : null}
@@ -71,12 +87,16 @@ function GoalCard({ goal, onOpen, onContribute, onEdit, onDelete }: { goal: Goal
           <Coins className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Add
         </Button>
-        <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-foreground" onClick={() => onEdit(goal)} aria-label={`Edit ${goal.name}`}>
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
-        <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-rose-300" onClick={() => onDelete(goal)} aria-label={`Delete ${goal.name}`}>
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
+        {goal.isOwner !== false ? (
+          <>
+            <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-foreground" onClick={() => onEdit(goal)} aria-label={`Edit ${goal.name}`}>
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" size="sm" className="w-8 p-0 text-muted-foreground hover:text-rose-300" onClick={() => onDelete(goal)} aria-label={`Delete ${goal.name}`}>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </>
+        ) : null}
       </div>
     </article>
   );
@@ -383,6 +403,8 @@ function ContributeDialog({ goal, onClose }: { goal: Goal; onClose: () => void }
 
 export function GoalsTab() {
   const goalsQuery = useGoals();
+  const invitesQuery = useGoalInvites();
+  const respondInvite = useRespondGoalInvite();
   const deleteGoal = useDeleteGoal();
   const [goalOpen, setGoalOpen] = useState(false);
   const [contributing, setContributing] = useState<Goal | null>(null);
@@ -439,6 +461,54 @@ export function GoalsTab() {
           </div>
         }
       />
+
+      {(invitesQuery.data ?? []).length > 0 ? (
+        <section className="space-y-2" aria-label="Shared goal invites">
+          {(invitesQuery.data ?? []).map((invite) => (
+            <div key={invite.memberId} className="ft-card flex flex-wrap items-center justify-between gap-3 border border-primary/30 bg-primary/5 p-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                  <Users className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  {invite.ownerName} invited you to &ldquo;{invite.goalName}&rdquo;
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                  Target {rupees(invite.targetAmount)}
+                  {invite.targetDate
+                    ? ` · by ${new Date(invite.targetDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}`
+                    : ''}
+                  {' · your accounts stay private'}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={respondInvite.isPending}
+                  onClick={async () => {
+                    await respondInvite.mutateAsync({ memberId: invite.memberId, accept: false });
+                    toast.success('Invite declined');
+                  }}
+                >
+                  <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  Decline
+                </Button>
+                <Button
+                  size="sm"
+                  className="pill-glow"
+                  disabled={respondInvite.isPending}
+                  onClick={async () => {
+                    await respondInvite.mutateAsync({ memberId: invite.memberId, accept: true });
+                    toast.success(`Joined "${invite.goalName}"`);
+                  }}
+                >
+                  <Check className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  Accept
+                </Button>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {goals.length === 0 ? (
         <section className="panel px-6 py-10 text-center">

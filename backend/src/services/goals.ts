@@ -1,9 +1,22 @@
-import { type Goal } from '@prisma/client';
+import { type Goal, type GoalMember, type GoalMemberRole, type GoalMemberStatus } from '@prisma/client';
 import { RRule } from 'rrule';
 import { prisma } from '../lib/prisma';
 import { LedgerError, postTransaction } from './ledger';
 import { startOfUtcDay } from './recurring';
 import { calendarDay, normalizeTimeZone } from '../lib/dates';
+import { createNotification } from './notifications';
+
+export interface GoalMemberSummary {
+    id: string;
+    email: string;
+    name: string | null;
+    userId: string | null;
+    role: GoalMemberRole;
+    status: GoalMemberStatus;
+    isMe: boolean;
+    contributedPaise: bigint;
+    sharePercent: number;
+}
 
 export interface GoalProgress {
     id: string;
@@ -22,6 +35,21 @@ export interface GoalProgress {
     status: 'ON_TRACK' | 'BEHIND' | 'DONE';
     notes: string | null;
     createdAt: Date;
+    isShared: boolean;
+    isOwner: boolean;
+    memberCount: number;
+    members: GoalMemberSummary[];
+}
+
+export interface GoalInviteSummary {
+    memberId: string;
+    goalId: string;
+    goalName: string;
+    targetAmount: bigint;
+    targetDate: Date | null;
+    ownerName: string;
+    ownerEmail: string;
+    invitedAt: Date;
 }
 
 async function accountBalance(accountId: number): Promise<bigint> {
@@ -38,7 +66,12 @@ function buildGoalProgress(
     accountName: string | null,
     progress: bigint,
     pacePaise: bigint = 0n,
+    sharedMeta?: { viewerId: string; members: GoalMemberSummary[]; linkedAccountId?: number | null },
 ): GoalProgress {
+    const viewerId = sharedMeta?.viewerId ?? goal.userId;
+    const isOwner = goal.userId === viewerId;
+    const members = sharedMeta?.members ?? [];
+    const activeMemberCount = members.filter((m) => m.status === 'ACTIVE').length;
     const target = goal.targetAmount;
     const remaining = target - progress;
     const percent = target > 0n ? Math.min(100, Number((progress * 10_000n) / target) / 100) : 0;
@@ -70,9 +103,9 @@ function buildGoalProgress(
         name: goal.name,
         targetAmount: target,
         targetDate: goal.targetDate,
-        linkedAccountId: goal.linkedAccountId,
+        linkedAccountId: sharedMeta?.linkedAccountId !== undefined ? sharedMeta.linkedAccountId : (isOwner ? goal.linkedAccountId : null),
         linkedAccountName: accountName,
-        recurringRuleId: goal.recurringRuleId,
+        recurringRuleId: isOwner ? goal.recurringRuleId : null,
         savedPaise: goal.savedPaise,
         progressPaise: progress,
         remainingPaise: remaining > 0n ? remaining : 0n,
@@ -82,7 +115,34 @@ function buildGoalProgress(
         status,
         notes: goal.notes,
         createdAt: goal.createdAt,
+        isShared: goal.isShared,
+        isOwner,
+        memberCount: goal.isShared ? Math.max(1, activeMemberCount) : 1,
+        members,
     };
+}
+
+function buildMemberSummaries(
+    viewerId: string,
+    members: (GoalMember & { user?: { name: string } | null })[],
+    contribByUser: Map<string, bigint>,
+    totalProgress: bigint,
+): GoalMemberSummary[] {
+    return members.map((m) => {
+        const contributed = m.userId ? (contribByUser.get(m.userId) ?? 0n) : 0n;
+        const sharePercent = totalProgress > 0n ? Math.round((Number(contributed * 10000n / totalProgress)) / 100) : 0;
+        return {
+            id: m.id,
+            email: m.email,
+            name: m.user?.name ?? m.name ?? null,
+            userId: m.userId,
+            role: m.role,
+            status: m.status,
+            isMe: m.userId === viewerId,
+            contributedPaise: contributed,
+            sharePercent,
+        };
+    });
 }
 
 /** progress above the link-time baseline; legacy goals (no baseline) keep balance-as-progress. */
@@ -96,6 +156,14 @@ export function linkedProgress(balance: bigint, baseline: bigint | null | undefi
 export async function goalPacePaise(goal: Goal, now: Date = new Date()): Promise<bigint> {
     const ageMonths = Math.max(1, Math.min(6, Math.ceil((now.getTime() - new Date(goal.createdAt).getTime()) / (30 * 86_400_000))));
     const windowStart = new Date(now.getTime() - ageMonths * 30 * 86_400_000);
+    if (goal.isShared) {
+        const agg = await prisma.goalContribution.aggregate({
+            where: { goalId: goal.id, date: { gte: windowStart } },
+            _sum: { amountPaise: true },
+        });
+        const total = agg._sum.amountPaise ?? 0n;
+        return total > 0n ? total / BigInt(ageMonths) : 0n;
+    }
     const entries = await prisma.transaction.findMany({
         where: {
             userId: goal.userId,
@@ -110,7 +178,42 @@ export async function goalPacePaise(goal: Goal, now: Date = new Date()): Promise
     return total > 0n ? total / BigInt(ageMonths) : 0n;
 }
 
-export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<GoalProgress> {
+export async function goalProgress(goal: Goal, now: Date = new Date(), viewerId: string = goal.userId): Promise<GoalProgress> {
+    const isOwner = goal.userId === viewerId;
+    if (goal.isShared) {
+        const [members, grouped] = await Promise.all([
+            prisma.goalMember.findMany({
+                where: { goalId: goal.id },
+                include: { user: { select: { name: true } } },
+                orderBy: [{ role: 'asc' }, { invitedAt: 'asc' }],
+            }),
+            prisma.goalContribution.groupBy({
+                by: ['userId'],
+                where: { goalId: goal.id },
+                _sum: { amountPaise: true },
+            }),
+        ]);
+        const contribByUser = new Map(grouped.map((g) => [g.userId, g._sum.amountPaise ?? 0n]));
+        const total = grouped.reduce((sum, g) => sum + (g._sum.amountPaise ?? 0n), 0n);
+        const myMember = members.find((m) => m.userId === viewerId);
+        const viewerLinkedAccountId = isOwner ? goal.linkedAccountId : (myMember?.linkedAccountId ?? null);
+        let accountName: string | null = null;
+        if (viewerLinkedAccountId) {
+            const acct = await prisma.account.findFirst({
+                where: { id: viewerLinkedAccountId, userId: viewerId },
+                select: { name: true },
+            });
+            accountName = acct?.name ?? null;
+        }
+        const summaries = buildMemberSummaries(viewerId, members, contribByUser, total);
+        const pace = goal.targetDate ? await goalPacePaise(goal, now) : 0n;
+        return buildGoalProgress(goal, now, accountName, total, pace, {
+            viewerId,
+            members: summaries,
+            linkedAccountId: viewerLinkedAccountId,
+        });
+    }
+
     let progress = goal.savedPaise;
     let accountName: string | null = null;
 
@@ -126,38 +229,50 @@ export async function goalProgress(goal: Goal, now: Date = new Date()): Promise<
     }
 
     const pace = goal.targetDate ? await goalPacePaise(goal, now) : 0n;
-    return buildGoalProgress(goal, now, accountName, progress, pace);
+    return buildGoalProgress(goal, now, accountName, progress, pace, { viewerId, members: [] });
 }
 
 export async function goalList(userId: string, now: Date = new Date()): Promise<GoalProgress[]> {
     const goals = await prisma.goal.findMany({
-        where: { userId, archivedAt: null },
+        where: {
+            archivedAt: null,
+            OR: [
+                { userId },
+                { members: { some: { userId, status: 'ACTIVE' } } },
+            ],
+        },
         orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }],
     });
-    const linkedIds = [...new Set(goals.map((g) => g.linkedAccountId).filter((id): id is number => id != null))];
-    if (linkedIds.length === 0) {
-        return goals.map((goal) => buildGoalProgress(goal, now, null, goal.savedPaise));
-    }
+    const soloLinkedIds = [...new Set(
+        goals
+            .filter((g) => !g.isShared && g.userId === userId && g.linkedAccountId != null)
+            .map((g) => g.linkedAccountId as number),
+    )];
 
-    const [accounts, balances] = await Promise.all([
-        prisma.account.findMany({
-            where: { id: { in: linkedIds }, userId },
-            select: { id: true, name: true },
-        }),
-        prisma.transactionSplit.groupBy({
-            by: ['accountId'],
-            where: {
-                accountId: { in: linkedIds },
-                account: { userId },
-                transaction: { userId, status: 'COMPLETED', deletedAt: null },
-            },
-            _sum: { amount: true },
-        }),
-    ]);
+    const [accounts, balances] = soloLinkedIds.length > 0
+        ? await Promise.all([
+            prisma.account.findMany({
+                where: { id: { in: soloLinkedIds }, userId },
+                select: { id: true, name: true },
+            }),
+            prisma.transactionSplit.groupBy({
+                by: ['accountId'],
+                where: {
+                    accountId: { in: soloLinkedIds },
+                    account: { userId },
+                    transaction: { userId, status: 'COMPLETED', deletedAt: null },
+                },
+                _sum: { amount: true },
+            }),
+        ])
+        : [[], []];
     const nameMap = new Map(accounts.map((a) => [a.id, a.name]));
     const balanceMap = new Map(balances.map((b) => [b.accountId, b._sum.amount ?? 0n]));
 
-    const withPace = await Promise.all(goals.map(async (goal) => {
+    return Promise.all(goals.map(async (goal) => {
+        if (goal.isShared) {
+            return goalProgress(goal, now, userId);
+        }
         const pace = goal.targetDate ? await goalPacePaise(goal, now) : 0n;
         if (goal.linkedAccountId && nameMap.has(goal.linkedAccountId)) {
             return buildGoalProgress(
@@ -166,19 +281,21 @@ export async function goalList(userId: string, now: Date = new Date()): Promise<
                 nameMap.get(goal.linkedAccountId) ?? null,
                 linkedProgress(balanceMap.get(goal.linkedAccountId) ?? 0n, goal.baselineBalancePaise),
                 pace,
+                { viewerId: userId, members: [] },
             );
         }
-        return buildGoalProgress(goal, now, null, goal.savedPaise, pace);
+        return buildGoalProgress(goal, now, null, goal.savedPaise, pace, { viewerId: userId, members: [] });
     }));
-    return withPace;
 }
 
 export interface GoalHistoryEntry {
     date: string;
     amountPaise: bigint;
-    /** ledger for a linked account, manual for a logged contribution, opening for an untracked balance */
-    source: 'ledger' | 'manual';
+    /** ledger for a linked account, manual for a logged contribution, shared for a shared contribution */
+    source: 'ledger' | 'manual' | 'shared';
     label: string;
+    contributorName?: string | null;
+    isMe?: boolean;
 }
 
 export interface GoalDetail extends GoalProgress {
@@ -203,19 +320,30 @@ const monthKey = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCM
  * moved the money; unlinked goals have no dated rows, so their running total is reported
  * as untracked (and seeds the chart) instead of being invented as history.
  */
-export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<GoalDetail> {
-    const progress = await goalProgress(goal, now);
+export async function goalDetail(goal: Goal, now: Date = new Date(), viewerId: string = goal.userId): Promise<GoalDetail> {
+    const progress = await goalProgress(goal, now, viewerId);
     let history: GoalHistoryEntry[] = [];
 
-    if (goal.linkedAccountId) {
+    if (goal.isShared) {
+        const rows = await prisma.goalContribution.findMany({
+            where: { goalId: goal.id },
+            include: { user: { select: { id: true, name: true, email: true } } },
+            orderBy: { date: 'asc' },
+        });
+        history = rows.map((row) => ({
+            date: row.date.toISOString().slice(0, 10),
+            amountPaise: row.amountPaise,
+            source: 'shared' as const,
+            label: row.note?.trim() || `${row.user.name || row.user.email} contributed`,
+            contributorName: row.user.name || row.user.email,
+            isMe: row.userId === viewerId,
+        }));
+    } else if (goal.linkedAccountId) {
         const entries = await prisma.transaction.findMany({
             where: {
                 userId: goal.userId,
                 status: 'COMPLETED',
                 deletedAt: null,
-                // history keys on sourceId (goal id / its recurring rule), so
-                // renames keep history and same-name goals stay disjoint. The
-                // description clause only catches pre-sourceId legacy rows.
                 OR: [
                     { sourceId: goal.id },
                     ...(goal.recurringRuleId ? [{ sourceId: goal.recurringRuleId }] : []),
@@ -234,13 +362,11 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
             }))
             .filter((entry) => entry.amountPaise !== 0n);
     } else {
-        // A goal without a linked account only keeps a running total: there are no dated
-        // rows to read, so the balance is reported as untracked instead of invented.
         history = [];
     }
 
     const tracked = history.reduce((sum, entry) => sum + entry.amountPaise, 0n);
-    const untrackedPaise = !goal.linkedAccountId && progress.savedPaise > tracked ? progress.savedPaise - tracked : 0n;
+    const untrackedPaise = !goal.isShared && !goal.linkedAccountId && progress.savedPaise > tracked ? progress.savedPaise - tracked : 0n;
 
     // Month-end cumulative series, from the first recorded contribution to now.
     const byMonth = new Map<string, bigint>();
@@ -293,7 +419,23 @@ export async function goalDetail(goal: Goal, now: Date = new Date()): Promise<Go
 }
 
 export async function findGoal(userId: string, id: string) {
-    return prisma.goal.findFirst({ where: { id, userId, archivedAt: null } });
+    return prisma.goal.findFirst({
+        where: {
+            id,
+            archivedAt: null,
+            OR: [
+                { userId },
+                { members: { some: { userId, status: 'ACTIVE' } } },
+            ],
+        },
+    });
+}
+
+async function findOwnedGoal(userId: string, id: string) {
+    const goal = await findGoal(userId, id);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    if (goal.userId !== userId) throw new LedgerError(403, 'NOT_GOAL_OWNER', 'Only the goal owner can make this change');
+    return goal;
 }
 
 export interface GoalInput {
@@ -348,8 +490,7 @@ export interface GoalPatch {
 }
 
 export async function updateGoal(userId: string, id: string, patch: GoalPatch): Promise<GoalProgress> {
-    const goal = await findGoal(userId, id);
-    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    const goal = await findOwnedGoal(userId, id);
     await assertLinkedAccount(userId, patch.linkedAccountId);
     await assertAccountNotShared(userId, patch.linkedAccountId, goal.id);
     const relinking = patch.linkedAccountId !== undefined && patch.linkedAccountId !== goal.linkedAccountId;
@@ -369,8 +510,7 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
 }
 
 export async function archiveGoal(userId: string, id: string): Promise<void> {
-    const goal = await findGoal(userId, id);
-    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    const goal = await findOwnedGoal(userId, id);
     // archiving and rule deactivation succeed or fail together.
     await prisma.$transaction(async (tx) => {
         await tx.goal.update({ where: { id: goal.id }, data: { archivedAt: new Date() } });
@@ -384,6 +524,7 @@ export interface GoalContributionInput {
     amountPaise: bigint;
     fromAccountId?: number | null;
     date?: Date | null;
+    note?: string | null;
     confirmLargeAmount?: boolean;
     confirmOverdraft?: boolean;
     idempotencyKey?: string | null;
@@ -391,7 +532,7 @@ export interface GoalContributionInput {
 
 /**
  * A contribution to a linked goal moves money with a real transfer; an unlinked goal only
- * keeps a running total, so it refuses a date it cannot record.
+ * keeps a running total (or a GoalContribution row when shared).
  */
 export async function contributeToGoal(userId: string, id: string, input: GoalContributionInput): Promise<GoalProgress> {
     const goal = await findGoal(userId, id);
@@ -400,46 +541,292 @@ export async function contributeToGoal(userId: string, id: string, input: GoalCo
     const amount = input.amountPaise;
     if (amount <= 0n) throw new LedgerError(400, 'INVALID_AMOUNT', 'A contribution must be more than zero');
 
-    if (!goal.linkedAccountId) {
-        if (input.date) {
-            throw new LedgerError(
-                400,
-                'GOAL_NOT_LINKED',
-                'A dated contribution needs a linked savings account; link one, or contribute without a date to update the total'
-            );
+    const isOwner = goal.userId === userId;
+    const myMember = goal.isShared
+        ? await prisma.goalMember.findFirst({ where: { goalId: goal.id, userId, status: 'ACTIVE' } })
+        : null;
+    const linkedAccountId = isOwner ? goal.linkedAccountId : (myMember?.linkedAccountId ?? null);
+
+    let postedTransactionId: number | null = null;
+    if (linkedAccountId && input.fromAccountId) {
+        if (input.fromAccountId === linkedAccountId) {
+            throw new LedgerError(400, 'SAME_ACCOUNT', 'Choose a different account to contribute from');
         }
-        const updated = await prisma.goal.update({ where: { id: goal.id }, data: { savedPaise: { increment: amount } } });
-        return goalProgress(updated);
+        try {
+            const tx = await postTransaction({
+                userId,
+                description: `Goal · ${goal.name}`,
+                date: input.date ?? undefined,
+                source: 'GOAL',
+                sourceId: goal.id,
+                lines: [
+                    { accountId: linkedAccountId, amount },
+                    { accountId: input.fromAccountId, amount: -amount },
+                ],
+                confirmLargeAmount: input.confirmLargeAmount,
+                confirmOverdraft: input.confirmOverdraft,
+                idempotencyKey: input.idempotencyKey ?? null,
+            });
+            postedTransactionId = tx.id;
+        } catch (error) {
+            if (error instanceof LedgerError) throw error;
+            const status = (error as { statusCode?: number }).statusCode ?? 400;
+            throw new LedgerError(status, 'GOAL_CONTRIBUTION_FAILED', (error as Error).message);
+        }
+    } else if (!goal.isShared) {
+        if (!goal.linkedAccountId) {
+            if (input.date) {
+                throw new LedgerError(
+                    400,
+                    'GOAL_NOT_LINKED',
+                    'A dated contribution needs a linked savings account; link one, or contribute without a date to update the total',
+                );
+            }
+            const updated = await prisma.goal.update({ where: { id: goal.id }, data: { savedPaise: { increment: amount } } });
+            return goalProgress(updated, new Date(), userId);
+        }
+        if (!input.fromAccountId) throw new LedgerError(400, 'FROM_ACCOUNT_REQUIRED', 'Choose the account the money comes from');
     }
 
-    if (!input.fromAccountId) throw new LedgerError(400, 'FROM_ACCOUNT_REQUIRED', 'Choose the account the money comes from');
-    if (input.fromAccountId === goal.linkedAccountId) {
-        throw new LedgerError(400, 'SAME_ACCOUNT', 'Choose a different account to contribute from');
-    }
-
-    try {
-        await postTransaction({
-            userId,
-            description: `Goal · ${goal.name}`,
-            date: input.date ?? undefined,
-            source: 'GOAL',
-            sourceId: goal.id,
-            lines: [
-                { accountId: goal.linkedAccountId, amount },
-                { accountId: input.fromAccountId, amount: -amount },
-            ],
-            confirmLargeAmount: input.confirmLargeAmount,
-            confirmOverdraft: input.confirmOverdraft,
-            idempotencyKey: input.idempotencyKey ?? null,
+    if (goal.isShared) {
+        await prisma.goalContribution.create({
+            data: {
+                goalId: goal.id,
+                userId,
+                amountPaise: amount,
+                date: input.date ?? new Date(),
+                note: input.note?.trim() || null,
+                transactionId: postedTransactionId,
+            },
         });
-    } catch (error) {
-        // Confirmation 409s keep their code/details so callers can re-ask and retry.
-        if (error instanceof LedgerError) throw error;
-        const status = (error as { statusCode?: number }).statusCode ?? 400;
-        throw new LedgerError(status, 'GOAL_CONTRIBUTION_FAILED', (error as Error).message);
+
+        // Notify other active members about the contribution (non-blocking).
+        const [contributor, otherMembers] = await Promise.all([
+            prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
+            prisma.goalMember.findMany({
+                where: { goalId: goal.id, status: 'ACTIVE', userId: { not: null } },
+                select: { userId: true },
+            }),
+        ]);
+        const actorName = contributor?.name || contributor?.email || 'Someone';
+        const rupees = (Number(amount) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+        const recipientIds = [...new Set(otherMembers.map((m) => m.userId).filter((uid): uid is string => Boolean(uid && uid !== userId)))];
+        for (const recipientId of recipientIds) {
+            void createNotification({
+                userId: recipientId,
+                type: 'goal_contribution',
+                title: `${actorName} added to ${goal.name}`,
+                body: `${actorName} contributed ₹${rupees} to your shared goal "${goal.name}".`,
+                href: '/plan',
+            }).catch(() => undefined);
+        }
     }
 
-    return goalProgress(goal);
+    return goalProgress(goal, new Date(), userId);
+}
+
+// --- Shared goal membership ---
+
+export async function inviteGoalMember(ownerId: string, goalId: string, rawEmail: string): Promise<GoalProgress> {
+    const goal = await findOwnedGoal(ownerId, goalId);
+    const email = rawEmail.trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+        throw new LedgerError(400, 'INVALID_EMAIL', 'Enter a valid email address');
+    }
+
+    const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { id: true, name: true, email: true } });
+    if (!owner) throw new LedgerError(404, 'USER_NOT_FOUND', 'Owner account not found');
+    if (owner.email.toLowerCase() === email) {
+        throw new LedgerError(400, 'SELF_INVITE', 'You are already the owner of this goal');
+    }
+
+    const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true, name: true } });
+
+    // Compute opening progress to carry over when converting a solo goal to shared.
+    let openingProgress = 0n;
+    if (!goal.isShared) {
+        openingProgress = goal.savedPaise;
+        if (goal.linkedAccountId) {
+            openingProgress = linkedProgress(await accountBalance(goal.linkedAccountId), goal.baselineBalancePaise);
+        }
+    }
+
+    await prisma.$transaction(async (tx) => {
+        if (!goal.isShared) {
+            await tx.goal.update({ where: { id: goal.id }, data: { isShared: true } });
+            await tx.goalMember.upsert({
+                where: { goalId_email: { goalId: goal.id, email: owner.email.toLowerCase() } },
+                update: { userId: owner.id, name: owner.name, role: 'OWNER', status: 'ACTIVE', linkedAccountId: goal.linkedAccountId },
+                create: {
+                    goalId: goal.id,
+                    email: owner.email.toLowerCase(),
+                    userId: owner.id,
+                    name: owner.name,
+                    role: 'OWNER',
+                    status: 'ACTIVE',
+                    linkedAccountId: goal.linkedAccountId,
+                    respondedAt: new Date(),
+                },
+            });
+            if (openingProgress > 0n) {
+                const existingContribs = await tx.goalContribution.count({ where: { goalId: goal.id } });
+                if (existingContribs === 0) {
+                    await tx.goalContribution.create({
+                        data: {
+                            goalId: goal.id,
+                            userId: owner.id,
+                            amountPaise: openingProgress,
+                            date: goal.createdAt,
+                            note: 'Starting balance',
+                        },
+                    });
+                }
+            }
+        }
+
+        const existingMember = await tx.goalMember.findUnique({
+            where: { goalId_email: { goalId: goal.id, email } },
+        });
+        if (existingMember && existingMember.status === 'ACTIVE') {
+            throw new LedgerError(409, 'ALREADY_MEMBER', 'This person is already part of the goal');
+        }
+        if (existingMember) {
+            await tx.goalMember.update({
+                where: { id: existingMember.id },
+                data: {
+                    userId: existingUser?.id ?? existingMember.userId,
+                    name: existingUser?.name ?? existingMember.name,
+                    status: 'INVITED',
+                    invitedAt: new Date(),
+                    respondedAt: null,
+                },
+            });
+        } else {
+            await tx.goalMember.create({
+                data: {
+                    goalId: goal.id,
+                    email,
+                    userId: existingUser?.id ?? null,
+                    name: existingUser?.name ?? null,
+                    role: 'MEMBER',
+                    status: 'INVITED',
+                },
+            });
+        }
+    });
+
+    if (existingUser) {
+        void createNotification({
+            userId: existingUser.id,
+            type: 'goal_invite',
+            title: `Shared goal invite: ${goal.name}`,
+            body: `${owner.name || owner.email} invited you to save together for "${goal.name}".`,
+            href: '/plan',
+        }).catch(() => undefined);
+    }
+
+    const fresh = await prisma.goal.findFirst({ where: { id: goal.id } });
+    return goalProgress(fresh ?? goal, new Date(), ownerId);
+}
+
+export async function listGoalInvites(userId: string): Promise<GoalInviteSummary[]> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+    const email = user?.email.toLowerCase() ?? '';
+    const rows = await prisma.goalMember.findMany({
+        where: {
+            status: 'INVITED',
+            goal: { archivedAt: null },
+            OR: [
+                { userId },
+                ...(email ? [{ email }] : []),
+            ],
+        },
+        include: {
+            goal: {
+                include: { user: { select: { name: true, email: true } } },
+            },
+        },
+        orderBy: { invitedAt: 'desc' },
+    });
+    return rows.map((row) => ({
+        memberId: row.id,
+        goalId: row.goalId,
+        goalName: row.goal.name,
+        targetAmount: row.goal.targetAmount,
+        targetDate: row.goal.targetDate,
+        ownerName: row.goal.user.name || row.goal.user.email,
+        ownerEmail: row.goal.user.email,
+        invitedAt: row.invitedAt,
+    }));
+}
+
+export async function respondToGoalInvite(userId: string, memberId: string, accept: boolean): Promise<{ ok: true; goalId: string }> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } });
+    if (!user) throw new LedgerError(404, 'USER_NOT_FOUND', 'Account not found');
+    const email = user.email.toLowerCase();
+
+    const member = await prisma.goalMember.findFirst({
+        where: {
+            id: memberId,
+            status: 'INVITED',
+            goal: { archivedAt: null },
+            OR: [{ userId }, { email }],
+        },
+        include: { goal: true },
+    });
+    if (!member) throw new LedgerError(404, 'INVITE_NOT_FOUND', 'Goal invite not found or already answered');
+
+    await prisma.goalMember.update({
+        where: { id: member.id },
+        data: {
+            userId: user.id,
+            name: user.name,
+            status: accept ? 'ACTIVE' : 'DECLINED',
+            respondedAt: new Date(),
+        },
+    });
+
+    void createNotification({
+        userId: member.goal.userId,
+        type: 'goal_invite_response',
+        title: accept ? `${user.name || user.email} joined ${member.goal.name}` : `${user.name || user.email} declined ${member.goal.name}`,
+        body: accept
+            ? `${user.name || user.email} accepted your invite to the shared goal "${member.goal.name}".`
+            : `${user.name || user.email} declined the invite to "${member.goal.name}".`,
+        href: '/plan',
+    }).catch(() => undefined);
+
+    return { ok: true, goalId: member.goalId };
+}
+
+export async function removeGoalMember(ownerId: string, goalId: string, memberId: string): Promise<GoalProgress> {
+    const goal = await findOwnedGoal(ownerId, goalId);
+    const member = await prisma.goalMember.findFirst({ where: { id: memberId, goalId: goal.id } });
+    if (!member) throw new LedgerError(404, 'MEMBER_NOT_FOUND', 'Member not found');
+    if (member.role === 'OWNER') throw new LedgerError(400, 'CANNOT_REMOVE_OWNER', 'The goal owner cannot be removed');
+    await prisma.goalMember.delete({ where: { id: member.id } });
+    return goalProgress(goal, new Date(), ownerId);
+}
+
+export async function leaveSharedGoal(userId: string, goalId: string): Promise<{ ok: true }> {
+    const goal = await findGoal(userId, goalId);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    if (goal.userId === userId) throw new LedgerError(400, 'OWNER_CANNOT_LEAVE', 'The owner cannot leave; archive the goal instead');
+    await prisma.goalMember.deleteMany({ where: { goalId: goal.id, userId } });
+    return { ok: true };
+}
+
+export async function updateMemberLinkedAccount(userId: string, goalId: string, linkedAccountId: number | null): Promise<GoalProgress> {
+    const goal = await findGoal(userId, goalId);
+    if (!goal) throw new LedgerError(404, 'GOAL_NOT_FOUND', 'Goal not found');
+    await assertLinkedAccount(userId, linkedAccountId);
+    if (goal.userId === userId) {
+        return updateGoal(userId, goalId, { linkedAccountId });
+    }
+    const member = await prisma.goalMember.findFirst({ where: { goalId: goal.id, userId, status: 'ACTIVE' } });
+    if (!member) throw new LedgerError(403, 'NOT_A_MEMBER', 'You are not a member of this goal');
+    await prisma.goalMember.update({ where: { id: member.id }, data: { linkedAccountId } });
+    return goalProgress(goal, new Date(), userId);
 }
 
 export interface GoalScheduleInput {
@@ -541,6 +928,17 @@ export const serialiseGoal = (goal: GoalProgress): Record<string, unknown> => ({
     requiredMonthlyPaise: goal.requiredMonthlyPaise?.toString() ?? null,
     targetDate: goal.targetDate ? goal.targetDate.toISOString() : null,
     createdAt: goal.createdAt.toISOString(),
+    members: goal.members.map((m) => ({
+        ...m,
+        contributedPaise: m.contributedPaise.toString(),
+    })),
+});
+
+export const serialiseGoalInvite = (invite: GoalInviteSummary): Record<string, unknown> => ({
+    ...invite,
+    targetAmount: invite.targetAmount.toString(),
+    targetDate: invite.targetDate ? invite.targetDate.toISOString() : null,
+    invitedAt: invite.invitedAt.toISOString(),
 });
 
 export const serialiseGoalDetail = (goal: GoalDetail): Record<string, unknown> => ({

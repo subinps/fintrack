@@ -67,6 +67,8 @@ model User {
   budgetPlans          BudgetPlan[]
   webhookEndpoints     WebhookEndpoint[]
   goals                Goal[]
+  goalMemberships      GoalMember[]
+  goalContributions    GoalContribution[]
   accessTokens         PersonalAccessToken[]
   automations          Automation[]
   importRules          ImportRule[]
@@ -428,6 +430,17 @@ model WebhookEndpoint {
   @@unique([userId, url])
 }
 
+enum GoalMemberRole {
+  OWNER
+  MEMBER
+}
+
+enum GoalMemberStatus {
+  INVITED
+  ACTIVE
+  DECLINED
+}
+
 model Goal {
   id              String    @id @default(uuid())
   userId          String
@@ -443,13 +456,55 @@ model Goal {
   baselineAt      DateTime?
   /// Manual progress when no account is linked
   savedPaise      BigInt    @default(0)
+  /// True once at least one member has been invited; progress sums GoalContribution rows
+  isShared        Boolean   @default(false)
   notes           String?
   archivedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  members       GoalMember[]
+  contributions GoalContribution[]
+
   @@index([userId, archivedAt])
   @@index([linkedAccountId])
+}
+
+model GoalMember {
+  id              String           @id @default(uuid())
+  goalId          String
+  goal            Goal             @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  email           String
+  userId          String?
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name            String?
+  role            GoalMemberRole   @default(MEMBER)
+  status          GoalMemberStatus @default(INVITED)
+  /// Optional account in this member's own books. Never exposed to other members.
+  linkedAccountId Int?
+  invitedAt       DateTime         @default(now())
+  respondedAt     DateTime?
+
+  @@unique([goalId, email])
+  @@index([userId, status])
+  @@index([email, status])
+}
+
+model GoalContribution {
+  id            String   @id @default(uuid())
+  goalId        String
+  goal          Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amountPaise   BigInt
+  date          DateTime @default(now())
+  note          String?
+  /// Ledger entry in the contributor's own books, if posted from a linked account. Never exposed to other members.
+  transactionId Int?
+  createdAt     DateTime @default(now())
+
+  @@index([goalId, date])
+  @@index([userId])
 }
 
 model Session {
