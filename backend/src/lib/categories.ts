@@ -133,6 +133,7 @@ export const canonicalSubType = (type: string, value: string | null | undefined)
 export const subTypeLabel = (value: string | null | undefined): string => {
     if (!value) return 'Other';
     const normalised = slug(value);
+    if (normalised === 'all-expenses') return 'All expenses';
     if (INTERNAL_SUBTYPES.has(normalised)) return 'Other';
     for (const type of CATEGORY_TYPES) {
         const def = byKey.get(`${type}:${normalised}`);

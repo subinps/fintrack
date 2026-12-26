@@ -244,6 +244,8 @@ export interface AccountInfo {
     deletedAt: Date | null;
 }
 
+export const ALL_EXPENSES_CATEGORY_KEY = 'all-expenses';
+
 export function normaliseCategoryKeys(keys: readonly string[] | null | undefined): string[] {
     if (!keys || keys.length === 0) return [];
     return [...new Set(keys.map((key) => slug(key)).filter(Boolean))];
@@ -253,7 +255,9 @@ export function accountMatchesCategoryKeys(
     account: Pick<AccountInfo, 'type' | 'subType' | 'deletedAt'>,
     keys: ReadonlySet<string>,
 ): boolean {
-    if (account.deletedAt || !account.subType || keys.size === 0) return false;
+    if (account.deletedAt || keys.size === 0) return false;
+    if (keys.has(ALL_EXPENSES_CATEGORY_KEY) && account.type === 'EXPENSE') return true;
+    if (!account.subType) return false;
     const rawKey = slug(account.subType);
     if (keys.has(rawKey)) return true;
     const canonical = findCategoryDef(account.type, account.subType)?.key;

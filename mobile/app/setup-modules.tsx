@@ -361,9 +361,6 @@ export default function SetupModulesScreen() {
             const now = new Date();
             const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
             const monthName = now.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-            const chosenExpenseSubTypes = [
-              ...new Set(chosenLedgers.filter((l) => l.type === 'EXPENSE').map((l) => l.subType)),
-            ];
             await api.post('/budgets', {
               name: `${monthName} budget`,
               period: 'MONTHLY',
@@ -371,10 +368,9 @@ export default function SetupModulesScreen() {
               startDate,
               items: [
                 {
-                  name: 'Monthly spending',
+                  name: 'All expenses',
                   amountPaise: String(Math.round(budgetAmount * 100)),
-                  accountIds: [...expenseIds],
-                  categoryKeys: chosenExpenseSubTypes,
+                  categoryKeys: ['all-expenses'],
                 },
               ],
             });
@@ -1009,7 +1005,7 @@ export default function SetupModulesScreen() {
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text variant="title">Monthly spending limit</Text>
                   <Text variant="caption" tone="muted">
-                    Tracks all your selected spending categories
+                    One total limit that tracks all expenses, including new categories you add later
                   </Text>
                 </View>
                 <Switch
@@ -1091,6 +1087,12 @@ export default function SetupModulesScreen() {
                         </Pressable>
                       );
                     })}
+                  </View>
+                  <View style={[styles.previewPill, { backgroundColor: mutedBg }]}>
+                    <Ionicons name="information-circle-outline" size={16} color={colors.primaryStrong} />
+                    <Text variant="caption" tone="muted" style={{ flex: 1 }}>
+                      Want separate limits for Food, Rent, or Shopping? You can add category-wise limits anytime in the Plan tab.
+                    </Text>
                   </View>
                 </>
               ) : null}

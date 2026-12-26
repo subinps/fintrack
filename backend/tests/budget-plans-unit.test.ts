@@ -5,7 +5,7 @@ import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../src/lib/prisma';
 import budgetPlansRouter from '../src/routes/budget-plans';
-import { computePlanStatus } from '../src/services/budget-plans';
+import { ALL_EXPENSES_CATEGORY_KEY, accountMatchesCategoryKeys, computePlanStatus } from '../src/services/budget-plans';
 
 describe('budget-plans tenant isolation (SEC-03)', () => {
     const origPlanFindUnique = prisma.budgetPlan.findUnique;
@@ -180,5 +180,18 @@ describe('budget-plans tenant isolation (SEC-03)', () => {
         } finally {
             (prisma.transactionSplit as any).groupBy = prevGroupBy;
         }
+    });
+});
+
+describe('all-expenses dynamic budget matching', () => {
+    it('matches all active EXPENSE accounts including null subType and excludes deleted or non-expense accounts', () => {
+        const keys = new Set([ALL_EXPENSES_CATEGORY_KEY]);
+        assert.equal(accountMatchesCategoryKeys({ type: 'EXPENSE', subType: 'food', deletedAt: null }, keys), true);
+        assert.equal(accountMatchesCategoryKeys({ type: 'EXPENSE', subType: 'custom-pets', deletedAt: null }, keys), true);
+        assert.equal(accountMatchesCategoryKeys({ type: 'EXPENSE', subType: null, deletedAt: null }, keys), true);
+        assert.equal(accountMatchesCategoryKeys({ type: 'EXPENSE', subType: 'food', deletedAt: new Date() }, keys), false);
+        assert.equal(accountMatchesCategoryKeys({ type: 'INCOME', subType: 'salary', deletedAt: null }, keys), false);
+        assert.equal(accountMatchesCategoryKeys({ type: 'ASSET', subType: 'savings', deletedAt: null }, keys), false);
+        assert.equal(accountMatchesCategoryKeys({ type: 'LIABILITY', subType: 'credit-card', deletedAt: null }, keys), false);
     });
 });

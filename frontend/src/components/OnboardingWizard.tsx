@@ -178,6 +178,8 @@ export function OnboardingWizard({
 
   // Step 4: Optional Monthly Pulse & First Goal
   const [monthlyIncome, setMonthlyIncome] = useState(ONBOARDING_PERSONAS[0].suggestedMonthlyIncome);
+  const [budgetMode, setBudgetMode] = useState<'all-expenses' | 'split'>('all-expenses');
+  const [totalLimit, setTotalLimit] = useState('40000');
   const [createStarterBudget, setCreateStarterBudget] = useState(true);
   const [enableGoal, setEnableGoal] = useState(false);
   const [goalName, setGoalName] = useState(ONBOARDING_PERSONAS[0].defaultGoal?.name ?? 'Emergency Fund');
@@ -239,9 +241,15 @@ export function OnboardingWizard({
   }, [banks]);
 
   const budgetAllocation = useMemo(
-    () => (createStarterBudget && modules.budgets ? buildStarterBudgetAllocation(monthlyIncome) : null),
-    [createStarterBudget, modules.budgets, monthlyIncome],
+    () =>
+      createStarterBudget && modules.budgets && budgetMode === 'split'
+        ? buildStarterBudgetAllocation(monthlyIncome)
+        : null,
+    [createStarterBudget, modules.budgets, budgetMode, monthlyIncome],
   );
+
+  const shouldCreateSimpleBudget =
+    createStarterBudget && modules.budgets && budgetMode === 'all-expenses' && safeParseRupees(totalLimit) > 0;
 
   const stepIndex = GUIDED_STAGES.findIndex((s) => s.id === stage);
   const progressPct =
@@ -608,10 +616,36 @@ export function OnboardingWizard({
       }
       setStepStatus('categories', 'done');
 
-      // 4. Optional Starter Budget Plan & First Goal
-      if (budgetAllocation || (enableGoal && goalName.trim() && safeParseRupees(goalTarget) > 0)) {
+      // 4. Optional Starter Budget & First Goal
+      if (
+        shouldCreateSimpleBudget ||
+        budgetAllocation ||
+        (enableGoal && goalName.trim() && safeParseRupees(goalTarget) > 0)
+      ) {
         setStepStatus('pulse', 'active');
-        if (budgetAllocation) {
+        if (shouldCreateSimpleBudget) {
+          try {
+            const now = new Date();
+            const startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+            const monthName = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+            await api.post('/budgets', {
+              name: `${monthName} budget`,
+              period: 'MONTHLY',
+              type: 'FIXED',
+              startDate,
+              items: [
+                {
+                  name: 'All expenses',
+                  amountPaise: String(Math.round(Math.abs(safeParseRupees(totalLimit)) * 100)),
+                  categoryKeys: ['all-expenses'],
+                },
+              ],
+            });
+            budgetCreated = true;
+          } catch {
+            // Non-blocking: user can adjust budget anytime in Budgets tab
+          }
+        } else if (budgetAllocation) {
           try {
             const planRes = await api.post('/budget-plans', {
               name: 'Monthly Plan',
@@ -790,7 +824,19 @@ export function OnboardingWizard({
                     {enabledModuleCount} of {WEB_MODULES_META.length}
                   </span>
                 </div>
-                {budgetAllocation && (
+                {shouldCreateSimpleBudget ? (
+                  <div className="rounded-xl bg-card/80 p-3.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-foreground">Total limit</span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {formatINR(safeParseRupees(totalLimit) * 100)}/mo
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[10.5px] leading-snug text-muted-foreground">
+                      Tracks all expenses automatically, including new categories.
+                    </p>
+                  </div>
+                ) : budgetAllocation ? (
                   <div className="rounded-xl bg-card/80 p-3.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-medium text-foreground">Starter budget</span>
@@ -809,7 +855,7 @@ export function OnboardingWizard({
                       <span>20% save</span>
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
             </div>
 
@@ -1627,64 +1673,139 @@ export function OnboardingWizard({
 
                       {createStarterBudget && modules.budgets && (
                         <div className="space-y-3 border-t border-border/50 pt-3">
-                          <div className="relative">
-                            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                              ₹
-                            </span>
-                            <Input
-                              type="number"
-                              value={monthlyIncome}
-                              onChange={(e) => setMonthlyIncome(e.target.value)}
-                              placeholder="Monthly take-home income"
-                              className="h-11 bg-card pl-8 text-base font-semibold tabular-nums"
-                            />
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {INCOME_PRESETS.map((preset) => (
-                              <button
-                                key={preset.value}
-                                type="button"
-                                onClick={() => setMonthlyIncome(preset.value)}
-                                className={cn(
-                                  'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-                                  monthlyIncome === preset.value
-                                    ? 'bg-primary-solid text-primary-foreground'
-                                    : 'bg-card text-foreground hover:bg-primary-soft hover:text-primary-strong',
-                                )}
-                              >
-                                {preset.label}
-                              </button>
-                            ))}
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setBudgetMode('all-expenses')}
+                              className={cn(
+                                'rounded-xl p-3 text-left transition-all',
+                                budgetMode === 'all-expenses'
+                                  ? 'bg-primary-soft/75 ring-1 ring-primary'
+                                  : 'bg-card hover:bg-surface-strong/70',
+                              )}
+                            >
+                              <p className="text-xs font-semibold text-foreground">Single total limit</p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                                Tracks all expenses, including new categories added later.
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBudgetMode('split')}
+                              className={cn(
+                                'rounded-xl p-3 text-left transition-all',
+                                budgetMode === 'split'
+                                  ? 'bg-primary-soft/75 ring-1 ring-primary'
+                                  : 'bg-card hover:bg-surface-strong/70',
+                              )}
+                            >
+                              <p className="text-xs font-semibold text-foreground">50 / 30 / 20 split</p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                                Splits income across Essentials, Wants &amp; Savings.
+                              </p>
+                            </button>
                           </div>
 
-                          {budgetAllocation && (
-                            <div className="grid grid-cols-3 gap-2 pt-1">
-                              <div className="rounded-xl bg-card p-3">
-                                <p className="text-[10.5px] font-medium text-muted-foreground">
-                                  Essentials (50%)
-                                </p>
-                                <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-                                  {formatINR(Number(budgetAllocation.needsPaise))}
-                                </p>
+                          {budgetMode === 'all-expenses' ? (
+                            <>
+                              <div className="relative">
+                                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                                  ₹
+                                </span>
+                                <Input
+                                  type="number"
+                                  value={totalLimit}
+                                  onChange={(e) => setTotalLimit(e.target.value)}
+                                  placeholder="Monthly spending limit"
+                                  className="h-11 bg-card pl-8 text-base font-semibold tabular-nums"
+                                />
                               </div>
-                              <div className="rounded-xl bg-card p-3">
-                                <p className="text-[10.5px] font-medium text-muted-foreground">
-                                  Wants (30%)
-                                </p>
-                                <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-                                  {formatINR(Number(budgetAllocation.wantsPaise))}
-                                </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {INCOME_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.value}
+                                    type="button"
+                                    onClick={() => setTotalLimit(preset.value)}
+                                    className={cn(
+                                      'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                                      totalLimit === preset.value
+                                        ? 'bg-primary-solid text-primary-foreground'
+                                        : 'bg-card text-foreground hover:bg-primary-soft hover:text-primary-strong',
+                                    )}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
                               </div>
-                              <div className="rounded-xl bg-card p-3">
-                                <p className="text-[10.5px] font-medium text-muted-foreground">
-                                  Savings (20%)
-                                </p>
-                                <p className="mt-1 text-sm font-semibold tabular-nums text-income">
-                                  {formatINR(Number(budgetAllocation.savingsPaise))}
-                                </p>
+                            </>
+                          ) : (
+                            <>
+                              <div className="relative">
+                                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                                  ₹
+                                </span>
+                                <Input
+                                  type="number"
+                                  value={monthlyIncome}
+                                  onChange={(e) => setMonthlyIncome(e.target.value)}
+                                  placeholder="Monthly take-home income"
+                                  className="h-11 bg-card pl-8 text-base font-semibold tabular-nums"
+                                />
                               </div>
-                            </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {INCOME_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.value}
+                                    type="button"
+                                    onClick={() => setMonthlyIncome(preset.value)}
+                                    className={cn(
+                                      'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                                      monthlyIncome === preset.value
+                                        ? 'bg-primary-solid text-primary-foreground'
+                                        : 'bg-card text-foreground hover:bg-primary-soft hover:text-primary-strong',
+                                    )}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {budgetAllocation && (
+                                <div className="grid grid-cols-3 gap-2 pt-1">
+                                  <div className="rounded-xl bg-card p-3">
+                                    <p className="text-[10.5px] font-medium text-muted-foreground">
+                                      Essentials (50%)
+                                    </p>
+                                    <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                                      {formatINR(Number(budgetAllocation.needsPaise))}
+                                    </p>
+                                  </div>
+                                  <div className="rounded-xl bg-card p-3">
+                                    <p className="text-[10.5px] font-medium text-muted-foreground">
+                                      Wants (30%)
+                                    </p>
+                                    <p className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                                      {formatINR(Number(budgetAllocation.wantsPaise))}
+                                    </p>
+                                  </div>
+                                  <div className="rounded-xl bg-card p-3">
+                                    <p className="text-[10.5px] font-medium text-muted-foreground">
+                                      Savings (20%)
+                                    </p>
+                                    <p className="mt-1 text-sm font-semibold tabular-nums text-income">
+                                      {formatINR(Number(budgetAllocation.savingsPaise))}
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                            </>
                           )}
+
+                          <p className="rounded-xl bg-card/80 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                            Tip: Want separate limits for Food, Rent, or Travel? Open{' '}
+                            <strong className="text-foreground">Budgets</strong> after setup to add
+                            category-wise limits anytime.
+                          </p>
                         </div>
                       )}
                     </div>
