@@ -46,9 +46,26 @@ import {
   pickReceiptFiles,
   shareOrOpenAttachment,
 } from '../src/lib/attachments';
+import * as FileSystem from 'expo-file-system';
 import { errorMessage, notifyError, notifySuccess } from '../src/lib/notify';
+import {
+  getActiveChatSnapshot,
+  runMobileChatTurnInBackground,
+  subscribeActiveChat,
+} from '../src/services/activeAiChat';
+import type { AgentImageAttachment } from '../src/services/aiProviders';
+import { createChatThreadId, type PersistedChatBubble } from '../src/services/chatHistory';
 
 type VaultFilter = 'unlinked' | 'all';
+
+type ReceiptAiJob = {
+  chatId: string;
+  status: 'processing' | 'done' | 'error';
+  error?: string;
+};
+
+// Persists receipt AI processing status across screen navigation in the session.
+const receiptAiJobs = new Map<string, ReceiptAiJob>();
 
 export default function ReceiptsVaultScreen() {
   const router = useRouter();
@@ -58,6 +75,9 @@ export default function ReceiptsVaultScreen() {
   const enabled = !attachmentsBlocked;
 
   const [filter, setFilter] = useState<VaultFilter>('all');
+  const [, setJobsTick] = useState(0);
+  const bumpJobs = () => setJobsTick((n) => n + 1);
+  useEffect(() => subscribeActiveChat(() => bumpJobs()), []);
   const unlinkedQuery = useUnlinkedAttachments(enabled);
   const allQuery = useAllAttachments(enabled && filter === 'all');
   const usageQuery = useAttachmentUsage(enabled);
@@ -179,6 +199,80 @@ export default function ReceiptsVaultScreen() {
         attachmentId: att.id,
         ...(suggested ? { description: suggested } : {}),
       },
+    });
+  };
+
+  const openReceiptChat = (chatId: string) => {
+    router.push({ pathname: '/ai-agent', params: { chatId } });
+  };
+
+  const handleProcessWithAi = async (att: TransactionAttachment) => {
+    const existing = receiptAiJobs.get(att.id);
+    if (existing) {
+      openReceiptChat(existing.chatId);
+      return;
+    }
+
+    const snap = getActiveChatSnapshot();
+    if (snap.inFlightChatId) {
+      notifyError('Another AI request is already running. Wait a moment or open chat.');
+      return;
+    }
+
+    const chatId = createChatThreadId();
+    receiptAiJobs.set(att.id, { chatId, status: 'processing' });
+    bumpJobs();
+
+    const hydratedImages: AgentImageAttachment[] = [];
+    if (isImageAttachment(att.mimeType)) {
+      try {
+        const localUri = await downloadAttachmentToCache(att);
+        const base64 = await FileSystem.readAsStringAsync(localUri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        hydratedImages.push({
+          uri: localUri,
+          mimeType: att.mimeType || 'image/jpeg',
+          base64,
+          name: att.filename || 'receipt.jpg',
+          size: att.sizeBytes,
+        });
+      } catch {
+        // Still proceed with prompt text if local image hydration fails.
+      }
+    }
+
+    const promptText = `Create a transaction from my receipt "${att.filename || 'receipt'}" (attachment #${att.id}). Extract merchant, date, and amount clearly.`;
+    const userBubble: PersistedChatBubble = {
+      id: `user_${Date.now()}`,
+      role: 'user',
+      content: promptText,
+      createdAt: Date.now(),
+      ...(hydratedImages.length > 0
+        ? {
+            images: hydratedImages.map((img) => ({
+              uri: img.uri,
+              mimeType: img.mimeType,
+              name: img.name,
+              size: img.size,
+            })),
+          }
+        : {}),
+    };
+
+    void runMobileChatTurnInBackground({
+      targetChatId: chatId,
+      history: [userBubble],
+      hydratedImages,
+      initialStatus: 'Reading receipt…',
+      onErrorToast: (msg) => notifyError(msg),
+    }).then((result) => {
+      receiptAiJobs.set(att.id, {
+        chatId,
+        status: result.ok ? 'done' : 'error',
+        error: result.errorMessage,
+      });
+      bumpJobs();
     });
   };
 
@@ -367,19 +461,53 @@ export default function ReceiptsVaultScreen() {
                             selected
                             onPress={() => handleCreateTransaction(att)}
                           />
-                          <Chip
-                            label="Process with Fynd AI"
-                            icon="sparkles-outline"
-                            compact
-                            onPress={() =>
-                              router.push({
-                                pathname: '/ai-agent',
-                                params: {
-                                  prompt: `Create a transaction from my uploaded receipt "${att.filename || 'receipt'}" (attachment #${att.id}).`,
-                                },
-                              })
+                          {(() => {
+                            const job = receiptAiJobs.get(att.id);
+                            if (job?.status === 'processing') {
+                              return (
+                                <Chip
+                                  label="Processing… · View chat"
+                                  icon="hourglass-outline"
+                                  compact
+                                  selected
+                                  tone={colors.primary}
+                                  onPress={() => openReceiptChat(job.chatId)}
+                                />
+                              );
                             }
-                          />
+                            if (job?.status === 'done') {
+                              return (
+                                <Chip
+                                  label="AI ready · View chat"
+                                  icon="checkmark-circle-outline"
+                                  compact
+                                  selected
+                                  tone={colors.income}
+                                  onPress={() => openReceiptChat(job.chatId)}
+                                />
+                              );
+                            }
+                            if (job?.status === 'error') {
+                              return (
+                                <Chip
+                                  label="AI failed · View chat"
+                                  icon="alert-circle-outline"
+                                  compact
+                                  selected
+                                  tone={colors.expense}
+                                  onPress={() => openReceiptChat(job.chatId)}
+                                />
+                              );
+                            }
+                            return (
+                              <Chip
+                                label="Process with Fynd AI"
+                                icon="sparkles-outline"
+                                compact
+                                onPress={() => void handleProcessWithAi(att)}
+                              />
+                            );
+                          })()}
                           <Chip
                             label="Link existing"
                             icon="link-outline"
