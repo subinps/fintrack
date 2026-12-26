@@ -641,10 +641,10 @@ export function CategoryEnvelopesSection() {
         <div>
           <p className="eyebrow flex items-center gap-1.5">
             <Wallet className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            Category Envelopes
+            Category envelopes (rollover jars)
           </p>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
-            Standalone spending caps with optional rollover carry-forward (separate from 100% income plans above).
+            Separate spending jars for things like Dining or Travel. Unspent money carries over automatically and does not change your monthly plan above.
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={() => setCreating(true)}>

@@ -966,7 +966,7 @@ function PlanEditor({ plan, onClose }: { plan: PlanStatus; onClose: () => void }
                 </span>
               ) : draft.accountIds.length > 1 ? (
                 <span className="mono text-[10.5px] tabular-nums text-muted-foreground">
-                  {draft.accountIds.length} ledgers share one budget
+                  {draft.accountIds.length} accounts share one budget
                 </span>
               ) : childCount > 0 && draft.accountIds.length === 0 && draft.categoryKeys.length === 0 ? (
                 <span className="text-[10.5px] text-muted-foreground">
@@ -1242,6 +1242,7 @@ export function BudgetsTab() {
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [addingUnbudgeted, setAddingUnbudgeted] = useState<{ accountId: number; name: string; spentPaise: string } | null>(null);
   const [showAllUnbudgeted, setShowAllUnbudgeted] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const toggleGroupCollapsed = (lineId: string) =>
     setCollapsedGroups((cur) => {
@@ -1283,10 +1284,18 @@ export function BudgetsTab() {
     <div className="space-y-6">
       <SectionHeading
         eyebrow="Plan"
-        title="Budget plans"
-        description="Create separate plans (Monthly, Household, Trip) and split income by percent or fixed amounts, with rollover, weekly income and warnings at 50, 80 and 100 percent."
+        title="Budgets"
+        description="Track spending by linking expense categories or accounts to a limit. Pick a monthly plan, standalone envelopes, or both."
         action={
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowGuide((v) => !v)}
+              aria-expanded={showGuide}
+            >
+              How it works
+            </Button>
             <PageHelpButton pageKey="budgets" label="Budget plans" />
             <Button size="sm" onClick={() => setCreating(true)} className="pill-glow">
               <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -1295,6 +1304,35 @@ export function BudgetsTab() {
           </div>
         }
       />
+
+      {showGuide ? (
+        <section className="panel space-y-4 px-5 py-4" aria-label="How budgets work">
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-foreground">
+            <span className="rounded-md bg-muted px-2.5 py-1 font-medium">1. Link expense categories</span>
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            <span className="rounded-md bg-muted px-2.5 py-1 font-medium">2. Record an expense</span>
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            <span className="rounded-md bg-muted px-2.5 py-1 font-medium">3. Progress updates live</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg bg-muted/40 p-3.5">
+              <p className="text-[13px] font-semibold text-foreground">Budget plan (Monthly / Household / Trip)</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                Your main spending map. Split income by percentage or fixed limits across categories with warnings at 50%, 80%, and 100%.
+              </p>
+            </div>
+            <div className="rounded-lg bg-muted/40 p-3.5">
+              <p className="text-[13px] font-semibold text-foreground">Envelopes (Rollover jars)</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                Standalone jars for specific limits like Dining or Travel. Unspent money carries forward to the next period automatically.
+              </p>
+            </div>
+          </div>
+          <p className="text-[12px] text-primary">
+            Tip: If a budget shows ₹0 spent, edit the line and link at least one expense category or account so matching transactions are counted.
+          </p>
+        </section>
+      ) : null}
 
       {plans.length > 1 ? (
         <div

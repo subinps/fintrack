@@ -144,6 +144,7 @@ function PlanScreenContent() {
   const [planInsightMode, setPlanInsightMode] = useState<'overview' | 'income' | 'allocation' | null>(null);
   const [unbudgetedSheetOpen, setUnbudgetedSheetOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [showBudgetGuide, setShowBudgetGuide] = useState(false);
   const toggleGroupCollapsed = (lineId: string) =>
     setCollapsedGroups((cur) => {
       const next = new Set(cur);
@@ -398,6 +399,97 @@ function PlanScreenContent() {
         />
       ) : tab === 'BUDGETS' ? (
         <SubTabScene tabKey="BUDGETS" direction={tabDir} style={{ gap: space.xl }}>
+          {/* Plain-English collapsible guide explaining plans vs envelopes and how tracking works */}
+          <Card padding={0}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showBudgetGuide }}
+              onPress={() => {
+                void selectionHaptic();
+                setShowBudgetGuide((v) => !v);
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space.sm,
+                paddingHorizontal: space.md + 2,
+                paddingVertical: space.sm + 4,
+              }}
+            >
+              <Ionicons name="help-circle-outline" size={18} color={colors.primaryStrong} />
+              <Text variant="label" weight="600" style={{ flex: 1 }}>
+                How budgets work (plans vs envelopes)
+              </Text>
+              <Ionicons
+                name={showBudgetGuide ? 'chevron-up' : 'chevron-down'}
+                size={16}
+                color={colors.mutedForeground}
+              />
+            </Pressable>
+            {showBudgetGuide ? (
+              <View
+                style={{
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                  padding: space.md + 2,
+                  gap: space.md,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2, flexWrap: 'wrap' }}>
+                  {[
+                    { step: '1', text: 'Link categories' },
+                    { step: '2', text: 'Record expense' },
+                    { step: '3', text: 'Bar updates live' },
+                  ].map((item, i) => (
+                    <React.Fragment key={item.step}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: colors.surfaceStrong,
+                          paddingHorizontal: space.sm,
+                          paddingVertical: 4,
+                          borderRadius: radius.xs,
+                        }}
+                      >
+                        <Text variant="caption" color={colors.primaryStrong} weight="700">
+                          {item.step}.
+                        </Text>
+                        <Text variant="caption">{item.text}</Text>
+                      </View>
+                      {i < 2 ? (
+                        <Ionicons name="arrow-forward" size={12} color={colors.mutedForeground} />
+                      ) : null}
+                    </React.Fragment>
+                  ))}
+                </View>
+
+                <View style={{ gap: space.sm }}>
+                  <View style={{ gap: 2 }}>
+                    <Text variant="label" weight="600">
+                      Budget plan (Monthly / Household / Trip)
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      Your main spending map. Split income by percentage or fixed limits across categories with alerts at 50%, 80%, and 100%.
+                    </Text>
+                  </View>
+                  <View style={{ gap: 2 }}>
+                    <Text variant="label" weight="600">
+                      Envelopes (Rollover jars)
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      Standalone jars for specific limits (like Dining or Travel). Unspent money automatically carries into next month.
+                    </Text>
+                  </View>
+                  <Text variant="caption" color={colors.primaryStrong}>
+                    Tip: Showing ₹0? Tap the budget line and link at least one expense category or account so matching transactions count automatically.
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </Card>
+
           {plansQuery.isLoading || budgets.isLoading ? (
             <SkeletonList rows={3} />
           ) : (
@@ -655,8 +747,8 @@ function PlanScreenContent() {
                   ) : (
                     <View style={{ gap: space.sm }}>
                       <SectionHeader
-                        title="Plan categories"
-                        hint="Tap a category for insights & transactions"
+                        title="Budget lines"
+                        hint="Tap any line to see spending or edit what it tracks"
                         icon="layers-outline"
                         iconTone={colors.primary}
                         info="budgetPlans"
