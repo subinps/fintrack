@@ -426,3 +426,12 @@ export function useLeaveGoal() {
     onSuccess: () => invalidate(queryClient),
   });
 }
+
+export function useUpdateMyGoalAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ goalId, linkedAccountId }: { goalId: string; linkedAccountId: number | null }) =>
+      (await api.patch(`/goals/${goalId}/my-account`, { linkedAccountId })).data.data as Goal,
+    onSuccess: () => invalidate(queryClient),
+  });
+}

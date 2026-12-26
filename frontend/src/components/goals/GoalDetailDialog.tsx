@@ -5,14 +5,17 @@ import { toast } from 'sonner';
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
 import { formatINR } from '@/lib/finance';
 import { cn } from '@/lib/utils';
+import { useGetAccounts } from '@/hooks/useQueries';
 import {
   useGoalDetail,
   useInviteGoalMember,
   useLeaveGoal,
   useRemoveGoalMember,
+  useUpdateMyGoalAccount,
   type Goal,
 } from '@/hooks/useBudgets';
 
@@ -39,7 +42,21 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
   const inviteMember = useInviteGoalMember();
   const removeMember = useRemoveGoalMember();
   const leaveGoal = useLeaveGoal();
+  const updateMyAccount = useUpdateMyGoalAccount();
+  const { data: accounts = [] } = useGetAccounts();
+  const assetAccounts = useMemo(() => accounts.filter((a) => a.type === 'ASSET'), [accounts]);
   const [inviteEmail, setInviteEmail] = useState('');
+
+  const handleMyAccountChange = async (value: string) => {
+    const linkedAccountId = value === 'none' ? null : Number(value);
+    try {
+      await updateMyAccount.mutateAsync({ goalId: current.id, linkedAccountId });
+      toast.success(linkedAccountId ? 'Linked account updated (private to you)' : 'Switched to manual tracking');
+    } catch (error) {
+      const msg = (error as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Could not update tracked account';
+      toast.error(msg);
+    }
+  };
 
   const handleInvite = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -326,6 +343,29 @@ export function GoalDetailDialog({ goal, onContribute, onEdit, onClose }: { goal
                 </Button>
               </form>
             ) : null}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+              <div className="min-w-0">
+                <p className="text-[12px] font-medium text-foreground">Your tracking method</p>
+                <p className="text-[11px] text-muted-foreground">Private to you. Other members never see your account.</p>
+              </div>
+              <Select
+                value={current.linkedAccountId ? String(current.linkedAccountId) : 'none'}
+                onValueChange={(value) => void handleMyAccountChange(value)}
+                disabled={updateMyAccount.isPending}
+              >
+                <SelectTrigger className="h-8 w-[220px] text-[12px]" aria-label="Your tracked account">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Track contributions manually</SelectItem>
+                  {assetAccounts.map((account) => (
+                    <SelectItem key={account.id} value={String(account.id)}>
+                      {account.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </section>
 
           <section className="mt-3">

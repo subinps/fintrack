@@ -49,6 +49,7 @@ import {
   useRemoveGoalMember,
   useRespondGoalInvite,
   useSafeToSpend,
+  useUpdateMyGoalAccount,
 } from '../../src/hooks/useBudgets';
 import {
   type PlanLineStatus,
@@ -184,7 +185,9 @@ function PlanScreenContent() {
   const inviteGoalMember = useInviteGoalMember();
   const removeGoalMember = useRemoveGoalMember();
   const leaveGoal = useLeaveGoal();
+  const updateMyGoalAccount = useUpdateMyGoalAccount();
   const [inviteEmail, setInviteEmail] = useState('');
+  const assetAccounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => a.type === 'ASSET'), [accountsQuery.data]);
   const rules = useRecurringRules();
 
   const deletePlan = useDeletePlan();
@@ -1369,6 +1372,43 @@ function PlanScreenContent() {
                   />
                 </View>
               ) : null}
+              <Card padding={space.md} style={{ gap: space.xs }}>
+                <Text variant="label">Your tracking method</Text>
+                <Text variant="caption" tone="muted">
+                  Private to you. Link one of your own savings accounts or track manually.
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingTop: 4 }}>
+                  <Chip
+                    label="Manual"
+                    selected={goalDetail.data.linkedAccountId === null}
+                    disabled={updateMyGoalAccount.isPending}
+                    onPress={async () => {
+                      try {
+                        await updateMyGoalAccount.mutateAsync({ goalId: goalDetail.data.id, linkedAccountId: null });
+                        snackbar.show({ message: 'Switched to manual tracking', tone: 'default' });
+                      } catch (err) {
+                        notifyError(errorMessage(err, 'Could not update tracking method'));
+                      }
+                    }}
+                  />
+                  {assetAccounts.map((acc) => (
+                    <Chip
+                      key={acc.id}
+                      label={acc.name}
+                      selected={goalDetail.data.linkedAccountId === acc.id}
+                      disabled={updateMyGoalAccount.isPending}
+                      onPress={async () => {
+                        try {
+                          await updateMyGoalAccount.mutateAsync({ goalId: goalDetail.data.id, linkedAccountId: acc.id });
+                          snackbar.show({ message: `Linked ${acc.name} (private to you)`, tone: 'income' });
+                        } catch (err) {
+                          notifyError(errorMessage(err, 'Could not link account'));
+                        }
+                      }}
+                    />
+                  ))}
+                </View>
+              </Card>
             </View>
 
             <View style={{ gap: space.sm }}>

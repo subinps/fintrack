@@ -4,6 +4,10 @@ import { prisma } from '../lib/prisma';
 import { LedgerError, postTransaction } from './ledger';
 import { startOfUtcDay } from './recurring';
 import { calendarDay, normalizeTimeZone } from '../lib/dates';
+import { renderAuthEmail } from '../lib/email';
+import { logger } from '../lib/logger';
+import { resolveWebOrigin } from '../lib/request-origin';
+import { queueEmail } from './email-queue';
 import { createNotification } from './notifications';
 
 export interface GoalMemberSummary {
@@ -617,7 +621,7 @@ export async function contributeToGoal(userId: string, id: string, input: GoalCo
                 type: 'goal_contribution',
                 title: `${actorName} added to ${goal.name}`,
                 body: `${actorName} contributed ₹${rupees} to your shared goal "${goal.name}".`,
-                href: '/plan',
+                href: '/?tab=goals',
             }).catch(() => undefined);
         }
     }
@@ -715,14 +719,59 @@ export async function inviteGoalMember(ownerId: string, goalId: string, rawEmail
         }
     });
 
+    const webBase = resolveWebOrigin().replace(/\/+$/, '');
+    const inviterName = owner.name || owner.email;
     if (existingUser) {
         void createNotification({
             userId: existingUser.id,
             type: 'goal_invite',
             title: `Shared goal invite: ${goal.name}`,
-            body: `${owner.name || owner.email} invited you to save together for "${goal.name}".`,
-            href: '/plan',
+            body: `${inviterName} invited you to save together for "${goal.name}".`,
+            href: '/?tab=goals',
+            email: false,
         }).catch(() => undefined);
+
+        try {
+            const goalsUrl = `${webBase}/?tab=goals`;
+            const html = renderAuthEmail({
+                badge: 'Shared goal invite',
+                tone: 'emerald',
+                preheader: `${inviterName} invited you to save together for "${goal.name}" on fynd.money.`,
+                title: `Save together for "${goal.name}"`,
+                greeting: `Hi ${existingUser.name || 'there'},`,
+                paragraphs: [
+                    `${inviterName} invited you to join the shared goal "${goal.name}" on fynd.money.`,
+                    'Once you accept, you can track progress together while keeping your own bank accounts and transactions completely private. You can choose whether to link one of your own savings accounts or log contributions manually.',
+                ],
+                buttonText: 'View & Accept Invite',
+                buttonUrl: goalsUrl,
+                securityNote: 'You received this email because a fynd.money member invited you to a shared goal.',
+            });
+            await queueEmail(email, `${inviterName} invited you to "${goal.name}" on fynd.money`, html);
+        } catch (err) {
+            logger.warn({ err, goalId: goal.id, email }, 'Failed to send shared goal invite email');
+        }
+    } else {
+        try {
+            const registerUrl = `${webBase}/login?mode=register&email=${encodeURIComponent(email)}`;
+            const html = renderAuthEmail({
+                badge: 'fynd.money invitation',
+                tone: 'emerald',
+                preheader: `${inviterName} invited you to join fynd.money and save together for "${goal.name}".`,
+                title: `Join fynd.money for "${goal.name}"`,
+                greeting: 'Hi there,',
+                paragraphs: [
+                    `${inviterName} invited you to save together for the shared goal "${goal.name}" on fynd.money.`,
+                    'Create your free account with this email address to accept the invite and track your shared progress. Your own accounts and transactions stay completely private.',
+                ],
+                buttonText: 'Create Account & Join',
+                buttonUrl: registerUrl,
+                securityNote: 'You received this email because a fynd.money member invited you to a shared goal.',
+            });
+            await queueEmail(email, `${inviterName} invited you to save for "${goal.name}" on fynd.money`, html);
+        } catch (err) {
+            logger.warn({ err, goalId: goal.id, email }, 'Failed to send join fynd.money goal invite email');
+        }
     }
 
     const fresh = await prisma.goal.findFirst({ where: { id: goal.id } });
@@ -793,7 +842,7 @@ export async function respondToGoalInvite(userId: string, memberId: string, acce
         body: accept
             ? `${user.name || user.email} accepted your invite to the shared goal "${member.goal.name}".`
             : `${user.name || user.email} declined the invite to "${member.goal.name}".`,
-        href: '/plan',
+        href: '/?tab=goals',
     }).catch(() => undefined);
 
     return { ok: true, goalId: member.goalId };

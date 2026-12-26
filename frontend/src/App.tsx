@@ -74,6 +74,7 @@ function AppContent() {
         <Route path="/guide" element={<GuidePage />} />
         <Route path="/docs" element={<GuidePage />} />
         <Route path="/faq" element={<GuidePage />} />
+        <Route path="/plan" element={<Navigate to="/?tab=goals" replace />} />
         <Route path="/" element={user ? <Dashboard /> : <LandingPage />} />
         <Route path="/admin/*" element={user ? <AdminApp /> : <Navigate to="/login" />} />
         <Route path="*" element={<NotFoundPage />} />
