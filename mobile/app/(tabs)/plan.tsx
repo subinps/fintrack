@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -132,6 +132,7 @@ function PlanScreenContent() {
   const [newPlanOpen, setNewPlanOpen] = useState(false);
   const [editingPlanMeta, setEditingPlanMeta] = useState<PlanStatus | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [pendingEditPlanId, setPendingEditPlanId] = useState<string | null>(null);
   const [editingPlan, setEditingPlan] = useState<PlanStatus | null>(null);
   const [addPlanAccountId, setAddPlanAccountId] = useState<number | null>(null);
   const [dismissedWarningIds, setDismissedWarningIds] = useState<Set<string>>(() => new Set());
@@ -189,6 +190,16 @@ function PlanScreenContent() {
     () => plans.find((entry) => entry.id === selectedPlanId) ?? plans[0] ?? null,
     [plans, selectedPlanId],
   );
+
+  useEffect(() => {
+    if (!pendingEditPlanId) return;
+    const found = plans.find((p) => p.id === pendingEditPlanId);
+    if (found) {
+      setAddPlanAccountId(null);
+      setEditingPlan(found);
+      setPendingEditPlanId(null);
+    }
+  }, [pendingEditPlanId, plans]);
   const acknowledgeWarning = useAcknowledgeWarning(activePlan?.id ?? null);
   const deleteGoal = useDeleteGoal();
   const envelopeBudgets = useMemo(() => budgets.data ?? [], [budgets.data]);
@@ -752,10 +763,10 @@ function PlanScreenContent() {
                         />
                       ) : null}
                     </View>
-                  </Card>
 
-                  {(activePlan.lines?.length ?? 0) === 0 ? (
-                    <Card padding={space.lg}>
+                    <Divider />
+
+                    {(activePlan.lines?.length ?? 0) === 0 ? (
                       <Button
                         label="Add categories to this plan"
                         variant="tonal"
@@ -766,16 +777,17 @@ function PlanScreenContent() {
                           setEditingPlan(activePlan);
                         }}
                       />
-                    </Card>
-                  ) : (
-                    <View style={{ gap: space.sm }}>
-                      <SectionHeader
-                        title="Budget lines"
-                        hint="Tap any line to see spending or edit what it tracks"
-                        icon="layers-outline"
-                        iconTone={colors.primary}
-                        info="budgetPlans"
-                        action={
+                    ) : (
+                      <View style={{ gap: space.md }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                          <View style={{ flex: 1 }}>
+                            <Text variant="label" weight="600">
+                              Budget lines
+                            </Text>
+                            <Text variant="caption" tone="muted">
+                              Tap any line to inspect spending or link categories
+                            </Text>
+                          </View>
                           <Chip
                             label="Edit all"
                             compact
@@ -784,9 +796,8 @@ function PlanScreenContent() {
                               setEditingPlan(activePlan);
                             }}
                           />
-                        }
-                      />
-                      <Card entering padding={space.lg} style={{ gap: space.md + 2 }}>
+                        </View>
+                        <View style={{ gap: space.md + 2 }}>
                         {activePlan.lines.map((line, idx) => {
                           const hasSubs = (line.children?.length ?? 0) > 0;
                           const isExpanded = !collapsedGroups.has(line.id);
@@ -877,9 +888,10 @@ function PlanScreenContent() {
                             </React.Fragment>
                           );
                         })}
-                      </Card>
-                    </View>
-                  )}
+                        </View>
+                      </View>
+                    )}
+                  </Card>
                 </View>
               ) : null}
 
@@ -1068,7 +1080,10 @@ function PlanScreenContent() {
         visible={newPlanOpen}
         monthKey={currentMonthKey}
         plan={editingPlanMeta}
-        onCreated={(id) => setSelectedPlanId(id)}
+        onCreated={(id) => {
+          setSelectedPlanId(id);
+          setPendingEditPlanId(id);
+        }}
         onClose={() => {
           setNewPlanOpen(false);
           setEditingPlanMeta(null);

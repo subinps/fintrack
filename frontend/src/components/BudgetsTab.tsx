@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
@@ -1330,6 +1330,7 @@ export function BudgetsTab() {
   const [editingSettings, setEditingSettings] = useState<PlanStatus | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [pendingEditPlanId, setPendingEditPlanId] = useState<string | null>(null);
   const [deletingPlan, setDeletingPlan] = useState<PlanStatus | null>(null);
   const [addingUnbudgeted, setAddingUnbudgeted] = useState<{ accountId: number; name: string; spentPaise: string } | null>(null);
   const [showAllUnbudgeted, setShowAllUnbudgeted] = useState(false);
@@ -1345,6 +1346,15 @@ export function BudgetsTab() {
 
   const plans = plansQuery.data ?? [];
   const plan = plans.find((entry) => entry.id === selectedPlanId) ?? plans[0];
+
+  useEffect(() => {
+    if (!pendingEditPlanId) return;
+    const found = plans.find((entry) => entry.id === pendingEditPlanId);
+    if (found) {
+      setEditing(found);
+      setPendingEditPlanId(null);
+    }
+  }, [pendingEditPlanId, plans]);
 
   const monthLabel = plan
     ? new Date(`${plan.monthKey}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -1608,7 +1618,10 @@ export function BudgetsTab() {
       {creating ? (
         <NewPlanDialog
           monthKey={plan?.monthKey ?? new Date().toISOString().slice(0, 7)}
-          onCreated={(id) => setSelectedPlanId(id)}
+          onCreated={(id) => {
+            setSelectedPlanId(id);
+            setPendingEditPlanId(id);
+          }}
           onClose={() => setCreating(false)}
         />
       ) : null}

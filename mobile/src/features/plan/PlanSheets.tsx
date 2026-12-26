@@ -492,6 +492,24 @@ export function PlanLinesSheet({
 
   const activeDraft = drafts.find((d) => d.key === pickingKey) ?? null;
 
+  const usedByOtherSibling = useMemo(() => {
+    const accountsMap = new Map<number, string>();
+    const categoriesMap = new Map<string, string>();
+    if (!activeDraft) return { accountsMap, categoriesMap };
+    for (const d of drafts) {
+      if (d.key === activeDraft.key) continue;
+      if ((d.parentId ?? null) !== (activeDraft.parentId ?? null)) continue;
+      const owner = d.label.trim() || 'another line';
+      for (const id of d.accountIds) {
+        if (!accountsMap.has(id)) accountsMap.set(id, owner);
+      }
+      for (const key of d.categoryKeys ?? []) {
+        if (!categoriesMap.has(key)) categoriesMap.set(key, owner);
+      }
+    }
+    return { accountsMap, categoriesMap };
+  }, [drafts, activeDraft]);
+
   const activeParentDraft = useMemo(() => {
     if (!activeDraft?.parentId) return null;
     return drafts.find((d) => d.id === activeDraft.parentId) ?? null;
@@ -710,8 +728,10 @@ export function PlanLinesSheet({
                 <Card padding={0}>
                   {categoryOptions.map((item, idx) => {
                     const checked = activeDraft?.categoryKeys?.includes(item.key) ?? false;
-                    const subtitle =
-                      item.count === 0
+                    const usedIn = !checked ? usedByOtherSibling.categoriesMap.get(item.key) : undefined;
+                    const subtitle = usedIn
+                      ? `Already in ${usedIn} (cannot double-count)`
+                      : item.count === 0
                         ? '0 accounts yet · auto-tracks new ones'
                         : `${item.count} account${item.count === 1 ? '' : 's'} · ${item.accountNames.slice(0, 3).join(', ')}${item.accountNames.length > 3 ? '…' : ''}`;
                     return (
@@ -719,10 +739,10 @@ export function PlanLinesSheet({
                         key={item.key}
                         title={item.label}
                         subtitle={subtitle}
-                        icon={checked ? 'checkmark-circle' : 'ellipse-outline'}
+                        icon={checked ? 'checkmark-circle' : usedIn ? 'lock-closed-outline' : 'ellipse-outline'}
                         iconTone={checked ? colors.primary : colors.mutedForeground}
                         divider={idx < categoryOptions.length - 1}
-                        onPress={() => toggleCategoryOnPicking(item.key)}
+                        onPress={usedIn ? undefined : () => toggleCategoryOnPicking(item.key)}
                       />
                     );
                   })}
@@ -786,14 +806,16 @@ export function PlanLinesSheet({
                     <Card padding={0}>
                       {group.rows.map((acc, idx) => {
                         const checked = activeDraft?.accountIds.includes(acc.id) ?? false;
+                        const usedIn = !checked ? usedByOtherSibling.accountsMap.get(acc.id) : undefined;
                         return (
                           <ListItem
                             key={acc.id}
                             title={acc.name}
-                            icon={checked ? 'checkmark-circle' : 'ellipse-outline'}
+                            subtitle={usedIn ? `Already in ${usedIn} (cannot double-count)` : undefined}
+                            icon={checked ? 'checkmark-circle' : usedIn ? 'lock-closed-outline' : 'ellipse-outline'}
                             iconTone={checked ? colors.primary : colors.mutedForeground}
                             divider={idx < group.rows.length - 1}
-                            onPress={() => toggleAccountOnPicking(acc.id)}
+                            onPress={usedIn ? undefined : () => toggleAccountOnPicking(acc.id)}
                           />
                         );
                       })}
