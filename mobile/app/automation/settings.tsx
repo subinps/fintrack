@@ -32,8 +32,10 @@ export default function AutomationSettingsHubScreen() {
   const router = useRouter();
 
   const [engineMode, setEngineMode] = useState<AiEngineId>('gemini');
-  const [modelName, setModelName] = useState('gemini-2.5-flash');
-  const [visionModelName, setVisionModelName] = useState('gemini-2.5-flash');
+  const [modelName, setModelName] = useState(() => getCloudProviderPreset('gemini').defaultModel);
+  const [visionModelName, setVisionModelName] = useState(
+    () => getCloudProviderPreset('gemini').defaultVisionModel,
+  );
   const [engineReady, setEngineReady] = useState(false);
   const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('CONFIRM');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');

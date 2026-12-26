@@ -79,8 +79,8 @@ export default function CloudEngineSettingsScreen() {
   const [apiKey, setApiKey] = useState('');
   const [serverKeyMeta, setServerKeyMeta] = useState<SyncedKeyMeta>({ hasApiKey: false, maskedApiKey: '' });
   const [showKey, setShowKey] = useState(false);
-  const [model, setModel] = useState('gemini-2.5-flash');
-  const [visionModel, setVisionModel] = useState('gemini-2.5-flash');
+  const [model, setModel] = useState(() => getCloudProviderPreset('gemini').defaultModel);
+  const [visionModel, setVisionModel] = useState(() => getCloudProviderPreset('gemini').defaultVisionModel);
   const [baseUrl, setBaseUrl] = useState('');
   const [configuredMap, setConfiguredMap] = useState<Partial<Record<CloudProviderId, boolean>>>({});
 

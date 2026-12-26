@@ -347,6 +347,21 @@ export default function SetupModulesScreen() {
     };
   }, [fetchAiModels]);
 
+  // Auto-fetch latest live models shortly after the user enters/pastes a key or custom URL.
+  useEffect(() => {
+    if (aiChoice !== 'enable') return;
+    const cleanKey = aiApiKey.trim();
+    const cleanUrl = aiBaseUrl.trim();
+    const shouldFetch =
+      cleanKey.length >= 16 ||
+      (getCloudProviderPreset(aiProvider).supportsBaseUrl && cleanUrl.length > 0);
+    if (!shouldFetch) return;
+    const timer = setTimeout(() => {
+      void fetchAiModels(aiProvider, cleanKey, cleanUrl, false);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [aiChoice, aiProvider, aiApiKey, aiBaseUrl, fetchAiModels]);
+
   const activePreset = useMemo(() => detectModulePreset(draft), [draft]);
   const enabledCount = useMemo(() => countEnabledModules(draft), [draft]);
 
@@ -920,6 +935,9 @@ export default function SetupModulesScreen() {
                     onPress={() => {
                       void selectionHaptic();
                       setAiChoice('enable');
+                      if (aiModelSource !== 'live') {
+                        void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
+                      }
                     }}
                   />
                 </StaggerView>
@@ -1025,7 +1043,11 @@ export default function SetupModulesScreen() {
                       secureTextEntry={!showAiKey}
                       autoCapitalize="none"
                       autoCorrect={false}
-                      hint="Encrypted on device & synced privately when signed in"
+                      hint={
+                        aiLoadingModels
+                          ? 'Fetching latest models for this key…'
+                          : 'Encrypted on device & synced privately when signed in'
+                      }
                       trailing={
                         <IconButton
                           icon={showAiKey ? 'eye-off-outline' : 'eye-outline'}
