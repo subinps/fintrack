@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { BrandLoader, Button, Text, useTheme } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import { useAuth } from '../../src/context/AuthContext';
-import { exchangeGoogleCode } from '../../src/services/googleAuth';
+import { exchangeGoogleCode, formatGoogleAuthError } from '../../src/services/googleAuth';
 
 export default function GoogleAuthCallbackScreen() {
   const { exchange, error } = useLocalSearchParams<{ exchange?: string; error?: string }>();
@@ -13,7 +13,7 @@ export default function GoogleAuthCallbackScreen() {
   const { colors } = useTheme();
   const attemptedRef = useRef<string | null>(null);
   const [message, setMessage] = useState<string | null>(
-    error ? `Google sign-in could not finish (${String(error)}).` : null,
+    error ? formatGoogleAuthError(String(error)) : null,
   );
 
   useEffect(() => {

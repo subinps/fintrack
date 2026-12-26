@@ -868,7 +868,15 @@ function PlanScreenContent() {
                   icon={rule.mode === 'AUTO_POST' ? 'flash-outline' : 'hand-left-outline'}
                   iconTone={rule.mode === 'AUTO_POST' ? colors.primaryStrong : colors.warning}
                   divider={index < Math.min(activeRules.length, 6) - 1}
-                  trailing={<Money value={minor(rule.template.lines[0]?.amountPaise)} size="title" />}
+                  trailing={
+                    rule.amountMode === 'FORMULA' ? (
+                      <Chip label="Formula" compact />
+                    ) : rule.amountMode === 'ASK' ? (
+                      <Chip label="Ask" compact />
+                    ) : (
+                      <Money value={minor(rule.template.lines[0]?.amountPaise)} size="title" />
+                    )
+                  }
                   onPress={() => router.push({ pathname: '/recurring/[id]', params: { id: rule.id } })}
                   chevron
                 />

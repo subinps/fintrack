@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -34,7 +35,7 @@ import {
   type TextSizePreset,
   type ThemeMode,
 } from '../src/design-system';
-import { alpha, radius, space, switchColors } from '../src/design-system/tokens';
+import { alpha, motion, radius, space, switchColors } from '../src/design-system/tokens';
 import { ensureAllFontPresetsLoaded } from '../src/design-system/fontLoader';
 import { selectionHaptic } from '../src/lib/haptics';
 import { formatPaise, type NumberSystem } from '../src/lib/money';
@@ -193,6 +194,7 @@ export default function SetupModulesScreen() {
   const {
     colors,
     dark,
+    reduceMotion,
     mode,
     setMode,
     accent,
@@ -240,6 +242,17 @@ export default function SetupModulesScreen() {
   const [showAiKey, setShowAiKey] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [showAllModules, setShowAllModules] = useState(false);
+  const progressAnim = useSharedValue((stepIdx + 1) / WIZARD_STEPS.length);
+
+  useEffect(() => {
+    const target = (stepIdx + 1) / WIZARD_STEPS.length;
+    progressAnim.value = reduceMotion ? target : withSpring(target, motion.navSpring);
+  }, [stepIdx, reduceMotion, progressAnim]);
+
+  const progressBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.round(progressAnim.value * 100)}%`,
+  }));
 
   useEffect(() => {
     setDraft({ ...enabledModules });
@@ -633,183 +646,185 @@ export default function SetupModulesScreen() {
         if (stepIdx > 0) goToStep(stepIdx - 1);
       }}
     >
+      <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
+        <Animated.View
+          style={[
+            styles.progressFill,
+            { backgroundColor: colors.primarySolid },
+            progressBarStyle,
+          ]}
+        />
+      </View>
       <StepProgress steps={WIZARD_STEPS} currentIndex={stepIdx} onSelectStep={goToStep} />
 
       <SubTabScene tabKey={currentStep.id} direction={stepDir} style={{ gap: space.lg }}>
         {currentStep.id === 'look' ? (
           <>
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Surface theme" hint="Tap any card to preview immediately" />
-              <View style={{ gap: space.sm }}>
-                {THEME_OPTIONS.map((option, idx) => (
-                  <StaggerView key={option.id} index={idx}>
-                    <ChoiceCard
-                      title={option.title}
-                      subtitle={option.subtitle}
-                      icon={option.icon}
-                      tone={colors.primary}
-                      selected={mode === option.id}
-                      onPress={() => setMode(option.id)}
-                      preview={
-                        <View style={styles.themeSwatchRow}>
-                          <View
-                            style={[
-                              styles.miniScreen,
-                              { backgroundColor: option.swatchBg, borderColor: colors.borderStrong },
-                            ]}
-                          >
-                            <View style={[styles.miniBar, { backgroundColor: option.swatchFg }]} />
-                            <View style={[styles.miniLine, { backgroundColor: option.swatchFg, opacity: 0.35 }]} />
-                          </View>
-                          <Text variant="caption" tone="muted">
-                            {mode === option.id ? 'Active look' : 'Tap to preview'}
-                          </Text>
-                        </View>
-                      }
-                    />
-                  </StaggerView>
-                ))}
+            {/* Anchored live preview at top so every tap below reacts immediately above the fold */}
+            <Card variant="tonal" accent={colors.primary} padding={space.md + 2} style={{ gap: space.xs }}>
+              <View style={styles.previewRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text variant="eyebrow" tone="muted">
+                    SAMPLE CARD · {density.toUpperCase()} ·{' '}
+                    {TEXT_SIZE_OPTIONS.find((t) => t.id === textSize)?.label.toUpperCase()}
+                  </Text>
+                  <Text variant="title" numberOfLines={1}>
+                    Groceries & Fresh Market
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    Paid via HDFC Savings · Today
+                  </Text>
+                </View>
+                <Money value={-142500n} size="title" signed color={colors.expense} />
               </View>
-            </View>
+            </Card>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="Language" />
-              <Card padding={space.md} style={{ gap: space.xxs }}>
-                <Text variant="label">English</Text>
-                <Text variant="caption" tone="muted">
-                  English is currently supported. Hindi and more languages are coming soon.
-                </Text>
-              </Card>
-            </View>
-
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Accent colour" hint="Highlights buttons, active tabs and charts" />
-              <Card padding={space.lg} style={{ gap: space.md }}>
-                <View style={styles.swatchGrid}>
-                  {ACCENT_PRESETS.map((preset) => {
-                    const selected = accent === preset.id;
-                    return (
-                      <Pressable
-                        key={preset.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        accessibilityLabel={`${preset.label} accent`}
-                        onPress={() => {
-                          void selectionHaptic();
-                          setAccent(preset.id as AccentId);
-                        }}
+              <SectionHeader title="Surface theme" hint="Updates live above" />
+              <View style={styles.compactGrid}>
+                {THEME_OPTIONS.map((option) => {
+                  const selected = mode === option.id;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={option.title}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setMode(option.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.themeTile,
+                        {
+                          backgroundColor: selected ? colors.primarySoft : colors.card,
+                          borderColor: selected ? colors.primary : alpha(colors.foreground, dark ? 0.1 : 0.08),
+                          borderWidth: selected ? 1.5 : 1,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <View
                         style={[
-                          styles.swatchChip,
-                          {
-                            backgroundColor: selected ? colors.primarySoft : colors.surface,
-                            borderColor: selected ? colors.primary : colors.border,
-                          },
+                          styles.miniScreen,
+                          { backgroundColor: option.swatchBg, borderColor: colors.borderStrong },
                         ]}
                       >
-                        <View style={[styles.swatchDot, { backgroundColor: preset.swatch }]}>
-                          {selected ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
-                        </View>
-                        <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
-                          {preset.label}
+                        <View style={[styles.miniBar, { backgroundColor: option.swatchFg }]} />
+                        <View style={[styles.miniLine, { backgroundColor: option.swatchFg, opacity: 0.35 }]} />
+                      </View>
+                      <View style={styles.tileLabelRow}>
+                        <Text
+                          variant="label"
+                          weight={selected ? '700' : '600'}
+                          color={selected ? colors.primaryStrong : colors.foreground}
+                          numberOfLines={1}
+                          style={{ flex: 1 }}
+                        >
+                          {option.title}
                         </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </Card>
-            </View>
-
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Layout density" hint="Watch card spacing adjust live" />
-              <View style={{ gap: space.sm }}>
-                {DENSITY_OPTIONS.map((option, idx) => (
-                  <StaggerView key={option.id} index={idx}>
-                    <ChoiceCard
-                      title={option.title}
-                      subtitle={option.subtitle}
-                      badge={option.badge}
-                      icon={option.icon}
-                      tone={colors.primary}
-                      selected={density === option.id}
-                      onPress={() => setDensity(option.id)}
-                    />
-                  </StaggerView>
-                ))}
+                        {selected ? <Ionicons name="checkmark-circle" size={16} color={colors.primary} /> : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="Text size" hint="Scales figures and labels proportionally" />
-              <View style={{ gap: space.sm }}>
-                {TEXT_SIZE_CARDS.map((option, idx) => (
-                  <StaggerView key={option.id} index={idx + 2}>
-                    <ChoiceCard
-                      title={option.title}
-                      subtitle={option.subtitle}
-                      icon={option.icon}
-                      tone={colors.investments}
-                      selected={textSize === option.id}
-                      onPress={() => setTextSize(option.id)}
-                      trailing={
-                        <View style={styles.sizeTrailing}>
-                          <Text
-                            variant="body"
-                            weight="700"
-                            color={textSize === option.id ? colors.investments : colors.mutedForeground}
-                            style={{ fontSize: option.sampleSize, lineHeight: option.sampleSize + 5 }}
-                          >
-                            Aa
-                          </Text>
-                          <Ionicons
-                            name={textSize === option.id ? 'checkmark-circle' : 'ellipse-outline'}
-                            size={22}
-                            color={textSize === option.id ? colors.investments : colors.borderStrong}
-                          />
-                        </View>
-                      }
-                    />
-                  </StaggerView>
-                ))}
-              </View>
-            </View>
-
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Font family" />
+              <SectionHeader title="Accent colour" />
               <ChipRow contentContainerStyle={{ gap: space.xs }}>
-                {FONT_PRESETS.map((entry) => (
-                  <Chip
-                    key={entry.id}
-                    label={entry.label}
-                    labelFontFamily={entry.set.semibold}
-                    compact
-                    selected={fontPreset === entry.id}
-                    onPress={() => {
-                      void ensureAllFontPresetsLoaded();
-                      setFontPreset(entry.id);
-                    }}
-                  />
-                ))}
+                {ACCENT_PRESETS.map((preset) => {
+                  const selected = accent === preset.id;
+                  return (
+                    <Pressable
+                      key={preset.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`${preset.label} accent`}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setAccent(preset.id as AccentId);
+                      }}
+                      style={[
+                        styles.swatchChip,
+                        {
+                          backgroundColor: selected ? colors.primarySoft : colors.card,
+                          borderColor: selected ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.swatchDot, { backgroundColor: preset.swatch }]}>
+                        {selected ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
+                      </View>
+                      <Text variant="label" color={selected ? colors.primaryStrong : colors.foreground}>
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </ChipRow>
             </View>
 
-            <View style={{ gap: space.sm }}>
-              <SectionHeader title="Live preview" hint="Updates instantly with your choices above" />
-              <Card variant="tonal" accent={colors.primary} style={{ gap: space.sm }}>
-                <View style={styles.previewRow}>
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text variant="eyebrow" tone="muted">
-                      SAMPLE CARD · {density.toUpperCase()} ·{' '}
-                      {TEXT_SIZE_OPTIONS.find((t) => t.id === textSize)?.label.toUpperCase()}
-                    </Text>
-                    <Text variant="title">Groceries & Fresh Market</Text>
-                    <Text variant="caption" tone="muted">
-                      Paid via HDFC Savings · Today
-                    </Text>
-                  </View>
-                  <Money value={-142500n} size="title" signed color={colors.expense} />
-                </View>
-              </Card>
-            </View>
+            <Card padding={space.md + 2} style={{ gap: space.md }}>
+              <View style={{ gap: space.xs }}>
+                <Text variant="caption" tone="muted">
+                  Layout density
+                </Text>
+                <SegmentedControl<DensityMode>
+                  dense
+                  value={density}
+                  onChange={setDensity}
+                  accessibilityLabel="Layout density"
+                  options={[
+                    { value: 'comfortable', label: 'Comfortable' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                />
+              </View>
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="caption" tone="muted">
+                  Text size
+                </Text>
+                <SegmentedControl<TextSizePreset>
+                  dense
+                  value={textSize}
+                  onChange={setTextSize}
+                  accessibilityLabel="Text size"
+                  options={[
+                    { value: 'compact', label: 'Small' },
+                    { value: 'standard', label: 'Default' },
+                    { value: 'large', label: 'Large text' },
+                  ]}
+                />
+              </View>
+
+              <View style={{ gap: space.xs }}>
+                <Text variant="caption" tone="muted">
+                  Font family
+                </Text>
+                <ChipRow contentContainerStyle={{ gap: space.xs }}>
+                  {FONT_PRESETS.map((entry) => (
+                    <Chip
+                      key={entry.id}
+                      label={entry.label}
+                      labelFontFamily={entry.set.semibold}
+                      compact
+                      selected={fontPreset === entry.id}
+                      onPress={() => {
+                        void ensureAllFontPresetsLoaded();
+                        setFontPreset(entry.id);
+                      }}
+                    />
+                  ))}
+                </ChipRow>
+              </View>
+            </Card>
+
+            <Text variant="caption" tone="muted" style={{ paddingHorizontal: space.xs }}>
+              Language: English. Hindi and more languages are coming soon.
+            </Text>
           </>
         ) : currentStep.id === 'features' ? (
           <>
@@ -849,34 +864,47 @@ export default function SetupModulesScreen() {
             </View>
 
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="Individual modules" hint={`${enabledCount} of ${MODULES_META.length} active`} />
-              <View style={{ gap: space.sm }}>
-                {MODULES_META.map((mod, idx) => {
-                  const on = draft[mod.id];
-                  const tone = colors[mod.toneKey];
-                  return (
-                    <StaggerView key={mod.id} index={idx}>
-                      <ChoiceCard
-                        title={mod.title}
-                        subtitle={mod.subtitle}
-                        meta={mod.includes}
-                        icon={mod.icon}
-                        tone={tone}
-                        selected={on}
-                        onPress={() => toggleModule(mod.id, !on)}
-                        trailing={
-                          <Switch
-                            accessibilityLabel={`${mod.title} module`}
-                            value={on}
-                            onValueChange={(next) => toggleModule(mod.id, next)}
-                            {...switchColors(colors, dark, on)}
-                          />
-                        }
-                      />
-                    </StaggerView>
-                  );
-                })}
-              </View>
+              <SectionHeader
+                title="Individual modules"
+                hint={`${enabledCount} of ${MODULES_META.length} active`}
+                action={
+                  <Chip
+                    label={showAllModules ? 'Hide list' : 'Customize'}
+                    compact
+                    selected={showAllModules}
+                    onPress={() => setShowAllModules((v) => !v)}
+                  />
+                }
+              />
+              {showAllModules ? (
+                <View style={{ gap: space.sm }}>
+                  {MODULES_META.map((mod, idx) => {
+                    const on = draft[mod.id];
+                    const tone = colors[mod.toneKey];
+                    return (
+                      <StaggerView key={mod.id} index={idx}>
+                        <ChoiceCard
+                          title={mod.title}
+                          subtitle={mod.subtitle}
+                          meta={mod.includes}
+                          icon={mod.icon}
+                          tone={tone}
+                          selected={on}
+                          onPress={() => toggleModule(mod.id, !on)}
+                          trailing={
+                            <Switch
+                              accessibilityLabel={`${mod.title} module`}
+                              value={on}
+                              onValueChange={(next) => toggleModule(mod.id, next)}
+                              {...switchColors(colors, dark, on)}
+                            />
+                          }
+                        />
+                      </StaggerView>
+                    );
+                  })}
+                </View>
+              ) : null}
             </View>
 
             <View style={{ gap: space.sm }}>
@@ -1102,21 +1130,52 @@ export default function SetupModulesScreen() {
         ) : (
           <>
             <View style={{ gap: space.sm }}>
-              <SectionHeader title="Start screen" hint="Where fynd.money opens when you launch it" />
-              <View style={{ gap: space.sm }}>
-                {START_TABS.filter((entry) => entry.id !== 'plan' || draft.budgets).map((entry, idx) => {
+              <SectionHeader title="Start screen" hint="Where fynd.money opens on launch" />
+              <View style={styles.compactGrid}>
+                {START_TABS.filter((entry) => entry.id !== 'plan' || draft.budgets).map((entry) => {
                   const meta = START_TAB_META[entry.id];
+                  const selected = startTab === entry.id;
                   return (
-                    <StaggerView key={entry.id} index={idx}>
-                      <ChoiceCard
-                        title={entry.label}
-                        subtitle={meta.subtitle}
-                        icon={meta.icon}
-                        tone={colors.primary}
-                        selected={startTab === entry.id}
-                        onPress={() => setStartTab(entry.id)}
-                      />
-                    </StaggerView>
+                    <Pressable
+                      key={entry.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={entry.label}
+                      onPress={() => {
+                        void selectionHaptic();
+                        setStartTab(entry.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.themeTile,
+                        {
+                          backgroundColor: selected ? colors.primarySoft : colors.card,
+                          borderColor: selected ? colors.primary : alpha(colors.foreground, dark ? 0.1 : 0.08),
+                          borderWidth: selected ? 1.5 : 1,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={styles.tileLabelRow}>
+                        <Ionicons
+                          name={meta.icon}
+                          size={18}
+                          color={selected ? colors.primaryStrong : colors.mutedForeground}
+                        />
+                        <Text
+                          variant="label"
+                          weight={selected ? '700' : '600'}
+                          color={selected ? colors.primaryStrong : colors.foreground}
+                          numberOfLines={1}
+                          style={{ flex: 1 }}
+                        >
+                          {entry.label}
+                        </Text>
+                        {selected ? <Ionicons name="checkmark-circle" size={16} color={colors.primary} /> : null}
+                      </View>
+                      <Text variant="caption" tone="muted" numberOfLines={2}>
+                        {meta.subtitle}
+                      </Text>
+                    </Pressable>
                   );
                 })}
               </View>
@@ -1295,6 +1354,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingTop: space.sm,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(128,128,128,0.2)',
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+  },
+  compactGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  themeTile: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    padding: space.md,
+    gap: space.xs + 2,
+    minHeight: 72,
+    justifyContent: 'space-between',
+  },
+  tileLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
   },
 });

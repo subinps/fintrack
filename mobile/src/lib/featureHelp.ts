@@ -146,15 +146,16 @@ export const FEATURE_HELP = {
     ],
   },
   aiEngineModes: {
-    title: 'Cloud API vs On-Device AI',
+    title: 'AI Providers & API Keys',
     guideId: 'ai-assistant',
     summary:
-      'Pick how fynd.money AI thinks. Cloud API keys sync AES-256-GCM encrypted across your devices.',
+      'Connect your own AI provider API key for chat, receipt scanning, and alert drafting. Keys sync AES-256-GCM encrypted across your devices.',
     bullets: [
-      'Cloud API (BYOK): Google Gemini (recommended default) first, OpenRouter second, NVIDIA NIM, OpenAI, Claude, Groq, DeepSeek, or Ollama with expandable Error details if a request fails.',
-      'On-Device Local AI: Downloads a compact GGUF model onto your phone so AI chat and alert parsing work completely offline (requires a compiled 64-bit APK/IPA build).',
+      'Google Gemini (recommended default) is listed first, followed by OpenRouter, NVIDIA NIM, OpenAI, Claude, and custom OpenAI-compatible endpoints.',
+      'OpenRouter supports free auto-routed models (openrouter/free) for both chat and receipt images with no Base URL needed.',
+      'If a request fails, tap Error details inside the chat bubble to inspect the provider, model, HTTP status, and server message.',
     ],
-    tip: 'Google Gemini (free AI Studio key) or OpenRouter works cleanly for receipts and chat. Use Local AI when you want zero external API calls.',
+    tip: 'Google Gemini (free AI Studio key) or OpenRouter works cleanly for receipts and chat.',
   },
   aiSafetyRules: {
     title: 'AI safety & draft mode',

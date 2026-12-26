@@ -23,6 +23,7 @@ import { space } from '../../src/design-system/tokens';
 import {
   useDeleteRecurringRule,
   useRecurringAction,
+  useRecurringEstimate,
   useRecurringOccurrences,
   useRecurringRules,
   useUpdateRecurringRule,
@@ -62,6 +63,21 @@ export default function RecurringRuleDetailScreen() {
   const rule = useMemo(
     () => (rulesQuery.data?.data ?? []).find((r) => String(r.id) === String(id)) ?? null,
     [rulesQuery.data?.data, id],
+  );
+  const estimateQuery = useRecurringEstimate(
+    rule && rule.amountMode === 'FORMULA' && rule.formula
+      ? {
+          template: rule.template,
+          amountMode: 'FORMULA',
+          formula: rule.formula,
+          allocation: rule.allocation ?? null,
+          rrule: rule.rrule,
+          startDate: rule.startDate,
+          endDate: rule.endDate,
+          dueDate: rule.nextRunAt,
+          timezone: rule.timezone,
+        }
+      : null,
   );
   const accountById = useMemo(
     () => new Map((accountsQuery.data ?? []).map((acc) => [acc.id, acc])),
@@ -118,10 +134,24 @@ export default function RecurringRuleDetailScreen() {
     );
   }
 
-  const primaryAmount = minor(
-    rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n)?.amountPaise ??
-      rule.template.lines[0]?.amountPaise,
-  );
+  const isFormula = rule.amountMode === 'FORMULA';
+  const isAsk = rule.amountMode === 'ASK';
+  const formulaLabel = isFormula
+    ? rule.formula?.kind === 'PERCENT_OF_BALANCE'
+      ? `${rule.formula.percent}% of balance`
+      : rule.formula?.kind === 'INTEREST_ON_BALANCE'
+        ? `${rule.formula.annualRatePercent}% p.a. interest`
+        : 'Computed by formula'
+    : null;
+  const estimateTotal = estimateQuery.data ? minor(estimateQuery.data.totalPaise) : null;
+  const primaryAmount = isFormula
+    ? estimateTotal
+    : isAsk
+      ? null
+      : minor(
+          rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n)?.amountPaise ??
+            rule.template.lines[0]?.amountPaise,
+        );
   const nextDateLabel = new Date(rule.nextRunAt).toLocaleDateString(locale, {
     weekday: 'short',
     day: 'numeric',
@@ -159,9 +189,20 @@ export default function RecurringRuleDetailScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
           <View style={{ gap: 2 }}>
             <Text variant="eyebrow" tone="muted">
-              SCHEDULED AMOUNT
+              {isFormula ? 'ESTIMATED AMOUNT' : isAsk ? 'VARIABLE AMOUNT' : 'SCHEDULED AMOUNT'}
             </Text>
-            <Money value={primaryAmount < 0n ? -primaryAmount : primaryAmount} size="display" />
+            {primaryAmount !== null ? (
+              <Money value={primaryAmount < 0n ? -primaryAmount : primaryAmount} size="display" />
+            ) : (
+              <Text variant="h2">
+                {isFormula ? (estimateQuery.isLoading ? 'Calculating…' : formulaLabel ?? 'Formula') : 'Entered at run'}
+              </Text>
+            )}
+            {isFormula && formulaLabel && primaryAmount !== null ? (
+              <Text variant="caption" tone="muted">
+                {formulaLabel}
+              </Text>
+            ) : null}
           </View>
           <Chip
             label={rule.isActive ? 'Active' : 'Paused'}
@@ -196,7 +237,17 @@ export default function RecurringRuleDetailScreen() {
                 iconTone={amt >= 0n ? colors.income : colors.expense}
                 divider={index < rule.template.lines.length - 1}
                 trailing={
-                  <Money value={amt < 0n ? -amt : amt} size="body" />
+                  isFormula ? (
+                    <Text variant="caption" tone="muted">
+                      Formula
+                    </Text>
+                  ) : isAsk ? (
+                    <Text variant="caption" tone="muted">
+                      Ask
+                    </Text>
+                  ) : (
+                    <Money value={amt < 0n ? -amt : amt} size="body" />
+                  )
                 }
               />
             );

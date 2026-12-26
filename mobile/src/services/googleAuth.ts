@@ -12,6 +12,28 @@ const GOOGLE_PKCE_TTL_MS = 10 * 60 * 1000;
 
 let inMemoryPendingPkce: { verifier: string; createdAt: number } | null = null;
 const exchangeInFlight = new Map<string, Promise<GoogleSessionResult>>();
+const exchangeCompleted = new Map<string, { result: GoogleSessionResult; expiresAt: number }>();
+
+export function formatGoogleAuthError(code: string): string {
+  switch (code) {
+    case 'email_not_verified':
+      return 'Your Google account email is not verified.';
+    case 'signup_disabled':
+      return 'New registrations are currently disabled on this server.';
+    case 'account_suspended':
+      return 'This account is suspended. Contact the server administrator if you believe this is a mistake.';
+    case 'access_denied':
+      return 'Google sign-in was cancelled.';
+    case 'token_exchange_failed':
+    case 'missing_access_token':
+    case 'profile_fetch_failed':
+      return 'Could not verify your Google account with Google. Please try again.';
+    case 'server_error':
+      return 'The server encountered an error during Google sign-in. Please try again.';
+    default:
+      return `Google sign-in did not finish (${code}).`;
+  }
+}
 
 async function savePendingGooglePkceVerifier(verifier: string): Promise<void> {
   const record = { verifier, createdAt: Date.now() };
@@ -244,13 +266,7 @@ export async function signInWithGoogleBrowser(): Promise<GoogleSessionResult> {
   const errCode = queryParam(authResult.url, 'error');
   if (errCode) {
     await clearPendingGooglePkceVerifier();
-    throw new Error(
-      errCode === 'email_not_verified'
-        ? 'Your Google account email is not verified.'
-        : errCode === 'signup_disabled'
-          ? 'New registrations are disabled on this server.'
-          : `Google sign-in did not finish (${errCode}).`,
-    );
+    throw new Error(formatGoogleAuthError(errCode));
   }
 
   const exchange = queryParam(authResult.url, 'exchange');
@@ -265,6 +281,10 @@ export async function exchangeGoogleCode(
   exchange: string,
   codeVerifier?: string,
 ): Promise<GoogleSessionResult> {
+  const cached = exchangeCompleted.get(exchange);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.result;
+  }
   const existing = exchangeInFlight.get(exchange);
   if (existing) {
     return existing;
@@ -280,6 +300,7 @@ export async function exchangeGoogleCode(
       throw new Error('Invalid session payload returned after Google sign-in.');
     }
     await clearPendingGooglePkceVerifier();
+    exchangeCompleted.set(exchange, { result: res.data, expiresAt: Date.now() + 30_000 });
     return res.data;
   })();
 

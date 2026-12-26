@@ -659,6 +659,9 @@ router.get('/google/callback', async (req, res) => {
         }
 
         const user = await findOrCreateGoogleUser(profile.email, profile.name, profile.sub, decodedState.timezone);
+        if (user.status !== 'ACTIVE') {
+            return res.redirect(withQuery({ error: 'account_suspended' }));
+        }
         if (user.isVerified && Date.now() - new Date(user.createdAt).getTime() < 60_000) {
             await maybeBootstrapAdmin(user.id, user.email, req);
         }

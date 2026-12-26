@@ -97,6 +97,8 @@ function classifyRule(
 }
 
 function primaryRuleAmountPaise(rule: RecurringRule): bigint {
+  // Formula and ask-amount rules store placeholder 100-paise (Rs 1) template lines.
+  if (rule.amountMode === 'FORMULA' || rule.amountMode === 'ASK') return 0n;
   const positive = rule.template.lines.find((line) => BigInt(line.amountPaise) > 0n);
   const raw = minor(positive?.amountPaise ?? rule.template.lines[0]?.amountPaise);
   return raw < 0n ? -raw : raw;
@@ -608,6 +610,8 @@ export default function RecurringScreen() {
                         trailing={
                           rule.amountMode === 'FORMULA' ? (
                             <Chip label="Formula" compact />
+                          ) : rule.amountMode === 'ASK' ? (
+                            <Chip label="Ask amount" compact />
                           ) : (
                             <Money
                               value={signedAmount}

@@ -92,8 +92,8 @@ describe('Interactive 3-step optional initial setup wizard', () => {
     expect(utils.getByText(/Optional · Step 1 of 3/)).toBeTruthy();
     expect(utils.getByText(/Hindi and more languages are coming soon/)).toBeTruthy();
     fireEvent.press(utils.getByRole('button', { name: 'Light' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Compact' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Large text' }));
+    fireEvent.press(utils.getByRole('tab', { name: 'Compact' }));
+    fireEvent.press(utils.getByRole('tab', { name: 'Large text' }));
     await waitFor(() => {
       expect(utils.getTheme().mode).toBe('light');
       expect(utils.getTheme().density).toBe('compact');
