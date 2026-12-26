@@ -778,7 +778,12 @@ const DayHeaderRow = React.memo(function DayHeaderRow({
   const { colors, currency, locale, textScale } = useTheme();
   const largeFont = effectiveFontScale(textScale) >= 1.5;
   return (
-    <View style={styles.dayHeader}>
+    <View
+      style={[
+        styles.dayHeader,
+        largeFont ? { flexDirection: 'column', alignItems: 'flex-start', gap: 2 } : null,
+      ]}
+    >
       <View style={styles.dayLeft}>
         <Text variant="eyebrow" tone="muted" style={{ letterSpacing: 0.7 }}>
           {label}
@@ -792,7 +797,10 @@ const DayHeaderRow = React.memo(function DayHeaderRow({
       <Text
         variant="caption"
         tabular
-        color={total > 0n ? colors.income : total < 0n ? colors.mutedForeground : colors.mutedForeground}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        color={total > 0n ? colors.income : colors.mutedForeground}
       >
         {formatPaise(total, { currency, locale, signed: true })}
       </Text>

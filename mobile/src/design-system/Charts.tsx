@@ -1081,8 +1081,9 @@ const styles = StyleSheet.create({
   },
   ringsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
+    justifyContent: 'space-around',
     gap: space.sm,
   },
   ringCell: {

@@ -317,7 +317,7 @@ export function AutomationEditorSheet({
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ flexDirection: 'row', gap: space.xs }}
+              contentContainerStyle={{ flexDirection: 'row', gap: space.xs, paddingRight: space.xl }}
             >
               {CRON_PRESETS.map((preset) => (
                 <Chip

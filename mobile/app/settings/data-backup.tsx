@@ -412,6 +412,30 @@ export default function DataBackupSettingsScreen() {
         onClose={() => setShowResetSheet(false)}
         title="Reset all financial data"
         description={`Deletes every account, transaction, budget, goal, and split group while keeping your login active. Verify with ${hasPassword ? (emailOtpAvailable ? 'your password or an email OTP' : 'your password') : 'an email OTP'}.`}
+        footer={
+          <View style={{ gap: space.xs }}>
+            {(resetAuthMethod === 'password' && hasPassword) || resetChallengeToken ? (
+              <Button
+                label={resetData.isPending ? 'Resetting…' : 'Reset all financial data'}
+                variant="danger"
+                fullWidth
+                loading={resetData.isPending}
+                disabled={
+                  resetData.isPending ||
+                  (resetAuthMethod === 'password' ? !resetPassword.trim() : !resetChallengeToken || resetOtp.length !== 6)
+                }
+                onPress={() => void handleConfirmResetData()}
+              />
+            ) : null}
+            <Button
+              label="Cancel"
+              variant="ghost"
+              fullWidth
+              disabled={resetData.isPending}
+              onPress={() => setShowResetSheet(false)}
+            />
+          </View>
+        }
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
           <SensitiveActionAuthFields
@@ -438,14 +462,11 @@ export default function DataBackupSettingsScreen() {
             error={resetError}
             sendingOtp={sendResetOtp.isPending}
             onSendOtp={() => void handleSendResetOtp()}
-            submitLabel={resetData.isPending ? 'Resetting…' : 'Reset all financial data'}
-            submitLoading={resetData.isPending}
             submitDisabled={
               resetData.isPending ||
               (resetAuthMethod === 'password' ? !resetPassword.trim() : !resetChallengeToken || resetOtp.length !== 6)
             }
-            onSubmit={() => void handleConfirmResetData()}
-            onCancel={() => setShowResetSheet(false)}
+            submitLoading={resetData.isPending}
           />
         </View>
       </Sheet>
@@ -455,6 +476,30 @@ export default function DataBackupSettingsScreen() {
         onClose={() => setShowDeleteSheet(false)}
         title="Delete account permanently"
         description={`Permanently deletes your login, sessions, accounts, and every transaction. This cannot be undone. Export a backup first if you want to keep a copy. Verify with ${hasPassword ? (emailOtpAvailable ? 'your password or an email OTP' : 'your password') : `an email OTP sent to ${user?.email ?? 'your email'}`}.`}
+        footer={
+          <View style={{ gap: space.xs }}>
+            {(deleteAuthMethod === 'password' && hasPassword) || deleteChallengeToken ? (
+              <Button
+                label={deleteUser.isPending ? 'Deleting…' : 'Delete account permanently'}
+                variant="danger"
+                fullWidth
+                loading={deleteUser.isPending}
+                disabled={
+                  deleteUser.isPending ||
+                  (deleteAuthMethod === 'password' ? !deletePassword.trim() : !deleteChallengeToken || deleteOtp.length !== 6)
+                }
+                onPress={() => void handleConfirmDeleteAccount()}
+              />
+            ) : null}
+            <Button
+              label="Cancel"
+              variant="ghost"
+              fullWidth
+              disabled={deleteUser.isPending}
+              onPress={() => setShowDeleteSheet(false)}
+            />
+          </View>
+        }
       >
         <View style={{ gap: space.md, paddingBottom: space.xl }}>
           <SensitiveActionAuthFields
@@ -481,14 +526,11 @@ export default function DataBackupSettingsScreen() {
             error={deleteError}
             sendingOtp={sendDeleteOtp.isPending}
             onSendOtp={() => void handleSendDeleteOtp()}
-            submitLabel={deleteUser.isPending ? 'Deleting…' : 'Delete account permanently'}
-            submitLoading={deleteUser.isPending}
             submitDisabled={
               deleteUser.isPending ||
               (deleteAuthMethod === 'password' ? !deletePassword.trim() : !deleteChallengeToken || deleteOtp.length !== 6)
             }
-            onSubmit={() => void handleConfirmDeleteAccount()}
-            onCancel={() => setShowDeleteSheet(false)}
+            submitLoading={deleteUser.isPending}
           />
         </View>
       </Sheet>
@@ -511,11 +553,8 @@ function SensitiveActionAuthFields({
   error,
   sendingOtp,
   onSendOtp,
-  submitLabel,
   submitLoading,
   submitDisabled,
-  onSubmit,
-  onCancel,
 }: {
   hasPassword: boolean;
   emailOtpAvailable?: boolean;
@@ -531,11 +570,8 @@ function SensitiveActionAuthFields({
   error: string | null;
   sendingOtp: boolean;
   onSendOtp: () => void;
-  submitLabel: string;
   submitLoading: boolean;
   submitDisabled: boolean;
-  onSubmit: () => void;
-  onCancel: () => void;
 }) {
   const { colors } = useTheme();
   return (
@@ -574,15 +610,6 @@ function SensitiveActionAuthFields({
               Enter your password to continue.
             </Text>
           ) : null}
-          <Button
-            label={submitLabel}
-            variant="danger"
-            fullWidth
-            loading={submitLoading}
-            disabled={submitDisabled}
-            onPress={onSubmit}
-          />
-          <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
         </>
       ) : (
         <>
@@ -620,23 +647,11 @@ function SensitiveActionAuthFields({
                   Enter the 6-digit code sent to your email to continue.
                 </Text>
               ) : null}
-              <Button
-                label={submitLabel}
-                variant="danger"
-                fullWidth
-                loading={submitLoading}
-                disabled={submitDisabled}
-                onPress={onSubmit}
-              />
-              <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
             </>
           ) : error ? (
             <Text variant="caption" color={colors.expense}>
               {error}
             </Text>
-          ) : null}
-          {!challengeToken ? (
-            <Button label="Cancel" variant="ghost" fullWidth disabled={submitLoading} onPress={onCancel} />
           ) : null}
         </>
       )}
