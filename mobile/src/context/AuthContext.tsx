@@ -143,7 +143,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       router.replace('/auth/welcome');
     } else if (user && inAuthGroup) {
       void (async () => {
-        const onboarded = await SecureStore.getItemAsync('modules_onboarded');
+        const [userOnboarded, legacyOnboarded] = await Promise.all([
+          SecureStore.getItemAsync(`modules_onboarded_${user.id}`),
+          SecureStore.getItemAsync('modules_onboarded'),
+        ]);
+        const onboarded = userOnboarded ?? legacyOnboarded;
         if (onboarded !== '1') {
           router.replace('/setup-modules');
           return;
@@ -250,6 +254,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await setTokens(accessToken, refreshToken);
     await SecureStore.setItemAsync('user', JSON.stringify(newUser));
     await SecureStore.setItemAsync('app_mode', 'server');
+    if (newUser?.id) {
+      const userDone = await SecureStore.getItemAsync(`modules_onboarded_${newUser.id}`);
+      if (userDone === '1') {
+        await SecureStore.setItemAsync('modules_onboarded', '1');
+      } else {
+        await SecureStore.deleteItemAsync('modules_onboarded');
+      }
+    }
     if (offerMigration) {
       await SecureStore.setItemAsync('pending_local_migration', '1');
       setLocalMigrationOffer(true);
@@ -322,6 +334,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const wasLocal = token === 'local-token';
+    await SecureStore.deleteItemAsync('modules_onboarded').catch(() => undefined);
     await clearClientSessionAndCache(queryClient, {
       wipePreferences: clearCache,
       clearAiSecrets: clearCache || !wasLocal,

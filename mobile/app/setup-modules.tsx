@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Switch, View } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -511,6 +512,15 @@ export default function SetupModulesScreen() {
   const finishSetup = (modulesToApply: EnabledModules = draft, skipped = false) => {
     void selectionHaptic();
     applyModulesSelection(modulesToApply, true);
+    void SecureStore.getItemAsync('user')
+      .then((raw) => {
+        const parsed = raw ? (JSON.parse(raw) as { id?: string | number }) : null;
+        if (parsed?.id != null) {
+          return SecureStore.setItemAsync(`modules_onboarded_${parsed.id}`, '1');
+        }
+        return undefined;
+      })
+      .catch(() => undefined);
     const resolvedStart: StartTab = !modulesToApply.budgets && startTab === 'plan' ? 'index' : startTab;
     if (skipped) {
       snackbar.show({
