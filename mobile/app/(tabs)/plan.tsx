@@ -271,7 +271,12 @@ function PlanScreenContent() {
         <View style={styles.heroHead}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
             <Text variant="eyebrow" tone="muted">
-              {minor(safe.data?.safeToSpendPaise) < 0n ? 'OVER BUDGET BY' : 'SAFE TO SPEND'}
+              {(() => {
+                const safeVal = minor(safe.data?.safeToSpendPaise);
+                const reserved = minor(safe.data?.reservedBudgetPaise);
+                if (safeVal >= 0n) return 'SAFE TO SPEND';
+                return reserved < 0n ? 'OVER BUDGET BY' : 'CASH SHORTFALL';
+              })()}
             </Text>
             <InfoButton topic="safeToSpend" size="xs" />
           </View>
@@ -284,16 +289,31 @@ function PlanScreenContent() {
           />
         </View>
         <View style={{ gap: space.xs + 2 }}>
-          {minor(safe.data?.safeToSpendPaise) < 0n ? (
-            <>
-              <Money value={-minor(safe.data?.safeToSpendPaise)} size="display" tone="expense" animate />
-              <Text variant="label" tone="muted">
-                {privacy
-                  ? 'Hidden while privacy mode is on'
-                  : `Budgets left (${fmt(minor(safe.data?.reservedBudgetPaise))}), upcoming bills (${fmt(minor(safe.data?.upcomingBillsPaise))}) and card dues (${fmt(minor(safe.data?.debtDuesPaise))}) exceed liquid cash (${fmt(minor(safe.data?.liquidPaise))}).`}
-              </Text>
-            </>
-          ) : (
+          {minor(safe.data?.safeToSpendPaise) < 0n ? (() => {
+            const safeVal = minor(safe.data?.safeToSpendPaise);
+            const reserved = minor(safe.data?.reservedBudgetPaise);
+            const liquid = minor(safe.data?.liquidPaise);
+            const bills = minor(safe.data?.upcomingBillsPaise);
+            const dues = minor(safe.data?.debtDuesPaise);
+            const isOverBudget = reserved < 0n;
+            return (
+              <>
+                <Money
+                  value={-safeVal}
+                  size="display"
+                  color={isOverBudget ? colors.expense : colors.warning}
+                  animate
+                />
+                <Text variant="label" tone="muted">
+                  {privacy
+                    ? 'Hidden while privacy mode is on'
+                    : isOverBudget
+                      ? `Budgets left (${fmt(reserved)}), upcoming bills (${fmt(bills)}) and card dues (${fmt(dues)}) exceed liquid cash (${fmt(liquid)}).`
+                      : `Your budgets still have ${fmt(reserved)} left, but recorded cash (${fmt(liquid)}) is lower than what is planned. Add an opening balance or deposit in Accounts to fix this.`}
+                </Text>
+              </>
+            );
+          })() : (
             <>
               <Money value={minor(safe.data?.safeToSpendPaise)} size="display" animate />
               <Text variant="label" tone="muted">
@@ -303,11 +323,6 @@ function PlanScreenContent() {
               </Text>
             </>
           )}
-          {!privacy && minor(safe.data?.liquidPaise) < 0n ? (
-            <Text variant="caption" color={colors.warning}>
-              Liquid cash is negative because spending exceeds recorded opening balances or deposits.
-            </Text>
-          ) : null}
         </View>
         <View style={[styles.statGrid, largeFont ? { flexDirection: 'column' } : null]}>
           {[
@@ -626,9 +641,11 @@ function PlanScreenContent() {
                             : 0
                         }
                         tone={
-                          minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise)
-                            ? colors.expense
-                            : colors.primary
+                          minor(activePlan.totalTargetPaise) === 0n
+                            ? colors.mutedForeground
+                            : minor(activePlan.totalSpentPaise) > minor(activePlan.totalTargetPaise)
+                              ? colors.expense
+                              : colors.primary
                         }
                         height={10}
                       />
@@ -679,11 +696,17 @@ function PlanScreenContent() {
                         <Text variant="caption" tone="muted" numberOfLines={1}>
                           Remaining
                         </Text>
-                        <Money
-                          value={minor(activePlan.totalRemainingPaise)}
-                          size="body"
-                          color={minor(activePlan.totalRemainingPaise) < 0n ? colors.expense : colors.income}
-                        />
+                        {minor(activePlan.totalTargetPaise) === 0n ? (
+                          <Text variant="caption" tone="muted">
+                            No limit set
+                          </Text>
+                        ) : (
+                          <Money
+                            value={minor(activePlan.totalRemainingPaise)}
+                            size="body"
+                            color={minor(activePlan.totalRemainingPaise) < 0n ? colors.expense : colors.income}
+                          />
+                        )}
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
