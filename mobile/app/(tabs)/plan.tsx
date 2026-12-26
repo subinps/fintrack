@@ -483,18 +483,18 @@ function PlanScreenContent() {
                 <View style={{ gap: space.sm }}>
                   <View style={{ gap: 2 }}>
                     <Text variant="label" weight="600">
-                      Budget plan (Monthly / Household / Trip)
+                      Income plan (like slicing a pie)
                     </Text>
                     <Text variant="caption" tone="muted">
-                      Your main spending map. Split income by percentage or fixed limits across categories with alerts at 50%, 80%, and 100%.
+                      Take your whole monthly salary and divide it into buckets (e.g. 50% Needs, 30% Wants, 20% Savings). Best if you want to plan your full month.
                     </Text>
                   </View>
                   <View style={{ gap: 2 }}>
                     <Text variant="label" weight="600">
-                      Envelopes (Rollover jars)
+                      Spending jar / Envelope (like a cash envelope)
                     </Text>
                     <Text variant="caption" tone="muted">
-                      Standalone jars for specific limits (like Dining or Travel). Unspent money automatically carries into next month.
+                      Put a fixed amount (say ₹5,000) in a jar for Dining or Travel. When it hits ₹0, stop spending. Unspent money stays in the jar for next month.
                     </Text>
                   </View>
                   <Text variant="caption" color={colors.primaryStrong}>
@@ -526,7 +526,7 @@ function PlanScreenContent() {
                   ))}
                 </View>
               ) : null}
-              {activePlan ? (
+              {activePlan && !(minor(activePlan.totalTargetPaise) === 0n && envelopeBudgets.length > 0) ? (
                 <View style={{ gap: space.lg }}>
                   {activePlan.warnings
                     .filter((w) => !w.acknowledgedAt && !dismissedWarningIds.has(w.id))
@@ -886,13 +886,13 @@ function PlanScreenContent() {
               {/* Classic Envelope / Category Budgets */}
               {envelopeBudgets.length > 0 ? (
                 <View style={{ gap: space.md }}>
-                  {activePlan ? (
+                  {activePlan && !(minor(activePlan.totalTargetPaise) === 0n && envelopeBudgets.length > 0) ? (
                     <SectionHeader
-                      title="Category envelopes"
+                      title="Spending jars (envelopes)"
                       icon="wallet-outline"
                       iconTone={colors.investments}
                       info="budgetPlans"
-                      action={<Chip label="+ Envelope" compact onPress={() => setBudgetSheetOpen(true)} />}
+                      action={<Chip label="+ Jar" compact onPress={() => setBudgetSheetOpen(true)} />}
                     />
                   ) : null}
                   {envelopeBudgets.map((budget) => (

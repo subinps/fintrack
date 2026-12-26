@@ -1316,15 +1316,15 @@ export function BudgetsTab() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg bg-muted/40 p-3.5">
-              <p className="text-[13px] font-semibold text-foreground">Budget plan (Monthly / Household / Trip)</p>
+              <p className="text-[13px] font-semibold text-foreground">Income plan (like slicing a pie)</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                Your main spending map. Split income by percentage or fixed limits across categories with warnings at 50%, 80%, and 100%.
+                Take your whole monthly salary and divide it into buckets (e.g. 50% Needs, 30% Wants, 20% Savings). Best if you want to plan your full month.
               </p>
             </div>
             <div className="rounded-lg bg-muted/40 p-3.5">
-              <p className="text-[13px] font-semibold text-foreground">Envelopes (Rollover jars)</p>
+              <p className="text-[13px] font-semibold text-foreground">Spending jar / Envelope (like a cash envelope)</p>
               <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                Standalone jars for specific limits like Dining or Travel. Unspent money carries forward to the next period automatically.
+                Put a fixed amount (say ₹5,000) in a jar for Dining or Travel. When it hits ₹0, stop spending. Unspent money stays in the jar for next month.
               </p>
             </div>
           </div>
