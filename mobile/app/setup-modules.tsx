@@ -738,7 +738,6 @@ export default function SetupModulesScreen() {
     <Screen
       title={activeCopy.title}
       eyebrow={activeCopy.eyebrow}
-      subtitle={activeCopy.subtitle}
       onBack={stepIdx > 0 ? () => goToStep(stepIdx - 1) : undefined}
       backLabel={stepIdx > 0 ? `Back to ${WIZARD_STEPS[stepIdx - 1].label}` : undefined}
       disableSwipeBack={isInitialSetup && stepIdx === 0}
@@ -769,7 +768,6 @@ export default function SetupModulesScreen() {
           ]}
         />
       </View>
-      <StepProgress steps={WIZARD_STEPS} currentIndex={stepIdx} onSelectStep={goToStep} />
 
       <SubTabScene tabKey={currentStep.id} direction={stepDir} style={{ gap: space.lg }}>
         {currentStep.id === 'look' ? (
