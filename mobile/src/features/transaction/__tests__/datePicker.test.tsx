@@ -12,7 +12,10 @@ import { toLocalIsoDate } from '../../../design-system/CalendarSheet';
 import api from '../../../lib/api';
 
 jest.mock('expo-secure-store', () => ({
-  getItemAsync: jest.fn().mockResolvedValue(null),
+  getItemAsync: jest.fn(async (key: string) => {
+    if (key === 'display_locale') return 'en-IN';
+    return null;
+  }),
   setItemAsync: jest.fn().mockResolvedValue(undefined),
   deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));

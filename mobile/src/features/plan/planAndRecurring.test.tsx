@@ -71,13 +71,16 @@ const ACCOUNTS: Account[] = [
 describe('Budgets, Plans, Goals & Recurring sheets', () => {
   it('submits NewPlanSheet with mode and anchorMonth matching web backend contract', async () => {
     const postSpy = jest.spyOn(api, 'post').mockResolvedValueOnce({
-      data: { plan: { id: 'p1', name: 'Monthly plan' } },
+      data: { plan: { id: 'p1', name: 'Monthly plan', version: 1 } },
+    } as any);
+    const putSpy = jest.spyOn(api, 'put').mockResolvedValueOnce({
+      data: { plan: { id: 'p1', name: 'Monthly plan', version: 2 } },
     } as any);
     const onClose = jest.fn();
 
     const { getByRole } = wrap(<NewPlanSheet visible monthKey="2026-12" onClose={onClose} />);
-    await waitFor(() => expect(getByRole('button', { name: 'Create plan' })).toBeTruthy());
-    fireEvent.press(getByRole('button', { name: 'Create plan' }));
+    await waitFor(() => expect(getByRole('button', { name: 'Next: Set up lines' })).toBeTruthy());
+    fireEvent.press(getByRole('button', { name: 'Next: Set up lines' }));
 
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
@@ -89,9 +92,19 @@ describe('Budgets, Plans, Goals & Recurring sheets', () => {
           anchorMonth: '2026-12',
         }),
       );
+      expect(putSpy).toHaveBeenCalledWith(
+        '/budget-plans/p1/lines',
+        expect.objectContaining({
+          version: 1,
+          lines: expect.arrayContaining([
+            expect.objectContaining({ order: 0 }),
+          ]),
+        }),
+      );
       expect(onClose).toHaveBeenCalled();
     });
     postSpy.mockRestore();
+    putSpy.mockRestore();
   });
 
   it('allows selecting expense accounts and saving lines in PlanLinesSheet', async () => {
