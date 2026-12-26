@@ -623,6 +623,7 @@ export default function SetupModulesScreen() {
                       </Text>
                     </View>
                     <Switch
+                      accessibilityLabel={`${mod.title} module`}
                       value={enabled}
                       onValueChange={(next) => {
                         void selectionHaptic();
@@ -1039,6 +1040,7 @@ export default function SetupModulesScreen() {
                         </Text>
                       </View>
                       <Switch
+                        accessibilityLabel={`${mod.title} module`}
                         value={enabled}
                         onValueChange={(next) => {
                           void selectionHaptic();
@@ -1082,6 +1084,7 @@ export default function SetupModulesScreen() {
                   </Text>
                 </View>
                 <Switch
+                  accessibilityLabel="Set up a monthly budget"
                   value={wantBudget && modules.budgets}
                   disabled={!modules.budgets}
                   onValueChange={(next) => {
@@ -1302,6 +1305,7 @@ export default function SetupModulesScreen() {
                       </Text>
                     </View>
                     <Switch
+                      accessibilityLabel="Roll over unspent budget"
                       value={rollover}
                       onValueChange={(next) => {
                         void selectionHaptic();
@@ -1324,6 +1328,7 @@ export default function SetupModulesScreen() {
                   </Text>
                 </View>
                 <Switch
+                  accessibilityLabel="Create a savings goal"
                   value={wantGoal}
                   onValueChange={(next) => {
                     void selectionHaptic();
