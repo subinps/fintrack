@@ -270,7 +270,7 @@ function PlanScreenContent() {
         <View style={styles.heroHead}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs + 2 }}>
             <Text variant="eyebrow" tone="muted">
-              SAFE TO SPEND
+              {minor(safe.data?.safeToSpendPaise) < 0n ? 'OVER BUDGET BY' : 'SAFE TO SPEND'}
             </Text>
             <InfoButton topic="safeToSpend" size="xs" />
           </View>
@@ -283,15 +283,28 @@ function PlanScreenContent() {
           />
         </View>
         <View style={{ gap: space.xs + 2 }}>
-          <Money value={minor(safe.data?.safeToSpendPaise)} size="display" animate />
-          <Text variant="label" tone="muted">
-            {privacy
-              ? 'Hidden while privacy mode is on'
-              : `About ${fmt(safePerDay)} a day once unspent budget limits and bills are set aside`}
-          </Text>
-          {!privacy && minor(safe.data?.safeToSpendPaise) < 0n ? (
-            <Text variant="caption" color={colors.expense}>
-              Negative because budgets left ({fmt(minor(safe.data?.reservedBudgetPaise))}), upcoming bills ({fmt(minor(safe.data?.upcomingBillsPaise))}) and card dues ({fmt(minor(safe.data?.debtDuesPaise))}) exceed your liquid cash ({fmt(minor(safe.data?.liquidPaise))}).
+          {minor(safe.data?.safeToSpendPaise) < 0n ? (
+            <>
+              <Money value={-minor(safe.data?.safeToSpendPaise)} size="display" tone="expense" animate />
+              <Text variant="label" tone="muted">
+                {privacy
+                  ? 'Hidden while privacy mode is on'
+                  : `Budgets left (${fmt(minor(safe.data?.reservedBudgetPaise))}), upcoming bills (${fmt(minor(safe.data?.upcomingBillsPaise))}) and card dues (${fmt(minor(safe.data?.debtDuesPaise))}) exceed liquid cash (${fmt(minor(safe.data?.liquidPaise))}).`}
+              </Text>
+            </>
+          ) : (
+            <>
+              <Money value={minor(safe.data?.safeToSpendPaise)} size="display" animate />
+              <Text variant="label" tone="muted">
+                {privacy
+                  ? 'Hidden while privacy mode is on'
+                  : `About ${fmt(safePerDay)} a day once unspent budget limits and bills are set aside`}
+              </Text>
+            </>
+          )}
+          {!privacy && minor(safe.data?.liquidPaise) < 0n ? (
+            <Text variant="caption" color={colors.warning}>
+              Liquid cash is negative because spending exceeds recorded opening balances or deposits.
             </Text>
           ) : null}
         </View>
@@ -461,10 +474,10 @@ function PlanScreenContent() {
                                   : activePlan.monthKey;
                               const modeLabel =
                                 activePlan.mode === 'PERCENT'
-                                  ? 'Percent plan'
+                                  ? 'Percentage split'
                                   : activePlan.mode === 'FIXED'
-                                    ? 'Fixed plan'
-                                    : 'Mixed plan';
+                                    ? 'Fixed amounts'
+                                    : 'Mixed amounts';
                               return `${monthLabel} · ${modeLabel}`;
                             })()}
                           </Text>
@@ -1285,7 +1298,7 @@ function BudgetCard({ budget, onOpen }: { budget: BudgetStatus; onOpen: () => vo
     >
       <View style={styles.cardHead}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text variant="title" numberOfLines={1}>
+          <Text variant="title" numberOfLines={2}>
             {budget.name}
           </Text>
           <Text variant="caption" tone="muted">

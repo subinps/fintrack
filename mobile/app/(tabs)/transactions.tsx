@@ -617,7 +617,13 @@ function ActivityScreenContent() {
         visible={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         title="Filter activity"
-        description="Narrow your ledger with dropdowns and multi-select filters."
+        description="Narrow your activity with dropdowns and multi-select filters."
+        footer={
+          <View style={styles.filterActions}>
+            <Button label="Reset all" variant="outline" onPress={resetAllFilters} />
+            <Button label="Apply" onPress={() => setFiltersOpen(false)} style={{ flex: 1 }} />
+          </View>
+        }
       >
         <View style={{ gap: space.lg }}>
           <MultiSelectField<EntryTypeFilter>
@@ -725,10 +731,6 @@ function ActivityScreenContent() {
             emptyLabel="No tags created yet"
           />
 
-          <View style={styles.filterActions}>
-            <Button label="Reset all" variant="outline" onPress={resetAllFilters} />
-            <Button label="Show results" onPress={() => setFiltersOpen(false)} style={{ flex: 1 }} />
-          </View>
         </View>
       </Sheet>
 
@@ -744,8 +746,13 @@ function ActivityScreenContent() {
           if (calendarTarget === 'from') setCustomFrom(iso);
           else if (calendarTarget === 'to') setCustomTo(iso);
           setPeriod('CUSTOM');
+          setCalendarTarget(null);
+          setFiltersOpen(true);
         }}
-        onClose={() => setCalendarTarget(null)}
+        onClose={() => {
+          setCalendarTarget(null);
+          setFiltersOpen(true);
+        }}
       />
     </Screen>
   );

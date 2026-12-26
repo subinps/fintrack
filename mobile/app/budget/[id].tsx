@@ -774,7 +774,7 @@ export default function BudgetDetailScreen() {
                       : colors.mutedForeground
                   }
                   style={{ flex: 1 }}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {trackMode === 'CATEGORIES'
                     ? categoryKeys.length > 0

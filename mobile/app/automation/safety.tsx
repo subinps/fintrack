@@ -5,6 +5,7 @@ import {
   Screen,
   SectionHeader,
   useSnackbar,
+  useTheme,
 } from '../../src/design-system';
 import { space } from '../../src/design-system/tokens';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../../src/services/aiProviders';
 
 export default function AiSafetySettingsScreen() {
+  const { colors } = useTheme();
   const snackbar = useSnackbar();
   const [writePolicy, setWritePolicy] = useState<AiWritePolicy>('AUTO');
   const [writeMode, setWriteMode] = useState<AiWriteMode>('DRAFT');
@@ -89,9 +91,10 @@ export default function AiSafetySettingsScreen() {
             onPress={() => void handleModeChange('DRAFT')}
           />
           <ChoiceCard
-            title="Save immediately"
-            subtitle="Immediately update account balances as completed entries."
-            icon="checkmark-done-outline"
+            title="Save without asking"
+            subtitle="Warning: AI posts directly to your accounts without review. You can undo later in Activity."
+            icon="warning-outline"
+            tone={colors.warning}
             selected={writeMode === 'DIRECT'}
             onPress={() => void handleModeChange('DIRECT')}
           />

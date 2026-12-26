@@ -50,7 +50,7 @@ export function AuthScaffold({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
         <KeyboardScrollProvider value={contextValue}>
@@ -58,6 +58,7 @@ export function AuthScaffold({
             ref={scrollRef}
             onScroll={onScrollTrack}
             scrollEventThrottle={16}
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
             contentContainerStyle={[
               hero ? styles.heroScroll : styles.scroll,
               {

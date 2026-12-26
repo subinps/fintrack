@@ -128,7 +128,7 @@ function AccountsScreenContent() {
               options={wealthOptions}
             />
           ) : null}
-          <Card padding={space.xl} style={{ gap: space.xs }} onPress={() => router.push('/reports')} accessibilityLabel="Open balance sheet report">
+          <Card padding={space.xl} style={{ gap: space.xs }} onPress={() => router.push('/reports?kind=BALANCE')} accessibilityLabel="Open balance sheet report">
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text variant="eyebrow" tone="muted">
                 AVAILABLE BALANCE
@@ -183,7 +183,7 @@ function AccountsScreenContent() {
           </View>
         )
       }
-      footer={<View style={{ height: 76 }} />}
+      footer={<View style={{ height: 96 }} />}
       renderItem={(row) => {
         if (row.kind === 'section') {
           return (

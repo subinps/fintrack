@@ -120,7 +120,7 @@ describe('Interactive 3-step optional initial setup wizard', () => {
     expect(utils.getByText(/Optional · Step 3 of 3/)).toBeTruthy();
     expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
     fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Done & open fynd.money' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Finish' }));
 
     await waitFor(() => {
       expect(utils.getTheme().modulesOnboarded).toBe(true);

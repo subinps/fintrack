@@ -1090,7 +1090,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   axis: { flexDirection: 'row', marginTop: space.xs },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 },
-  legendInteractive: { paddingHorizontal: space.xs, paddingVertical: 3, borderRadius: radius.xs, marginHorizontal: -space.xs },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 32 },
+  legendInteractive: { minHeight: 44, paddingHorizontal: space.xs, paddingVertical: 6, borderRadius: radius.xs, marginHorizontal: -space.xs },
   dot: { width: 8, height: 8, borderRadius: radius.pill },
 });

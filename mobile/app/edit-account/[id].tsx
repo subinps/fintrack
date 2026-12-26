@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
@@ -45,6 +45,8 @@ const DEFAULT_CATEGORIES: Record<string, string[]> = {
 
 export default function EditAccountScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
+  const allowExitRef = useRef(false);
   const { id } = useLocalSearchParams<{ id: string }>();
   const accountId = Number(id);
   const { colors } = useTheme();
@@ -52,7 +54,10 @@ export default function EditAccountScreen() {
   const snackbar = useSnackbar();
 
   const editAccount = useEditAccount();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => {
+    allowExitRef.current = true;
+    router.replace('/(tabs)/accounts');
+  });
   const { data: accounts, isLoading, isError, refetch } = useGetAccounts();
   const { data: dynamicCategories } = useGetCategories();
 
@@ -86,6 +91,37 @@ export default function EditAccountScreen() {
     setSubType(account.subType ?? '');
     setCategoryTerms(termsFromAccount(account));
   }, [account]);
+
+  const isDirty = Boolean(
+    account &&
+      (nameRef.current.trim() !== account.name ||
+        balanceRef.current.trim() !== seededValues.balance ||
+        type !== account.type ||
+        subType !== (account.subType ?? '')),
+  );
+
+  useEffect(() => {
+    const sub = navigation.addListener('beforeRemove', (e) => {
+      if (allowExitRef.current || !isDirty || editAccount.isPending) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved edits to this account.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              allowExitRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return sub;
+  }, [navigation, isDirty, editAccount.isPending]);
 
   const categories = useMemo(() => {
     const defaults = DEFAULT_CATEGORIES[type] ?? [];
@@ -135,6 +171,7 @@ export default function EditAccountScreen() {
             }
           : undefined,
       });
+      allowExitRef.current = true;
       router.back();
     } catch (submitError) {
       snackbar.show({ message: 'Could not save the account', tone: 'expense' });

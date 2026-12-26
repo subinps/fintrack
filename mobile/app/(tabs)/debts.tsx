@@ -121,8 +121,8 @@ function DebtsScreenContent() {
   const total = useMemo(() => {
     if (mode === 'DEBT') {
       return (
-        sumPaise(debtRows.map((row) => minor(row.balance))) +
-        sumPaise(iOwePeople.map((person) => minor(person.balancePaise)))
+        sumPaise(debtRows.map((row) => -minor(row.balance))) +
+        sumPaise(iOwePeople.map((person) => -minor(person.balancePaise)))
       );
     }
     if (mode === 'RECEIVABLE') {
@@ -209,9 +209,12 @@ function DebtsScreenContent() {
             <Text variant="caption" tone="muted">
               {isPeople
                 ? `${peopleList.length} ${peopleList.length === 1 ? 'person' : 'people'} linked from split groups`
-                : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} · ${
-                    isDebt ? 'money you still owe' : 'money owed to you'
-                  }`}
+                : (() => {
+                    const count = rows.length + (isDebt ? iOwePeople.length : peopleOweMe.length);
+                    return `${count} ${count === 1 ? 'item' : 'items'} · ${
+                      isDebt ? 'money you still owe' : 'money owed to you'
+                    }`;
+                  })()}
             </Text>
           </Card>
         </View>

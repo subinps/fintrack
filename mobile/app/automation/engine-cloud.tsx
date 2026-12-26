@@ -49,8 +49,6 @@ import {
 } from '../../src/services/aiProviders';
 
 const HOST_PRESETS = [
-  { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
-  { label: 'NVIDIA', baseUrl: 'https://integrate.api.nvidia.com/v1' },
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
   { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
   { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
@@ -384,24 +382,25 @@ export default function CloudEngineSettingsScreen() {
         const label = serverKeyMeta.maskedApiKey ? ` (${serverKeyMeta.maskedApiKey})` : '';
         setStatus({
           ok: true,
-          message: `Saved with your synced account key${label}. Paste a new key only if you want to replace it.`,
+          message: `Key saved${label} (not re-verified). Paste a new key to run a live test and replace it.`,
         });
-        snackbar.show({ message: 'Saved with synced key', tone: 'income' });
+        snackbar.show({ message: 'Saved synced key (unverified)', tone: 'default' });
         return;
       }
       const res = await testCloudProviderConnection({ provider, apiKey, model, baseUrl });
       await persistCurrentSlot();
       await setActiveAiEngine(provider);
       await refreshConfiguredDots();
-      setStatus({ ok: true, message: `Verified with ${res.model} and saved.` });
+      setStatus({ ok: true, message: `Connected: live test passed with ${res.model} at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` });
       snackbar.show({ message: 'Connected & saved', tone: 'income' });
     } catch (error) {
+      const rawMsg = error instanceof Error && error.message ? error.message : '';
+      const isAuthErr = /401|403|unauthorized|invalid.*key|api key/i.test(rawMsg);
       setStatus({
         ok: false,
-        message:
-          error instanceof Error && error.message
-            ? error.message
-            : 'Connection failed. Check API key or model.',
+        message: isAuthErr
+          ? 'API key was rejected (401/403). Check or replace your key, then test again.'
+          : rawMsg || 'Connection failed. Check API key or model.',
       });
     } finally {
       setTesting(false);
@@ -472,9 +471,12 @@ export default function CloudEngineSettingsScreen() {
       }),
       ...customProviders.map((item) => {
         const ready = Boolean(item.baseUrl.trim());
+        const host = item.baseUrl.replace(/^https?:\/\//i, '').split('/')[0] || '';
+        const hasDup =
+          customProviders.filter((other) => other.name.trim().toLowerCase() === item.name.trim().toLowerCase()).length > 1;
         return {
           value: `custom:${item.id}`,
-          label: item.name,
+          label: hasDup && host ? `${item.name} · ${host}` : item.name,
           subtitle: item.baseUrl ? `${item.baseUrl} · Custom` : 'Custom OpenAI-compatible',
           icon: 'server-outline' as const,
           tone: ready ? colors.income : undefined,
@@ -524,7 +526,11 @@ export default function CloudEngineSettingsScreen() {
               ]}
             />
             <Text variant="eyebrow" tone="muted">
-              {keyReady ? 'CONNECTED' : 'PROVIDER'}
+              {status?.ok && status.message.startsWith('Connected:')
+                ? 'CONNECTED'
+                : keyReady
+                  ? 'KEY SAVED'
+                  : 'PROVIDER'}
             </Text>
           </View>
           <Pressable

@@ -118,11 +118,12 @@ export function sumPaise(values: readonly Paise[]): Paise {
   return values.reduce((total, value) => total + value, 0n);
 }
 
-/** Percentage change from `from` to `to`; null when `from` is zero (no meaningful delta). */
+/** Percentage change from `from` to `to`; null when `from` is zero (no meaningful delta). Capped to +/-999%. */
 export function percentChange(from: Paise, to: Paise): number | null {
   if (from === 0n) return null;
   const base = from < 0n ? -from : from;
-  return (Number(to - from) / Number(base)) * 100;
+  const pct = (Number(to - from) / Number(base)) * 100;
+  return Math.max(-999, Math.min(999, pct));
 }
 
 export function ratio(part: Paise, whole: Paise): number {

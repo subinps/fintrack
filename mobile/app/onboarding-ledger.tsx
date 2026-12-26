@@ -1461,13 +1461,14 @@ export default function LedgerOnboardingScreen() {
         style={[
           styles.footerNav,
           { borderTopColor: alpha(colors.foreground, dark ? 0.1 : 0.08) },
+          { flexWrap: 'wrap' },
         ]}
       >
         {safeStepIdx > 0 ? (
           <Button
             label="Back"
             variant="outline"
-            style={{ flex: 1, minWidth: 96 }}
+            style={{ flexGrow: 1, flexShrink: 0, minWidth: 108 }}
             onPress={() => goToStep(safeStepIdx - 1)}
           />
         ) : null}
@@ -1475,14 +1476,12 @@ export default function LedgerOnboardingScreen() {
           label={
             saving
               ? 'Saving setup…'
-              : currentStep.id === 'import'
+              : currentStep.id === 'import' || isLastStep
                 ? 'Done & launch'
-                : isLastStep
-                  ? 'Done & launch'
-                  : 'Next step'
+                : 'Next step'
           }
           loading={saving}
-          style={{ flex: safeStepIdx > 0 ? 1.35 : 1 }}
+          style={{ flexGrow: 1.35, flexShrink: 0, minWidth: 148 }}
           iconRight={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
           onPress={() => {
             if (currentStep.id === 'import') void exitOnboarding(false);

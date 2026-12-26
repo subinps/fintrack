@@ -2899,7 +2899,7 @@ export default function SplitGroupScreen() {
             description="Visible to everyone in the group and automatically linked to members' posted transactions."
             footer={
               !attachmentsBlocked && sheetExpense && (sheetExpense.attachments?.length ?? 0) < 10 ? (
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                   <Button
                     label="Take photo"
                     variant="outline"
@@ -2907,7 +2907,7 @@ export default function SplitGroupScreen() {
                     disabled={busy || uploadAttachment.isPending || attachReceipts.isPending}
                     onPress={() => void handlePickExpenseReceipts(sheetExpense.id, 'camera')}
                     size="lg"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 132 }}
                   />
                   <Button
                     label={busy || uploadAttachment.isPending || attachReceipts.isPending ? 'Uploading…' : 'Photo / PDF'}
@@ -2915,7 +2915,7 @@ export default function SplitGroupScreen() {
                     loading={busy || uploadAttachment.isPending || attachReceipts.isPending}
                     onPress={() => void handlePickExpenseReceipts(sheetExpense.id)}
                     size="lg"
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, minWidth: 132 }}
                   />
                 </View>
               ) : undefined

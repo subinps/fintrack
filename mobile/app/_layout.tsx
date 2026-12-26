@@ -467,10 +467,38 @@ function Shell() {
 
 export default function RootLayout() {
   const scheme = useColorScheme();
-  const [fontsLoaded] = useFonts(STARTUP_FONTS);
+  const [fontsLoaded, fontError] = useFonts(STARTUP_FONTS);
+  const [fontWatchdogFired, setFontWatchdogFired] = useState(false);
 
-  if (!fontsLoaded) {
-    return <View style={{ flex: 1, backgroundColor: COLORS[scheme === 'light' ? 'light' : 'dark'].background }} />;
+  useEffect(() => {
+    if (fontsLoaded || fontError) return;
+    const timer = setTimeout(() => {
+      setFontWatchdogFired(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError && !fontWatchdogFired) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: COLORS[scheme === 'light' ? 'light' : 'dark'].background,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 12,
+            backgroundColor: COLORS[scheme === 'light' ? 'light' : 'dark'].primarySolid,
+            opacity: 0.9,
+          }}
+        />
+      </View>
+    );
   }
 
   return (

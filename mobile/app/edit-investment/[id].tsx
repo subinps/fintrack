@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
@@ -38,9 +38,14 @@ export default function EditInvestmentScreen() {
   const snackbar = useSnackbar();
 
   const { colors, currency, locale } = useTheme();
+  const navigation = useNavigation();
+  const allowExitRef = useRef(false);
   const insets = useSafeAreaInsets();
   const editInvestment = useEditInvestment();
-  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => router.replace('/(tabs)/accounts'));
+  const { confirmDelete: confirmAccountDelete, hardDeleteSheet } = useAccountDeletion(() => {
+    allowExitRef.current = true;
+    router.replace('/(tabs)/accounts');
+  });
   const lookupSymbol = useLookupSymbol();
   const { data: investments, isLoading, isError, refetch } = useGetInvestments();
   const investment = investments?.find((entry) => entry.id === investmentId);
@@ -74,6 +79,38 @@ export default function EditInvestmentScreen() {
     setBalance(minorToDecimal(minor(investment.balance), currency));
     setSubType(investment.subType || 'stock');
   }, [investment, currency]);
+
+  const isDirty = Boolean(
+    investment &&
+      (name !== investment.name ||
+        symbol !== (investment.symbol ?? '') ||
+        units !== (investment.units != null ? String(investment.units) : '') ||
+        balance !== minorToDecimal(minor(investment.balance), currency) ||
+        subType !== (investment.subType || 'stock')),
+  );
+
+  useEffect(() => {
+    const sub = navigation.addListener('beforeRemove', (e) => {
+      if (allowExitRef.current || !isDirty || editInvestment.isPending) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard changes?',
+        'You have unsaved edits to this holding.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              allowExitRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+        ],
+      );
+    });
+    return sub;
+  }, [navigation, isDirty, editInvestment.isPending]);
 
   const runLookup = async (raw?: string) => {
     const cleaned = (raw ?? symbol).trim().toUpperCase();
@@ -154,6 +191,7 @@ export default function EditInvestmentScreen() {
             }
           : undefined,
       });
+      allowExitRef.current = true;
       router.back();
     } catch (submitError) {
       snackbar.show({ message: 'Could not save the holding', tone: 'expense' });

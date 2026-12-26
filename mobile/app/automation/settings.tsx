@@ -168,7 +168,7 @@ export default function AutomationSettingsHubScreen() {
           <ListItem
             title="Approval & writing"
             subtitle={`${writePolicy === 'CONFIRM' ? 'Ask before saving' : 'Auto-save'} · ${
-              writeMode === 'DRAFT' ? 'Drafts first' : 'Save immediately'
+              writeMode === 'DRAFT' ? 'Drafts first' : 'Save without asking'
             }`}
             icon="shield-checkmark-outline"
             iconTone={colors.income}

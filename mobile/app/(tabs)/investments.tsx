@@ -236,13 +236,16 @@ function InvestmentsScreenContent() {
             </Text>
             <Money value={totalValue} size="display" animate />
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Chip
-                label={`${gain >= 0n ? '+' : ''}${formatPercent(gainPercent, locale, 1)}`}
-                tone={gain >= 0n ? colors.income : colors.expense}
-                icon={gain >= 0n ? 'arrow-up' : 'arrow-down'}
-              />
+              {gainPercent !== null ? (
+                <Chip
+                  label={`${gain >= 0n ? '+' : ''}${formatPercent(gainPercent, locale, 1)}`}
+                  tone={gain >= 0n ? colors.income : colors.expense}
+                  icon={gain >= 0n ? 'arrow-up' : 'arrow-down'}
+                />
+              ) : null}
               <Text variant="caption" tone="muted">
-                <Money value={gain >= 0n ? gain : -gain} size="caption" tone={gain >= 0n ? 'income' : 'expense'} /> vs{' '}
+                <Money value={gain >= 0n ? gain : -gain} size="caption" tone={gain >= 0n ? 'income' : 'expense'} />{' '}
+                {gain >= 0n ? 'gain' : 'loss'} vs{' '}
                 <Money value={totalInvested} size="caption" tone="muted" /> invested
               </Text>
               {portfolioAnalytics.data?.risk ? (

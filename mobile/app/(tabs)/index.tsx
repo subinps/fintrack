@@ -828,11 +828,25 @@ function HomeScreenContent() {
                 <Text variant="eyebrow" tone="muted" numberOfLines={2}>
                   {activePlan.name} · {activePlan.daysLeft}d left
                 </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
-                  <Money value={dailySafe} size="h1" animate />
-                  <Text variant="caption" tone="muted">
-                    /day
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs }}>
+                  {dailySafe < 0n ? (
+                    <>
+                      <Text variant="label" color={colors.expense}>
+                        Over budget by
+                      </Text>
+                      <Money value={-dailySafe} size="h1" tone="expense" animate />
+                      <Text variant="caption" tone="muted">
+                        /day · See drivers
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Money value={dailySafe} size="h1" animate />
+                      <Text variant="caption" tone="muted">
+                        /day
+                      </Text>
+                    </>
+                  )}
                 </View>
                 <Text variant="caption" tone="muted" numberOfLines={2}>
                   {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
@@ -905,11 +919,25 @@ function HomeScreenContent() {
                 <Text variant="eyebrow" tone="muted" numberOfLines={2}>
                   {firstBudget.name} · {firstBudget.daysLeft}d left
                 </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.xs }}>
-                  <Money value={dailySafe} size="h1" animate />
-                  <Text variant="caption" tone="muted">
-                    /day
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs }}>
+                  {dailySafe < 0n ? (
+                    <>
+                      <Text variant="label" color={colors.expense}>
+                        Over budget by
+                      </Text>
+                      <Money value={-dailySafe} size="h1" tone="expense" animate />
+                      <Text variant="caption" tone="muted">
+                        /day · See drivers
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Money value={dailySafe} size="h1" animate />
+                      <Text variant="caption" tone="muted">
+                        /day
+                      </Text>
+                    </>
+                  )}
                 </View>
                 <Text variant="caption" tone="muted" numberOfLines={2}>
                   {formatPaise(totalSpent, { currency, locale, compact: true })} of{' '}
@@ -1415,7 +1443,7 @@ const styles = StyleSheet.create({
     padding: space.xl,
     gap: space.lg,
   },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
+  heroTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.sm },
   flowLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 6, rowGap: 2 },
   splitRow: { flexDirection: 'row', alignItems: 'stretch', gap: space.sm },
   splitCell: { flex: 1, minWidth: 0, gap: 2 },

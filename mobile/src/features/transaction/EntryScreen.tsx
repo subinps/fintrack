@@ -235,6 +235,7 @@ export function EntryScreen({
 
   const [recentFromIds, setRecentFromIds] = useState<number[]>([]);
   const [recentToIds, setRecentToIds] = useState<number[]>([]);
+  const [recentsLoaded, setRecentsLoaded] = useState(false);
   const [picker, setPicker] = useState<null | { target: 'from' | 'to' | string }>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -430,26 +431,30 @@ export function EntryScreen({
           .filter((n) => Number.isFinite(n) && n > 0);
       setRecentFromIds(parseList(rf));
       setRecentToIds(parseList(rt));
+      setRecentsLoaded(true);
     })();
   }, []);
 
-  // Pre-select the last-used funding account in Simple mode (or first bank account) when creating.
+  // Pre-select the last-used funding account in Simple mode (preferring funded liquid accounts) when creating.
   useEffect(() => {
-    if (mode !== 'create' || duplicateId || accounts.length === 0) return;
-    if (recentFromIds[0] && accountById.has(recentFromIds[0])) {
-      setFromId((cur) => cur ?? recentFromIds[0]);
+    if (mode !== 'create' || duplicateId || !recentsLoaded || accounts.length === 0) return;
+    const isFundingCandidate = (account: Account | undefined): account is Account =>
+      Boolean(account && (account.type === 'ASSET' || (account.type === 'LIABILITY' && (account.subType ?? '').toLowerCase() === 'credit-card')));
+    const recentValid = recentFromIds.map((id) => accountById.get(id)).find(isFundingCandidate);
+    if (recentValid) {
+      setFromId((cur) => cur ?? recentValid.id);
     } else {
-      const firstBank = accounts.find(
-        (account) =>
-          account.type === 'ASSET' &&
-          ['bank', 'savings', 'current', 'wallet', 'cash'].includes((account.subType ?? '').toLowerCase()),
-      );
-      if (firstBank) setFromId((cur) => cur ?? firstBank.id);
+      const liquidSubtypes = new Set(['bank', 'bank-account', 'savings', 'savings-account', 'current', 'current-account', 'checking', 'wallet', 'cash']);
+      const isLiquid = (account: Account) =>
+        account.type === 'ASSET' && liquidSubtypes.has((account.subType ?? '').trim().toLowerCase().replace(/\s+/g, '-'));
+      const fundedLiquid = accounts.find((account) => isLiquid(account) && minor(account.balance) > 0n);
+      const firstLiquid = fundedLiquid ?? accounts.find(isLiquid);
+      if (firstLiquid) setFromId((cur) => cur ?? firstLiquid.id);
     }
     if (recentToIds[0] && accountById.get(recentToIds[0])?.type === 'EXPENSE') {
       setToId((cur) => cur ?? recentToIds[0]);
     }
-  }, [mode, duplicateId, accounts, accountById, recentFromIds, recentToIds]);
+  }, [mode, duplicateId, recentsLoaded, accounts, accountById, recentFromIds, recentToIds]);
 
   // Seed from existing transaction (for edit or duplicate).
   useEffect(() => {
@@ -996,7 +1001,7 @@ export function EntryScreen({
       for (const warning of created?.warnings ?? []) {
         if (warning?.message) notify(warning.message, 'info');
       }
-      if (tab === 'simple') {
+      if (tab === 'simple' && intent === 'EXPENSE') {
         if (fromId !== null) void rememberRecent(RECENT_FROM_KEY, recentFromIds, fromId);
         if (toId !== null) void rememberRecent(RECENT_TO_KEY, recentToIds, toId);
       }

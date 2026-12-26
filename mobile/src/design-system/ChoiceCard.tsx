@@ -287,6 +287,8 @@ export function StepProgress({
                 color={active ? colors.primaryStrong : done ? colors.income : colors.mutedForeground}
                 weight={active ? '600' : '500'}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
               >
                 {step.label}
               </Text>
@@ -393,7 +395,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs + 3,
     borderRadius: radius.pill,
     borderWidth: 1,
-    minHeight: 34,
+    minHeight: 44,
   },
   track: {
     height: 4,

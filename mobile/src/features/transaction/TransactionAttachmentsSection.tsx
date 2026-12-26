@@ -283,7 +283,7 @@ export function TransactionAttachmentsSection({
               loading={uploadAttachment.isPending}
               disabled={uploadAttachment.isPending || totalCount >= MAX_ATTACHMENTS_PER_TX}
               onPress={() => void handlePickFiles()}
-              style={styles.flex}
+              style={[styles.flex, { minWidth: 132 }]}
             />
             <Button
               label="Link"

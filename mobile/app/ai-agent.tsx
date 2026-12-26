@@ -305,7 +305,10 @@ function classifyChatError(message: string): ClassifiedChatError {
   if (/network error|network request failed|failed to fetch|offline|connection|econnreset|etimedout/.test(lower)) {
     return { badge: 'Network issue', icon: 'cloud-offline-outline', isCancel: false, showSettings: true };
   }
-  if (/api key|unauthorized|http 401|http 403|invalid.*key|404|model/.test(lower)) {
+  if (/unauthorized|http 401|http 403|invalid.*key|api key.*reject/i.test(lower)) {
+    return { badge: 'Key rejected', icon: 'key-outline', isCancel: false, showSettings: true };
+  }
+  if (/api key|404|model/.test(lower)) {
     return { badge: 'Setup / Model', icon: 'key-outline', isCancel: false, showSettings: true };
   }
   return { badge: 'Failed', icon: 'alert-circle-outline', isCancel: false, showSettings: false };
@@ -2064,8 +2067,11 @@ export default function AiAgentScreen() {
     setEngineConfig((prev) => (prev ? { ...prev, writeMode: nextMode } : prev));
     await setAiAgentPreferences({ writeMode: nextMode });
     snackbar.show({
-      message: nextMode === 'DIRECT' ? 'Switched to Save immediately' : 'Switched to Review drafts',
-      tone: 'default',
+      message:
+        nextMode === 'DIRECT'
+          ? 'Save without asking is ON. Entries post without review.'
+          : 'Switched to Review drafts (recommended)',
+      tone: nextMode === 'DIRECT' ? 'default' : 'income',
     });
   }, [engineConfig?.writeMode, snackbar]);
 
@@ -2117,7 +2123,7 @@ export default function AiAgentScreen() {
                 numberOfLines={1}
               >
                 {engineInfo?.ready
-                  ? `${engineConfig?.writeMode === 'DIRECT' ? 'Save immediately' : 'Review drafts'}${isLocalMode ? ' · Local' : ''}`
+                  ? `${engineConfig?.writeMode === 'DIRECT' ? 'Save without asking' : 'Review drafts'}${isLocalMode ? ' · Local' : ''}`
                   : 'Connect an AI key'}
               </Text>
             </View>
@@ -2235,7 +2241,7 @@ export default function AiAgentScreen() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Toggle review drafts or save immediately mode"
+            accessibilityLabel="Toggle review drafts or save without asking mode"
             onPress={() => {
               if (!engineInfo?.ready) {
                 router.push('/automation/engine-cloud');

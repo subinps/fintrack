@@ -25,6 +25,7 @@ import {
   TEXT_SIZE_OPTIONS,
   Text,
   TextField,
+  effectiveFontScale,
   useSnackbar,
   useTheme,
   type AccentId,
@@ -203,6 +204,8 @@ export default function SetupModulesScreen() {
     setFontPreset,
     textSize,
     setTextSize,
+    textScale,
+    screenWidth,
     density,
     setDensity,
     currency,
@@ -1021,7 +1024,7 @@ export default function SetupModulesScreen() {
                             void fetchAiModels(aiProvider, aiApiKey, aiBaseUrl, false);
                           }
                         }}
-                        placeholder="https://openrouter.ai/api/v1"
+                        placeholder="https://api.groq.com/openai/v1"
                         autoCapitalize="none"
                         autoCorrect={false}
                       />
@@ -1279,9 +1282,16 @@ export default function SetupModulesScreen() {
         )}
       </SubTabScene>
 
-      <View style={styles.footerNav}>
+      <View
+        style={[
+          styles.footerNav,
+          effectiveFontScale(textScale) >= 1.5 || screenWidth < 360
+            ? { flexDirection: 'column-reverse', alignItems: 'stretch' }
+            : null,
+        ]}
+      >
         {stepIdx > 0 ? (
-          <View style={{ flex: 1, minWidth: 96 }}>
+          <View style={{ flex: effectiveFontScale(textScale) >= 1.5 || screenWidth < 360 ? undefined : 1, minWidth: 96 }}>
             <Button
               label="Back"
               variant="outline"
@@ -1292,12 +1302,12 @@ export default function SetupModulesScreen() {
             />
           </View>
         ) : null}
-        <View style={{ flex: stepIdx > 0 ? 2 : 1 }}>
+        <View style={{ flex: effectiveFontScale(textScale) >= 1.5 || screenWidth < 360 ? undefined : stepIdx > 0 ? 2 : 1 }}>
           <Button
             label={
               isLastStep
                 ? isInitialSetup
-                  ? 'Done & open fynd.money'
+                  ? 'Finish'
                   : 'Save preferences'
                 : 'Next step'
             }

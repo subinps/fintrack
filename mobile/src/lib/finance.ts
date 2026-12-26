@@ -28,7 +28,34 @@ const LIQUID_SUBTYPES = new Set([
   'cash',
   'wallet',
 ]);
-const INVEST_SUBTYPES = new Set(['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment']);
+const INVEST_SUBTYPES = new Set([
+  'stock',
+  'mutual-fund',
+  'crypto',
+  'bond',
+  'etf',
+  'other-investment',
+  'gold',
+  'fixed-deposit',
+  'recurring-deposit',
+  'nps',
+  'ppf',
+  'real-estate',
+  'equity',
+  'property',
+]);
+
+function effectiveAssetBalance(account: Account): Paise {
+  const sub = (account.subType ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+  let balance = accountBalance(account);
+  if (INVEST_SUBTYPES.has(sub) && account.units && account.lastMarketPrice) {
+    const price = Number(account.lastMarketPrice);
+    if (Number.isFinite(price) && price > 0) {
+      balance = BigInt(Math.round(Number(account.units) * price * 100));
+    }
+  }
+  return balance;
+}
 
 /** True only for liquid ASSET accounts (bank, savings, current, cash, wallet). Credit cards are never liquid cash. */
 export function isLiquidAssetAccount(account: { type: Account['type'] | string; subType?: string | null }): boolean {
@@ -43,21 +70,15 @@ export function netWorthTotals(accounts: Account[]): NetWorthTotals {
   let liabilities = 0n;
   let liquid = 0n;
   for (const account of accounts) {
-    const sub = (account.subType ?? '').toLowerCase();
-    let balance = accountBalance(account);
     if (account.type === 'ASSET') {
-      if (INVEST_SUBTYPES.has(sub) && account.units && account.lastMarketPrice) {
-        const price = Number(account.lastMarketPrice);
-        if (Number.isFinite(price) && price > 0) {
-          balance = BigInt(Math.round(Number(account.units) * price * 100));
-        }
-      }
+      const balance = effectiveAssetBalance(account);
       assets += balance;
       if (isLiquidAssetAccount(account)) {
         liquid += balance;
       }
     } else if (account.type === 'LIABILITY') {
-      liabilities += balance < 0n ? -balance : balance;
+      const balance = accountBalance(account);
+      liabilities += -balance;
     }
   }
   return { assets, liabilities, netWorth: assets - liabilities, liquid };
@@ -168,7 +189,7 @@ export function allocationByType(accounts: Account[]): { key: string; label: str
   const totals = new Map<string, Paise>();
   for (const account of assets) {
     const key = (account.subType ?? 'other').toLowerCase();
-    const value = accountBalance(account);
+    const value = effectiveAssetBalance(account);
     if (value <= 0n) continue;
     totals.set(key, (totals.get(key) ?? 0n) + value);
   }
@@ -244,15 +265,8 @@ export function balanceSheetAccounts(accounts: Account[]): { assets: Account[]; 
   const liabilities: Account[] = [];
   for (const account of accounts) {
     if (account.type === 'ASSET') {
-      const sub = (account.subType ?? '').toLowerCase();
-      let balance = accountBalance(account);
-      if (INVEST_SUBTYPES.has(sub) && account.units && account.lastMarketPrice) {
-        const price = Number(account.lastMarketPrice);
-        if (Number.isFinite(price) && price > 0) {
-          balance = BigInt(Math.round(Number(account.units) * price * 100));
-        }
-      }
-      if (balance > 0n) assets.push(account);
+      const balance = effectiveAssetBalance(account);
+      if (balance !== 0n) assets.push(account);
     } else if (account.type === 'LIABILITY') {
       liabilities.push(account);
     }

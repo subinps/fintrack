@@ -185,10 +185,25 @@ export function useHardDeleteAccount() {
 // Helper hooks to maintain compatibility or ease of use
 export function useGetBankAccounts() {
   const { data: accounts, ...rest } = useGetAccounts();
-  const bankAccounts = accounts?.filter(a =>
-    (a.type === 'ASSET' && ['bank', 'savings', 'current', 'wallet', 'other'].includes((a.subType || '').toLowerCase())) ||
-    (a.type === 'LIABILITY' && (a.subType || '').toLowerCase() === 'credit-card')
-  ) || [];
+  const liquidSubtypes = new Set([
+    'bank',
+    'bank-account',
+    'savings',
+    'savings-account',
+    'current',
+    'current-account',
+    'checking',
+    'cash',
+    'wallet',
+    'other',
+  ]);
+  const bankAccounts = accounts?.filter(a => {
+    const sub = (a.subType || '').trim().toLowerCase().replace(/\s+/g, '-');
+    return (
+      (a.type === 'ASSET' && liquidSubtypes.has(sub)) ||
+      (a.type === 'LIABILITY' && sub === 'credit-card')
+    );
+  }) || [];
   return { data: bankAccounts, ...rest };
 }
 

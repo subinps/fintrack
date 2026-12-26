@@ -3,6 +3,7 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -30,6 +31,7 @@ import {
   Dialog,
   Text,
   TextField,
+  effectiveFontScale,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
@@ -513,6 +515,14 @@ export default function WelcomeScreen() {
               { width: pageWidth, paddingHorizontal: wide ? space.giant : space.lg },
             ]}
           >
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexGrow: 1,
+                justifyContent: 'center',
+                paddingVertical: space.md,
+              }}
+            >
             <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: compactHeight ? space.md : space.lg }}>
               <FeaturePreviewCard slideId={slide.id} />
               <View style={{ gap: space.xs }}>
@@ -535,7 +545,7 @@ export default function WelcomeScreen() {
                 <Text variant="body" tone="muted">
                   {slide.subtitle}
                 </Text>
-                {textScale < 1.5 ? (
+                {effectiveFontScale(textScale) < 1.5 ? (
                 <View style={styles.highlightRow}>
                   {slide.highlights.map((item) => (
                     <View
@@ -555,6 +565,7 @@ export default function WelcomeScreen() {
                 ) : null}
               </View>
             </View>
+            </ScrollView>
           </View>
         ))}
       </Animated.ScrollView>
@@ -584,9 +595,13 @@ export default function WelcomeScreen() {
             onPress={() => goToPage(page + 1)}
           />
         ) : (
-          <Text variant="caption" tone="muted">
-            {SLIDES.length} of {SLIDES.length}
-          </Text>
+          <Button
+            label="Done"
+            variant="tonal"
+            size="sm"
+            iconRight="checkmark"
+            onPress={() => router.push('/auth/login')}
+          />
         )}
       </View>
 

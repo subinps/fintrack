@@ -361,7 +361,7 @@ export function AuthFlowScreen({ initialMode }: { initialMode: AuthMode }) {
               ? 'Sign in to keep your ledger balanced.'
               : 'One ledger for spending, income and every transfer.'
           }
-          onBack={!isLogin && router.canGoBack() ? () => router.back() : undefined}
+          onBack={router.canGoBack() ? () => router.back() : undefined}
           onSwitchMode={() => switchModeWithWave(isLogin ? 'register' : 'login')}
         />
       }

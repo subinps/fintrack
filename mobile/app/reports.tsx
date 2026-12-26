@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, UIManager, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Button,
   Card,
@@ -150,9 +150,14 @@ function groupReportLines(
 
 export default function ReportsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ kind?: string }>();
   const { colors, locale, currency, textScale, screenWidth } = useTheme();
   const largeFont = effectiveFontScale(textScale) >= 1.5 || screenWidth < 340;
-  const [kind, setKind] = useState<Kind>('PNL');
+  const initialKind: Kind =
+    params.kind === 'BALANCE' || params.kind === 'CASH' || params.kind === 'TRIAL' || params.kind === 'PNL'
+      ? params.kind
+      : 'PNL';
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [period, setPeriod] = useState<Period>('MONTH');
   const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
   const range = useMemo(() => periodRange(period), [period]);

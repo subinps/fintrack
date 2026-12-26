@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { LayoutChangeEvent, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTheme } from './ThemeProvider';
-import { Text } from './Text';
+import { Text, effectiveFontScale } from './Text';
 import { motion, radius, space } from './tokens';
 
 const EASE_OUT = Easing.bezier(...motion.easeOut);
@@ -88,14 +88,32 @@ export function MeterRow({
   tone?: string;
   right?: React.ReactNode;
 }) {
+  const { textScale } = useTheme();
+  const largeFont = effectiveFontScale(textScale) >= 1.5;
   return (
     <View style={{ gap: space.sm }}>
-      <View style={styles.row}>
-        <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
+      <View
+        style={[
+          styles.row,
+          largeFont ? { flexDirection: 'column', alignItems: 'flex-start', gap: 2 } : null,
+        ]}
+      >
+        <Text
+          variant="label"
+          numberOfLines={largeFont ? undefined : 2}
+          style={largeFont ? undefined : { flex: 1, minWidth: 0 }}
+        >
           {label}
         </Text>
         {right ?? (
-          <Text variant="label" tabular>
+          <Text
+            variant="label"
+            tabular
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            style={{ flexShrink: 1 }}
+          >
             {valueLabel}
           </Text>
         )}
