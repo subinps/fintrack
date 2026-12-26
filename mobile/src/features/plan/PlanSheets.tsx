@@ -34,6 +34,7 @@ import {
   useContributeToGoal,
   useCreateBudget,
   useCreateGoal,
+  useInviteGoalMember,
   useUpdateBudget,
   useUpdateGoal,
 } from '../../hooks/useBudgets';
@@ -1820,12 +1821,15 @@ export function GoalFormSheet({
   const symbol = currencySymbol(currency, locale);
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
+  const inviteGoalMember = useInviteGoalMember();
 
   const [step, setStep] = useState<'form' | 'pickAccount'>('form');
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [linkedAccountId, setLinkedAccountId] = useState<number | null>(null);
+  const [shareGoal, setShareGoal] = useState(false);
+  const [inviteEmails, setInviteEmails] = useState('');
 
   const assetAccounts = useMemo(() => accounts.filter((a) => a.type === 'ASSET'), [accounts]);
   const linkedAccount = useMemo(
@@ -1846,6 +1850,8 @@ export function GoalFormSheet({
       setTarget('');
       setTargetDate('');
       setLinkedAccountId(null);
+      setShareGoal(false);
+      setInviteEmails('');
     }
   }, [visible, goal, currency]);
 
@@ -1868,6 +1874,14 @@ export function GoalFormSheet({
       notifyError('Use YYYY-MM-DD for target date or tap a preset');
       return;
     }
+    const parsedEmails = !goal && shareGoal
+      ? [...new Set(inviteEmails.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))]
+      : [];
+    const invalidEmail = parsedEmails.find((e) => !e.includes('@') || !e.includes('.'));
+    if (invalidEmail) {
+      notifyError(`"${invalidEmail}" does not look like a valid email address`);
+      return;
+    }
     const payload = {
       name: trimmed,
       targetAmountPaise: majorToMinor(target, currency).toString(),
@@ -1879,8 +1893,26 @@ export function GoalFormSheet({
         await updateGoal.mutateAsync({ id: goal.id, ...payload });
         snackbar.show({ message: `${trimmed} updated`, tone: 'income' });
       } else {
-        await createGoal.mutateAsync(payload);
-        snackbar.show({ message: `${trimmed} added to goals`, tone: 'income' });
+        const created = await createGoal.mutateAsync(payload);
+        if (created?.id && parsedEmails.length > 0) {
+          const results = await Promise.allSettled(
+            parsedEmails.map((email) => inviteGoalMember.mutateAsync({ goalId: created.id, email })),
+          );
+          const failed = results.filter((r) => r.status === 'rejected').length;
+          if (failed === 0) {
+            snackbar.show({
+              message: `${trimmed} shared · ${parsedEmails.length} ${parsedEmails.length === 1 ? 'invite' : 'invites'} sent`,
+              tone: 'income',
+            });
+          } else {
+            snackbar.show({
+              message: `${trimmed} created (${failed} invite${failed === 1 ? '' : 's'} failed, retry in goal details)`,
+              tone: 'default',
+            });
+          }
+        } else {
+          snackbar.show({ message: `${trimmed} added to goals`, tone: 'income' });
+        }
       }
       onClose();
     } catch (cause) {
@@ -1888,7 +1920,7 @@ export function GoalFormSheet({
     }
   };
 
-  const busy = createGoal.isPending || updateGoal.isPending;
+  const busy = createGoal.isPending || updateGoal.isPending || inviteGoalMember.isPending;
 
   return (
     <Sheet
@@ -2013,6 +2045,41 @@ export function GoalFormSheet({
               <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
             </Pressable>
           </View>
+
+          {!goal ? (
+            <Card padding={space.md} style={{ gap: space.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="label">Share this goal</Text>
+                  <Text variant="caption" tone="muted">
+                    Save together with a partner or family. Accounts stay private.
+                  </Text>
+                </View>
+                <Switch
+                  value={shareGoal}
+                  onValueChange={setShareGoal}
+                  accessibilityLabel="Make this a shared goal"
+                  trackColor={{ true: colors.primary, false: colors.border }}
+                />
+              </View>
+              {shareGoal ? (
+                <View style={{ gap: 4 }}>
+                  <TextField
+                    label="Invite by fynd.money email"
+                    placeholder="partner@example.com, family@example.com"
+                    value={inviteEmails}
+                    onChangeText={setInviteEmails}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Text variant="caption" tone="muted">
+                    Separate multiple emails with commas.
+                  </Text>
+                </View>
+              ) : null}
+            </Card>
+          ) : null}
         </View>
       )}
     </Sheet>

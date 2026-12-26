@@ -16,6 +16,7 @@ import {
   useDeleteGoal,
   useGoalInvites,
   useGoals,
+  useInviteGoalMember,
   useRespondGoalInvite,
   useUpdateGoal,
   type Goal,
@@ -106,13 +107,16 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   const { data: accounts = [] } = useGetAccounts();
   const createGoal = useCreateGoal();
   const updateGoal = useUpdateGoal();
+  const inviteMember = useInviteGoalMember();
   const editing = Boolean(goal);
   const [name, setName] = useState(goal?.name ?? '');
   const [target, setTarget] = useState(goal ? String(Math.round(Number(goal.targetAmount) / 100)) : '');
   const [targetDate, setTargetDate] = useState(goal?.targetDate ? goal.targetDate.slice(0, 10) : '');
   const [accountId, setAccountId] = useState(goal?.linkedAccountId ? String(goal.linkedAccountId) : 'none');
-  const pending = createGoal.isPending || updateGoal.isPending;
-  const [errors, setErrors] = useState<{ name?: string; target?: string; form?: string }>({});
+  const [shareGoal, setShareGoal] = useState(false);
+  const [inviteEmails, setInviteEmails] = useState('');
+  const pending = createGoal.isPending || updateGoal.isPending || inviteMember.isPending;
+  const [errors, setErrors] = useState<{ name?: string; target?: string; emails?: string; form?: string }>({});
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -120,9 +124,14 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
     if (!name.trim()) next.name = 'Name the goal.';
     const parsedTarget = parseRupeesToPaiseDetailed(target);
     if (!parsedTarget.ok) next.target = PARSE_RUPEES_MESSAGES[parsedTarget.reason];
+    const parsedEmails = !editing && shareGoal
+      ? [...new Set(inviteEmails.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))]
+      : [];
+    const invalidEmail = parsedEmails.find((e) => !e.includes('@') || !e.includes('.'));
+    if (invalidEmail) next.emails = `"${invalidEmail}" does not look like a valid email address.`;
     setErrors(next);
-    if (next.name || next.target) {
-      document.getElementById(next.name ? 'goal-name' : 'goal-target')?.focus();
+    if (next.name || next.target || next.emails) {
+      document.getElementById(next.name ? 'goal-name' : next.target ? 'goal-target' : 'goal-share-emails')?.focus();
       return;
     }
     const payload = {
@@ -136,8 +145,20 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
         await updateGoal.mutateAsync({ id: goal.id, ...payload });
         toast.success('Goal updated');
       } else {
-        await createGoal.mutateAsync(payload);
-        toast.success('Goal created');
+        const created = await createGoal.mutateAsync(payload);
+        if (created?.id && parsedEmails.length > 0) {
+          const results = await Promise.allSettled(
+            parsedEmails.map((email) => inviteMember.mutateAsync({ goalId: created.id, email })),
+          );
+          const failed = results.filter((r) => r.status === 'rejected').length;
+          if (failed === 0) {
+            toast.success(`Shared goal created and ${parsedEmails.length} ${parsedEmails.length === 1 ? 'invite' : 'invites'} sent`);
+          } else {
+            toast.warning(`Goal created, but ${failed} of ${parsedEmails.length} invites failed. You can retry from the goal details.`);
+          }
+        } else {
+          toast.success('Goal created');
+        }
       }
       onClose();
     } catch (error) {
@@ -192,6 +213,49 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
             </SelectContent>
           </Select>
         </div>
+        {!editing ? (
+          <div className="space-y-2.5 rounded-control border border-border/70 bg-surface/40 p-3">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={shareGoal}
+                onChange={(event) => {
+                  setShareGoal(event.target.checked);
+                  setErrors((current) => ({ ...current, emails: undefined }));
+                }}
+                className="mt-0.5 accent-[hsl(var(--primary))]"
+              />
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                  <Users className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Make this a shared goal
+                </span>
+                <span className="block text-[11.5px] text-muted-foreground">
+                  Save together with a partner or family members. Each person&apos;s accounts stay private.
+                </span>
+              </span>
+            </label>
+            {shareGoal ? (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="goal-share-emails">Invite by fynd.money email</Label>
+                <Input
+                  id="goal-share-emails"
+                  value={inviteEmails}
+                  onChange={(event) => {
+                    setInviteEmails(event.target.value);
+                    setErrors((current) => ({ ...current, emails: undefined }));
+                  }}
+                  placeholder="partner@example.com, mom@example.com"
+                  aria-invalid={Boolean(errors.emails) || undefined}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Separate multiple emails with commas. You can also invite more people later.
+                </p>
+                {errors.emails && <p role="alert" className="text-xs text-destructive">{errors.emails}</p>}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {errors.form && <p role="alert" className="text-xs text-destructive">{errors.form}</p>}
       </div>
       <DialogFooter>
