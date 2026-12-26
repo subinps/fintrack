@@ -532,10 +532,9 @@ export function OverviewTab({ onNavigate, onNewTransaction }: OverviewTabProps) 
 
         <OnboardingWizard
           open={onboardingOpen}
-          onOpenChange={(next) => {
-            setOnboardingOpen(next);
-            if (!next) writeWebOnboarded(true);
-          }}
+          onOpenChange={setOnboardingOpen}
+          onNavigate={onNavigate}
+          onNewTransaction={startNewTransaction}
         />
       </div>
     );

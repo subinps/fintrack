@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import type { EnabledModules } from '../../lib/modulesLayout';
 
 export const LEDGER_ONBOARDED_KEY = 'fynd.ledger_onboarded';
 
@@ -137,7 +138,149 @@ export interface OnboardingBankDraft {
   name: string;
   subType: 'savings' | 'current' | 'wallet' | 'cash' | 'credit-card';
   balance: string;
+  creditLimit?: string;
+  dueDay?: string;
 }
+
+export type PersonaId = 'salaried' | 'freelancer' | 'household' | 'student' | 'blank';
+
+export interface MobileOnboardingPersona {
+  id: PersonaId;
+  name: string;
+  tagline: string;
+  badge: string;
+  accounts: Omit<OnboardingBankDraft, 'key'>[];
+  ledgerIds: string[];
+  modules: EnabledModules;
+  suggestedMonthlyBudget: number;
+  defaultGoal: { name: string; target: string } | null;
+}
+
+export const ONBOARDING_PERSONAS: MobileOnboardingPersona[] = [
+  {
+    id: 'salaried',
+    name: 'Salaried',
+    tagline: 'Salary, daily spend, credit cards, SIPs & monthly budget.',
+    badge: 'Most popular',
+    accounts: [
+      { name: 'Primary Savings Bank', subType: 'savings', balance: '' },
+      { name: 'Cash Wallet', subType: 'wallet', balance: '' },
+      { name: 'Credit Card', subType: 'credit-card', balance: '', creditLimit: '', dueDay: '' },
+    ],
+    ledgerIds: [
+      'inc-salary', 'inc-interest', 'inc-refund',
+      'exp-food', 'exp-groceries', 'exp-transport', 'exp-shopping',
+      'exp-rent', 'exp-utilities', 'exp-subscriptions', 'exp-health',
+    ],
+    modules: {
+      budgets: true,
+      investments: true,
+      debts: true,
+      splits: true,
+      reports: true,
+      automation: true,
+    },
+    suggestedMonthlyBudget: 40000,
+    defaultGoal: { name: 'Emergency Fund', target: '200000' },
+  },
+  {
+    id: 'freelancer',
+    name: 'Freelancer / Solo',
+    tagline: 'Client current account, personal savings, work costs & tax.',
+    badge: 'Work & life',
+    accounts: [
+      { name: 'Business Current Account', subType: 'current', balance: '' },
+      { name: 'Personal Savings', subType: 'savings', balance: '' },
+      { name: 'Cash Wallet', subType: 'wallet', balance: '' },
+    ],
+    ledgerIds: [
+      'inc-freelance', 'inc-interest', 'inc-dividend',
+      'exp-food', 'exp-transport', 'exp-utilities', 'exp-subscriptions', 'exp-travel',
+    ],
+    modules: {
+      budgets: true,
+      investments: true,
+      debts: true,
+      splits: false,
+      reports: true,
+      automation: true,
+    },
+    suggestedMonthlyBudget: 60000,
+    defaultGoal: { name: 'Tax Reserve', target: '150000' },
+  },
+  {
+    id: 'household',
+    name: 'Family & Household',
+    tagline: 'Shared bills, groceries, insurance, education & savings goals.',
+    badge: 'Calm & clear',
+    accounts: [
+      { name: 'Household Savings', subType: 'savings', balance: '' },
+      { name: 'Cash at Home', subType: 'cash', balance: '' },
+    ],
+    ledgerIds: [
+      'inc-salary', 'inc-bonus', 'inc-interest',
+      'exp-food', 'exp-groceries', 'exp-rent', 'exp-utilities', 'exp-health', 'exp-insurance', 'exp-education',
+    ],
+    modules: {
+      budgets: true,
+      investments: true,
+      debts: true,
+      splits: true,
+      reports: true,
+      automation: false,
+    },
+    suggestedMonthlyBudget: 75000,
+    defaultGoal: { name: 'Family Cushion', target: '300000' },
+  },
+  {
+    id: 'student',
+    name: 'Student / Minimal',
+    tagline: 'Just bank, cash & daily spend. Zero clutter, start fast.',
+    badge: 'Fastest start',
+    accounts: [
+      { name: 'Main Bank Account', subType: 'savings', balance: '' },
+      { name: 'Cash', subType: 'cash', balance: '' },
+    ],
+    ledgerIds: ['inc-refund', 'exp-food', 'exp-groceries', 'exp-transport', 'exp-subscriptions'],
+    modules: {
+      budgets: true,
+      investments: false,
+      debts: false,
+      splits: true,
+      reports: false,
+      automation: false,
+    },
+    suggestedMonthlyBudget: 15000,
+    defaultGoal: { name: 'Travel Fund', target: '25000' },
+  },
+  {
+    id: 'blank',
+    name: 'Start blank',
+    tagline: 'Pick only the accounts, categories & tools you want.',
+    badge: 'Custom',
+    accounts: [{ name: 'Main Bank Account', subType: 'savings', balance: '' }],
+    ledgerIds: ['inc-salary', 'exp-food', 'exp-groceries', 'exp-rent'],
+    modules: {
+      budgets: true,
+      investments: false,
+      debts: false,
+      splits: false,
+      reports: false,
+      automation: false,
+    },
+    suggestedMonthlyBudget: 30000,
+    defaultGoal: null,
+  },
+];
+
+export const GOAL_PRESETS: { name: string; target: string }[] = [
+  { name: 'Emergency Fund', target: '200000' },
+  { name: 'Travel Fund', target: '50000' },
+  { name: 'New Gadget', target: '80000' },
+  { name: 'Home Fund', target: '1000000' },
+];
+
+export const MOBILE_BUDGET_PRESETS = [15000, 25000, 40000, 60000, 100000] as const;
 
 export interface OnboardingInvestmentDraft {
   key: string;
@@ -215,7 +358,9 @@ export const BANK_SUGGESTIONS: { label: string; subType: OnboardingBankDraft['su
   { label: 'HDFC Savings', subType: 'savings' },
   { label: 'SBI Savings', subType: 'savings' },
   { label: 'ICICI Savings', subType: 'savings' },
-  { label: 'Cash Wallet', subType: 'wallet' },
+  { label: 'Axis Savings', subType: 'savings' },
+  { label: 'UPI Wallet', subType: 'wallet' },
+  { label: 'Cash', subType: 'cash' },
   { label: 'Credit Card', subType: 'credit-card' },
 ];
 

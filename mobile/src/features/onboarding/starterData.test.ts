@@ -1,6 +1,9 @@
 import {
   buildStarterTemplateCsv,
+  GOAL_PRESETS,
   LEDGER_GROUP_OPTIONS,
+  MOBILE_BUDGET_PRESETS,
+  ONBOARDING_PERSONAS,
   STARTER_TEMPLATES,
   SUBTYPES_BY_LEDGER_GROUP,
   SUGGESTED_LEDGERS,
@@ -38,5 +41,18 @@ describe('onboarding starterData', () => {
     expect(lines.some((line) => line.startsWith('Credit Card,Liability,Credit card,'))).toBe(true);
     expect(lines.some((line) => line.startsWith('Salary,Income,salary,'))).toBe(true);
     expect(lines.some((line) => line.startsWith('Food & Dining,Expense,food,'))).toBe(true);
+  });
+
+  it('provides mobile onboarding personas referencing valid ledger ids', () => {
+    const validIds = new Set(SUGGESTED_LEDGERS.map((l) => l.id));
+    expect(ONBOARDING_PERSONAS.length).toBeGreaterThanOrEqual(4);
+    expect(GOAL_PRESETS.length).toBeGreaterThan(0);
+    expect(MOBILE_BUDGET_PRESETS.length).toBeGreaterThan(0);
+    for (const persona of ONBOARDING_PERSONAS) {
+      expect(persona.accounts.length).toBeGreaterThan(0);
+      for (const id of persona.ledgerIds) {
+        expect(validIds.has(id)).toBe(true);
+      }
+    }
   });
 });

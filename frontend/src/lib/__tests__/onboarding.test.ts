@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  buildStarterBudgetAllocation,
   buildStarterTemplateCsv,
   ONBOARDED_STORAGE_KEY,
+  ONBOARDING_PERSONAS,
   readWebOnboarded,
   STARTER_TEMPLATES,
   SUGGESTED_LEDGERS,
@@ -63,5 +65,28 @@ describe('web onboarding helpers', () => {
         expect(ids.has(id)).toBe(true);
       }
     }
+  });
+
+  it('keeps all persona ledger references valid and non-empty', () => {
+    const ids = new Set(SUGGESTED_LEDGERS.map((item) => item.id));
+    expect(ONBOARDING_PERSONAS.length).toBeGreaterThanOrEqual(4);
+    for (const persona of ONBOARDING_PERSONAS) {
+      expect(persona.accounts.length).toBeGreaterThan(0);
+      for (const id of persona.ledgerIds) {
+        expect(ids.has(id)).toBe(true);
+      }
+    }
+  });
+
+  it('computes a balanced 50/30/20 starter budget in integer paise', () => {
+    expect(buildStarterBudgetAllocation('')).toBeNull();
+    expect(buildStarterBudgetAllocation('0')).toBeNull();
+    const alloc = buildStarterBudgetAllocation('100000');
+    expect(alloc).not.toBeNull();
+    expect(alloc!.needsPaise).toBe('5000000');
+    expect(alloc!.wantsPaise).toBe('3000000');
+    expect(alloc!.savingsPaise).toBe('2000000');
+    const sum = BigInt(alloc!.needsPaise) + BigInt(alloc!.wantsPaise) + BigInt(alloc!.savingsPaise);
+    expect(sum).toBe(10000000n);
   });
 });
