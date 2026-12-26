@@ -84,7 +84,7 @@ export async function createAccount(userId: string, input: AccountInput & { open
                     { accountId: equityAccount.id, amount: debit ? -openingPaise : openingPaise },
                 ],
                 client: tx,
-                confirmLargeAmount: input.confirmLargeAmount,
+                confirmLargeAmount: true,
                 confirmOverdraft: true,
             });
         }

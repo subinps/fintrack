@@ -290,7 +290,9 @@ export function emitTransactionPosted(
 
 export async function postTransaction(input: PostTransactionInput) {
     assertBalanced(input.lines);
-    assertLargeAmountConfirmed(input.lines, input.confirmLargeAmount);
+    if (input.source !== 'OPENING') {
+        assertLargeAmountConfirmed(input.lines, input.confirmLargeAmount);
+    }
     if (!input.skipOwnershipCheck) {
         await assertOwnedAccounts(input.userId, input.lines.map((line) => line.accountId), input.client ?? prisma);
     }
