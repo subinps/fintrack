@@ -83,7 +83,7 @@ function renderSetup() {
   return { ...result, getTheme: () => latestTheme! };
 }
 
-describe('Bespoke 6-step interactive onboarding', () => {
+describe('3-question human-first onboarding', () => {
   beforeEach(() => {
     mockReplace.mockClear();
     mockBack.mockClear();
@@ -92,59 +92,38 @@ describe('Bespoke 6-step interactive onboarding', () => {
     delete mockParams.step;
   });
 
-  it('walks through all 6 focused steps (theme, comfort, accounts, budget, tools, ready) and persists choices', async () => {
+  it('walks through goal, first account with balance, and monthly limit', async () => {
     const utils = renderSetup();
 
-    // Step 1: Theme
-    await waitFor(() => expect(utils.getByText(/Pick how fynd\.money should look/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Light' }));
-    await waitFor(() => expect(utils.getTheme().mode).toBe('light'));
-    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
+    // Step 1: Goal
+    await waitFor(() => expect(utils.getByText('What brings you here?')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Track daily spending' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Continue' }));
 
-    // Step 2: Comfort
-    await waitFor(() => expect(utils.getByText(/Tune spacing and text size/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Compact' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Large' }));
-    await waitFor(() => {
-      expect(utils.getTheme().density).toBe('compact');
-      expect(utils.getTheme().textSize).toBe('large');
-    });
-    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
+    // Step 2: First account + opening balance
+    await waitFor(() => expect(utils.getByText('Where do you keep your money?')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Cash' }));
+    fireEvent.changeText(utils.getByPlaceholderText('0'), '15000');
+    fireEvent.press(utils.getByRole('button', { name: 'Continue' }));
 
-    // Step 3: Starter accounts
-    await waitFor(() => expect(utils.getByText(/Pick the accounts and categories/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Credit card' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
-
-    // Step 4: Monthly budget
-    await waitFor(() => expect(utils.getByText(/Want a simple monthly spending limit/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Increase budget by 5,000' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
-
-    // Step 5: Tools & AI
-    await waitFor(() => expect(utils.getByText(/Pick how much you want to see/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Essentials only' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Next' }));
-
-    // Step 6: Ready
-    await waitFor(() => expect(utils.getByText(/You're all set/)).toBeTruthy());
-    expect(utils.queryByRole('button', { name: 'Plan' })).toBeNull();
-    fireEvent.press(utils.getByRole('button', { name: 'Activity' }));
-    fireEvent.press(utils.getByRole('button', { name: 'Finish' }));
+    // Step 3: Monthly spending limit
+    await waitFor(() => expect(utils.getByText('How much do you plan to spend this month?')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Increase limit by 5,000' }));
+    fireEvent.press(utils.getByRole('button', { name: 'Start using fynd.money' }));
 
     await waitFor(() => {
       expect(utils.getTheme().modulesOnboarded).toBe(true);
       expect(utils.getTheme().enabledModules.budgets).toBe(false);
-      expect(mockReplace).toHaveBeenCalledWith('/(tabs)/transactions');
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
   });
 
-  it('discloses default settings explicitly when skipping initial setup', async () => {
+  it('discloses default settings explicitly when skipping setup', async () => {
     const utils = renderSetup();
-    await waitFor(() => expect(utils.getByText(/Pick how fynd\.money should look/)).toBeTruthy());
-    fireEvent.press(utils.getByRole('button', { name: 'Skip optional setup' }));
+    await waitFor(() => expect(utils.getByText('What brings you here?')).toBeTruthy());
+    fireEvent.press(utils.getByRole('button', { name: 'Skip setup' }));
     await waitFor(() => {
-      expect(utils.getByText(/Using Match system theme and default tools/)).toBeTruthy();
+      expect(utils.getByText(/Using default settings/)).toBeTruthy();
       expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
   });
