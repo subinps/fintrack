@@ -2217,7 +2217,7 @@ export function ContributeGoalSheet({
       description={
         goal?.linkedAccountId
           ? `Posts a real transfer into ${goal.linkedAccountName ?? 'the linked account'}.`
-          : 'No account is linked, so this updates the goal directly.'
+          : 'Tracking only. No account is linked, so this does not move real money or change safe-to-spend.'
       }
       footer={
         step === 'form' ? (

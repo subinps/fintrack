@@ -720,9 +720,11 @@ export async function budgetAlerts() {
 
 function goalStatus(data: Db, goal: GoalDoc) {
     const linked = goal.linkedAccountId ? data.accounts.find((account) => account.id === goal.linkedAccountId) : null;
-    const saved = (linked ? accountBalance(data, linked.id) : 0) + money(goal.manualSavedPaise);
+    const linkedBalance = linked ? accountBalance(data, linked.id) : 0;
+    const saved = linkedBalance + money(goal.manualSavedPaise);
     const target = money(goal.targetAmountPaise);
     const remaining = Math.max(0, target - saved);
+    const exceedsTarget = target > 0 && saved > target ? saved - target : 0;
     const monthsLeft = goal.targetDate ? Math.max(0, Math.ceil((new Date(goal.targetDate).getTime() - Date.now()) / (30 * DAY))) : null;
     const requiredMonthly = monthsLeft && monthsLeft > 0 ? Math.round(remaining / monthsLeft) : null;
     let status: 'ON_TRACK' | 'BEHIND' | 'DONE' = 'ON_TRACK';
@@ -735,8 +737,12 @@ function goalStatus(data: Db, goal: GoalDoc) {
         targetDate: goal.targetDate,
         linkedAccountId: goal.linkedAccountId,
         linkedAccountName: linked?.name ?? null,
+        linkedAccountBalancePaise: linked ? paise(linkedBalance) : null,
+        trackingMode: linked ? ('LINKED' as const) : ('MANUAL' as const),
         recurringRuleId: goal.recurringRuleId,
         savedPaise: paise(saved),
+        displaySavedPaise: paise(target > 0 ? Math.min(saved, target) : saved),
+        exceedsTargetPaise: paise(exceedsTarget),
         progressPaise: paise(saved),
         remainingPaise: paise(remaining),
         percentComplete: target > 0 ? Math.min(100, Math.round((saved / target) * 1000) / 10) : 0,
@@ -780,8 +786,17 @@ export async function getGoal(id: string) {
                 date: entry.date.slice(0, 10),
                 amountPaise: paise(entry.amount),
                 source: 'ledger' as const,
-                label: 'Transfer to goal',
+                label: entry.amount < 0 ? 'Withdrawn from goal' : 'Transfer to goal',
             }));
+    } else if (money(goal.manualSavedPaise) > 0) {
+        history = [
+            {
+                date: (goal.createdAt ?? new Date().toISOString()).slice(0, 10),
+                amountPaise: paise(money(goal.manualSavedPaise)),
+                source: 'manual' as const,
+                label: 'Manual tracking balance (no account moved)',
+            },
+        ];
     }
 
     const tracked = history.reduce((sum, entry) => sum + money(entry.amountPaise), 0);
@@ -878,12 +893,30 @@ export async function deleteGoal(id: string) {
 }
 
 export async function contributeToGoal(id: string, body: Record<string, unknown>) {
-    const amount = money(body.amountPaise as string);
-    if (amount <= 0) throw new ApiError(400, 'Contribution must be more than zero');
+    const rawAmount = money(body.amountPaise as string);
+    const isWithdraw = String(body.direction ?? '').toLowerCase() === 'withdraw' || rawAmount < 0;
+    const amount = Math.abs(rawAmount);
+    if (amount <= 0) throw new ApiError(400, isWithdraw ? 'Withdrawal must be more than zero' : 'Contribution must be more than zero');
     const fromAccountId = body.fromAccountId === undefined || body.fromAccountId === null ? null : Number(body.fromAccountId);
+    const toAccountId = body.toAccountId === undefined || body.toAccountId === null ? fromAccountId : Number(body.toAccountId);
     const goal = await load().then((data) => data.goals.find((row) => row.id === id));
     if (!goal) throw new ApiError(404, 'Goal not found');
     assertLargeAmountConfirmed([{ amount }], body.confirmLargeAmount === true);
+    if (isWithdraw) {
+        if (toAccountId !== null && goal.linkedAccountId) {
+            await postTransfer(goal.linkedAccountId, toAccountId, amount, `Withdrawn from ${goal.name}`, 'GOAL', goal.id, {
+                confirmLargeAmount: body.confirmLargeAmount === true,
+            });
+        }
+        return mutate((data) => {
+            const row = data.goals.find((item) => item.id === id);
+            if (!row) throw new ApiError(404, 'Goal not found');
+            if (toAccountId === null || !row.linkedAccountId) {
+                row.manualSavedPaise = paise(Math.max(0, money(row.manualSavedPaise) - amount));
+            }
+            return goalStatus(data, row);
+        });
+    }
     if (fromAccountId !== null && goal.linkedAccountId) {
         await postTransfer(fromAccountId, goal.linkedAccountId, amount, `Saved towards ${goal.name}`, 'GOAL', goal.id, {
             confirmLargeAmount: body.confirmLargeAmount === true,
