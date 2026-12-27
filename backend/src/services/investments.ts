@@ -294,7 +294,7 @@ export async function investmentAnalytics(userId: string, asOf = new Date()): Pr
     // existed carry the display label ("Mutual Fund"), which a case-sensitive SQL
     // filter would miss, so the check below canonicalises in JavaScript.
     const assetAccounts = await prisma.account.findMany({
-        where: { userId, type: 'ASSET' },
+        where: { userId, type: 'ASSET', deletedAt: null },
         select: { id: true, name: true, symbol: true, subType: true, units: true, lastMarketPrice: true, lastMarketUpdate: true },
         orderBy: { name: 'asc' },
     });
