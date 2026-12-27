@@ -125,7 +125,42 @@ function amountFor(data: Db, rule: RecurringRuleDoc): number {
     return Math.abs(rule.template.lines.reduce((sum, line) => sum + Math.abs(money(line.amountPaise)), 0) / 2);
 }
 
+function validateRuleDirection(data: Db, lines: { accountId: number; amountPaise: string }[]) {
+    const withTypes = lines.map((line) => ({
+        amount: money(line.amountPaise),
+        type: data.accounts.find((account) => account.id === Number(line.accountId))?.type,
+    }));
+    const expenseLines = withTypes.filter((line) => line.type === 'EXPENSE');
+    const incomeLines = withTypes.filter((line) => line.type === 'INCOME');
+    const assetLines = withTypes.filter((line) => line.type === 'ASSET');
+
+    if (expenseLines.length > 0 && incomeLines.length === 0) {
+        const expenseNet = expenseLines.reduce((sum, line) => sum + line.amount, 0);
+        const assetNet = assetLines.reduce((sum, line) => sum + line.amount, 0);
+        if (expenseNet < 0 && assetNet > 0) {
+            throw new ApiError(
+                400,
+                'This expense rule would add money to your account. Put the expense category under Money in and the payment account under Money out.',
+                'INVALID_DIRECTION',
+            );
+        }
+    }
+
+    if (incomeLines.length > 0 && expenseLines.length === 0) {
+        const incomeNet = incomeLines.reduce((sum, line) => sum + line.amount, 0);
+        const assetNet = assetLines.reduce((sum, line) => sum + line.amount, 0);
+        if (incomeNet > 0 && assetNet < 0) {
+            throw new ApiError(
+                400,
+                'This income rule would remove money from your account. Put the receiving account under Money in and the income source under Money out.',
+                'INVALID_DIRECTION',
+            );
+        }
+    }
+}
+
 function postRule(data: Db, rule: RecurringRuleDoc, overrideAmount?: number, confirmLargeAmount = true) {
+    validateRuleDirection(data, rule.template.lines);
     const lines = rule.template.lines.map((line) => ({ accountId: line.accountId, amount: money(line.amountPaise) }));
     if (overrideAmount && overrideAmount > 0 && lines.length >= 2) {
         const baseAbs = Math.max(1, Math.abs(lines[0].amount));
@@ -240,6 +275,7 @@ export async function createRecurringRule(body: Record<string, unknown>) {
         for (const line of template.lines) {
             if (!data.accounts.some((account) => account.id === Number(line.accountId))) throw new ApiError(400, 'Unknown account in rule');
         }
+        validateRuleDirection(data, template.lines);
         // A mistyped template repeats monthly (H1 matrix): confirm large
         // amounts at creation, the human decision point for every occurrence.
         assertLargeAmountConfirmed(
@@ -322,6 +358,7 @@ export async function updateRecurringRule(id: string, body: Record<string, unkno
         if (body.template !== undefined) {
             const template = body.template as RecurringRuleDoc['template'];
             if (!Array.isArray(template?.lines) || template.lines.length < 2) throw new ApiError(400, 'A rule needs at least two lines');
+            validateRuleDirection(data, template.lines);
             rule.template = template;
         }
         if (body.rrule !== undefined) {
@@ -389,21 +426,24 @@ export async function recurringAction(id: string, action: string) {
             return { success: true };
         }
         if (action === 'run-now') {
+            const postedDue = rule.nextRunAt;
             const transaction = postRule(data, rule);
+            const nowIso = new Date().toISOString();
             data.recurringOccurrences.push({
                 id: nextKey('ro'),
                 ruleId: id,
-                dueDate: new Date().toISOString(),
+                dueDate: postedDue,
                 status: 'POSTED',
                 transactionId: transaction.id,
                 amountPaise: paise(amountFor(data, rule)),
                 note: 'Run now',
                 error: null,
-                postedAt: new Date().toISOString(),
+                postedAt: nowIso,
             });
             rule.runCount += 1;
-            rule.lastRunAt = new Date().toISOString();
-            return { success: true, transactionId: transaction.id };
+            rule.lastRunAt = nowIso;
+            rule.nextRunAt = stepDate(new Date(postedDue), parseRrule(rule.rrule), rule.weekendPolicy).toISOString();
+            return { success: true, transactionId: transaction.id, nextRunAt: rule.nextRunAt };
         }
         throw new ApiError(400, 'Unknown action');
     });
