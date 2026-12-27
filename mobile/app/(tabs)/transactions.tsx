@@ -51,7 +51,7 @@ import {
   useTransactionSources,
   useTransactionTags,
 } from '../../src/hooks/useQueries';
-import { cashFlow, monthBounds } from '../../src/lib/finance';
+import { cashFlow, isFutureDate, monthBounds } from '../../src/lib/finance';
 import { currencySymbol, formatPaise, majorToMinor, sanitizeAmountInput } from '../../src/lib/money';
 import { relativeDay } from '../../src/lib/format';
 import { errorMessage, notifyError } from '../../src/lib/notify';
@@ -835,6 +835,7 @@ const TransactionRow = React.memo(function TransactionRow({
   const largeFont = effectiveFontScale(textScale) >= 1.5;
   const entryKind = transactionKind(entry);
   const amount = transactionAmount(entry);
+  const isFuture = isFutureDate(entry.date);
   const debits = entry.splits.filter((split) => split.account && BigInt(split.amount) > 0n);
   const credits = entry.splits.filter((split) => split.account && BigInt(split.amount) < 0n);
   const accent =
@@ -921,6 +922,20 @@ const TransactionRow = React.memo(function TransactionRow({
                   {flowLabel}
                 </Text>
                 <SourceBadge source={entry.source} />
+                {isFuture ? (
+                  <View
+                    style={{
+                      paddingHorizontal: 6,
+                      paddingVertical: 1,
+                      borderRadius: 6,
+                      backgroundColor: alpha(colors.warning, 0.16),
+                    }}
+                  >
+                    <Text variant="eyebrow" color={colors.warning} style={{ letterSpacing: 0.3 }}>
+                      Future
+                    </Text>
+                  </View>
+                ) : null}
               </View>
               {largeFont ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap', marginTop: 2 }}>

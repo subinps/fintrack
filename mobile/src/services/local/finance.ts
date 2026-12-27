@@ -1,6 +1,6 @@
 import { featureFor } from '../../lib/categories';
 import { AccountDoc, Db, SplitDoc, TransactionDoc, money, mutate, nextId, paise, load } from './store';
-import { ApiError, accountBalance, buildLedgerIndex, computeInvestmentPosition } from './ledger';
+import { ApiError, accountBalance, buildLedgerIndex, computeInvestmentPosition, localTodayIsoDay } from './ledger';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -154,6 +154,8 @@ export async function balanceSheet(asOf: string) {
 export async function cashFlow(from: string, to: string) {
     const data = await load();
     const range = bounds(from, to);
+    const endOfToday = new Date(`${localTodayIsoDay()}T23:59:59.999`);
+    const effectiveEndMs = Math.min(range.end.getTime(), endOfToday.getTime());
     const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
     const sections = {
@@ -184,7 +186,7 @@ export async function cashFlow(from: string, to: string) {
     for (const transaction of data.transactions) {
         if (transaction.status === 'VOIDED') continue;
         const time = new Date(transaction.date).getTime();
-        if (time < range.start.getTime() || time > range.end.getTime()) continue;
+        if (time < range.start.getTime() || time > effectiveEndMs) continue;
         const splits = splitsByTxId.get(transaction.id) ?? [];
         const assetLines = splits.filter((split) => accountById.get(split.accountId)?.type === 'ASSET');
         if (assetLines.length === 0) continue;
@@ -1085,9 +1087,9 @@ export async function portfolioAnalytics() {
 
 export async function netWorthSnapshots() {
     const data = await load();
-    const idx = buildLedgerIndex(data);
+    const today = localTodayIsoDay();
+    const idx = buildLedgerIndex(data, { asOfDate: today });
     const accounts = data.accounts.filter((account) => !account.isArchived);
-    const today = new Date().toISOString().slice(0, 10);
     const assets = accounts.filter((account) => account.type === 'ASSET').reduce((sum, account) => {
         if (INVESTMENT_SUBTYPES.has((account.subType ?? '').toLowerCase()) && account.units && account.lastMarketPrice) {
             return sum + Math.round(account.units * account.lastMarketPrice * 100);
@@ -1141,9 +1143,11 @@ export async function netWorthTimeline(months = 12) {
     const byMonth = new Map<string, Map<number, number>>();
     let firstMonth: string | null = null;
 
+    const todayDay = localTodayIsoDay();
     for (const split of data.splits) {
         const tx = txById.get(split.transactionId);
         if (!tx || tx.status !== 'COMPLETED') continue;
+        if (String(tx.source ?? '').toUpperCase() !== 'OPENING' && String(tx.date).slice(0, 10) > todayDay) continue;
         const parsed = new Date(tx.date);
         if (Number.isNaN(parsed.getTime())) continue;
         const key = monthKeyStr(parsed);
@@ -1228,13 +1232,14 @@ export async function netWorthBreakdown(date?: string) {
     if (date && Number.isNaN(asOf!.getTime())) {
         throw new ApiError(400, 'date must be YYYY-MM-DD');
     }
+    const cutoffDay = date ? date.slice(0, 10) : localTodayIsoDay();
 
     const txById = new Map(data.transactions.map((tx) => [tx.id, tx]));
     const balances = new Map<number, number>();
     for (const split of data.splits) {
         const tx = txById.get(split.transactionId);
         if (!tx || tx.status !== 'COMPLETED') continue;
-        if (asOf && new Date(tx.date).getTime() > asOf.getTime()) continue;
+        if (String(tx.source ?? '').toUpperCase() !== 'OPENING' && String(tx.date).slice(0, 10) > cutoffDay) continue;
         balances.set(split.accountId, (balances.get(split.accountId) ?? 0) + split.amount);
     }
 
