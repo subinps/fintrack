@@ -748,19 +748,48 @@ export async function insights() {
 
 export async function search(term: string) {
     const data = await load();
-    const query = String(term ?? '').trim().toLowerCase();
+    const rawTerm = String(term ?? '').trim();
+    const query = rawTerm.toLowerCase();
     if (query.length < 2) return { query: term, transactions: [], accounts: [], totals: { transactions: 0, accounts: 0 } };
     const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+
+    // Parse optional signed/decimal amount query (e.g. "850", "-850.50", "₹1,234.00", "+500").
+    const cleanedNum = rawTerm.replace(/[₹$,€£\s,]/g, '');
+    const numericMatch = /^([+-])?(\d+(?:\.\d{1,2})?)$/.exec(cleanedNum);
+    const amountQueryPaise = numericMatch ? Math.round(Number(numericMatch[2]) * 100) : null;
+    const amountQuerySign = numericMatch?.[1] ?? null;
 
     const transactions = data.transactions
         .filter((transaction) => transaction.status !== 'VOIDED')
         .map((transaction) => {
             const splits = data.splits.filter((split) => split.transactionId === transaction.id);
             const accounts = splits.map((split) => accountById.get(split.accountId)?.name ?? '').join(' ');
-            const total = splits.reduce((sum, split) => sum + (accountById.get(split.accountId)?.type === 'EXPENSE' ? split.amount : 0), 0);
-            return { transaction, accounts, total };
+            const hasIncome = splits.some((split) => accountById.get(split.accountId)?.type === 'INCOME');
+            const hasExpense = splits.some((split) => accountById.get(split.accountId)?.type === 'EXPENSE');
+            let signedTotal = 0;
+            if (hasIncome) {
+                signedTotal = splits.reduce((sum, split) => sum + (accountById.get(split.accountId)?.type === 'INCOME' ? -split.amount : 0), 0);
+            } else if (hasExpense) {
+                signedTotal = -splits.reduce((sum, split) => sum + (accountById.get(split.accountId)?.type === 'EXPENSE' ? split.amount : 0), 0);
+            } else {
+                signedTotal = splits.reduce((sum, split) => (split.amount > 0 ? sum + split.amount : sum), 0);
+            }
+            const amountMatches =
+                amountQueryPaise !== null &&
+                (amountQuerySign === '-'
+                    ? signedTotal === -amountQueryPaise
+                    : amountQuerySign === '+'
+                      ? signedTotal === amountQueryPaise
+                      : Math.abs(signedTotal) === amountQueryPaise);
+            return { transaction, accounts, total: signedTotal, amountMatches };
         })
-        .filter((row) => row.transaction.description.toLowerCase().includes(query) || row.accounts.toLowerCase().includes(query) || (row.transaction.tags ?? []).some((tag) => tag.toLowerCase().includes(query)))
+        .filter(
+            (row) =>
+                row.amountMatches ||
+                row.transaction.description.toLowerCase().includes(query) ||
+                row.accounts.toLowerCase().includes(query) ||
+                (row.transaction.tags ?? []).some((tag) => tag.toLowerCase().includes(query)),
+        )
         .sort((a, b) => b.transaction.date.localeCompare(a.transaction.date))
         .slice(0, 25)
         .map((row) => ({
