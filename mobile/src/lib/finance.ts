@@ -105,18 +105,32 @@ export interface CashFlow {
   net: Paise;
 }
 
+/** True when a calendar date (`YYYY-MM-DD` or ISO) is strictly after local today. */
+export function isFutureDate(raw: string | Date, now = new Date()): boolean {
+  const day = raw instanceof Date
+    ? `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}-${String(raw.getDate()).padStart(2, '0')}`
+    : String(raw).slice(0, 10);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return day > today;
+}
+
 /**
  * Income and expense for a period, read from split accounts exactly like the ledger does:
  * income accounts are credits (negative), expense accounts are debits (positive).
+ * Future-dated entries are excluded from current period totals until their date arrives.
  */
 export function cashFlow(
   transactions: Transaction[],
   from?: Date,
   to?: Date,
+  options?: { includeFuture?: boolean; now?: Date },
 ): CashFlow {
   let income = 0n;
   let expense = 0n;
+  const now = options?.now ?? new Date();
+  const includeFuture = options?.includeFuture ?? false;
   for (const transaction of transactions) {
+    if (!includeFuture && isFutureDate(transaction.date, now)) continue;
     const date = new Date(transaction.date);
     if (from && date < from) continue;
     if (to && date > to) continue;

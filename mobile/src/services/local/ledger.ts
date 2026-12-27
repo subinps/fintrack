@@ -93,14 +93,27 @@ export interface LedgerIndex {
     splitsByTxId: Map<number, SplitDoc[]>;
 }
 
+/** Local calendar day YYYY-MM-DD (never UTC-shifted near midnight). */
+export function localTodayIsoDay(now = new Date()): string {
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
 /** Build O(T + S) lookup maps so list/report serializers avoid quadratic scans. */
-export function buildLedgerIndex(data: Db): LedgerIndex {
+export function buildLedgerIndex(data: Db, options?: { asOfDate?: string }): LedgerIndex {
     const accountById = new Map<number, AccountDoc>();
     for (const acc of data.accounts) accountById.set(acc.id, acc);
 
-    const voided = new Set<number>();
+    const excludedFromBalance = new Set<number>();
+    const cutoff = options?.asOfDate;
     for (const tx of data.transactions) {
-        if (tx.status === 'VOIDED') voided.add(tx.id);
+        if (tx.status === 'VOIDED') {
+            excludedFromBalance.add(tx.id);
+        } else if (cutoff && String(tx.source ?? '').toUpperCase() !== 'OPENING' && dayKey(tx.date) > cutoff) {
+            excludedFromBalance.add(tx.id);
+        }
     }
 
     const balancesByAccountId = new Map<number, number>();
@@ -112,17 +125,25 @@ export function buildLedgerIndex(data: Db): LedgerIndex {
             splitsByTxId.set(split.transactionId, list);
         }
         list.push(split);
-        if (!voided.has(split.transactionId)) {
+        if (!excludedFromBalance.has(split.transactionId)) {
             balancesByAccountId.set(split.accountId, (balancesByAccountId.get(split.accountId) ?? 0) + split.amount);
         }
     }
     return { accountById, balancesByAccountId, splitsByTxId };
 }
 
-export function accountBalance(data: Db, accountId: number): number {
-    const voided = new Set(data.transactions.filter((transaction) => transaction.status === 'VOIDED').map((transaction) => transaction.id));
+export function accountBalance(data: Db, accountId: number, asOfDate?: string): number {
+    const excluded = new Set(
+        data.transactions
+            .filter(
+                (transaction) =>
+                    transaction.status === 'VOIDED' ||
+                    (asOfDate && String(transaction.source ?? '').toUpperCase() !== 'OPENING' && dayKey(transaction.date) > asOfDate),
+            )
+            .map((transaction) => transaction.id),
+    );
     return data.splits
-        .filter((split) => split.accountId === accountId && !voided.has(split.transactionId))
+        .filter((split) => split.accountId === accountId && !excluded.has(split.transactionId))
         .reduce((total, split) => total + split.amount, 0);
 }
 
@@ -270,7 +291,7 @@ export function serializeTransaction(data: Db, transaction: TransactionDoc, idx?
 
 export async function listAccounts() {
     const data = await load();
-    const idx = buildLedgerIndex(data);
+    const idx = buildLedgerIndex(data, { asOfDate: localTodayIsoDay() });
     return data.accounts
         .filter((account) => !account.isArchived)
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -281,7 +302,8 @@ export async function getAccount(id: number) {
     const data = await load();
     const account = data.accounts.find((row) => row.id === id);
     if (!account) throw new ApiError(404, 'Account not found');
-    return serializeAccount(data, account);
+    const idx = buildLedgerIndex(data, { asOfDate: localTodayIsoDay() });
+    return serializeAccount(data, account, idx);
 }
 
 function ensureType(value: unknown): AccountType {
@@ -823,12 +845,14 @@ export async function netWorthHistory() {
         return new Date(left?.date ?? 0).getTime() - new Date(right?.date ?? 0).getTime() || a.id - b.id;
     });
 
+    const today = localTodayIsoDay();
     let assets = 0;
     let liabilities = 0;
     for (const split of sorted) {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
         if (!transaction || !account || account.isArchived || transaction.status !== 'COMPLETED') continue;
+        if (String(transaction.source ?? '').toUpperCase() !== 'OPENING' && dayKey(transaction.date) > today) continue;
         if (account.type === 'ASSET') {
             assets += split.amount;
         } else if (account.type === 'LIABILITY') {
@@ -843,7 +867,7 @@ export async function netWorthHistory() {
         .map(([date, value]) => ({ date, netWorth: value.assets - value.liabilities, assets: value.assets, liabilities: value.liabilities }));
 
     // Investments are held at cost in the ledger; the latest point uses their market value.
-    const idx = buildLedgerIndex(data);
+    const idx = buildLedgerIndex(data, { asOfDate: today });
     let marketAdjustment = 0;
     for (const account of data.accounts) {
         if (account.type !== 'ASSET' || account.isArchived) continue;
@@ -852,7 +876,6 @@ export async function netWorthHistory() {
         }
     }
 
-    const today = dayKey(new Date().toISOString());
     if (history.length === 0) {
         return [{ date: today, netWorth: marketAdjustment, assets: marketAdjustment, liabilities: 0 }];
     }
