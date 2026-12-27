@@ -17,7 +17,7 @@ import {
   groupPosition,
   useTheme,
 } from '../../src/design-system';
-import { space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import { useGetAccounts, useGetLedger } from '../../src/hooks/useQueries';
 import { decimalToMinor, minor } from '../../src/lib/money';
 import { formatDate } from '../../src/lib/format';
@@ -77,25 +77,41 @@ export default function LedgerScreen() {
         ) : undefined
       }
       headerExtra={
-        <Card padding={space.xl} style={{ gap: space.xs }}>
-          <Text variant="eyebrow" tone="muted">
-            CURRENT BALANCE
-          </Text>
-          <Money
-            value={minor(account?.balance ?? 0)}
-            size="display"
-            tone={account?.type === 'LIABILITY' || account?.type === 'EXPENSE' ? 'expense' : 'income'}
-            animate
-          />
-          <View style={{ flexDirection: 'row', gap: space.xs }}>
-            <Chip label={`${entries.length} entries`} />
-            <Chip
-              label={isCreditNormal ? 'Credit normal' : 'Debit normal'}
-              tone={colors.primarySoft}
-              toneText={colors.primary}
-            />
-          </View>
-        </Card>
+        (() => {
+          const rawBalance = minor(account?.balance ?? 0);
+          const isLiability = account?.type === 'LIABILITY';
+          const displayBalance = isLiability ? -rawBalance : rawBalance;
+          const isCreditBalance = isLiability && rawBalance > 0n;
+          return (
+            <Card padding={space.xl} style={{ gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                {isLiability ? (isCreditBalance ? 'CREDIT BALANCE' : 'AMOUNT OWED') : 'CURRENT BALANCE'}
+              </Text>
+              <Money
+                value={isCreditBalance ? rawBalance : displayBalance}
+                size="display"
+                tone={
+                  isCreditBalance
+                    ? 'income'
+                    : isLiability
+                      ? displayBalance > 0n ? 'expense' : 'muted'
+                      : account?.type === 'EXPENSE'
+                        ? 'expense'
+                        : 'income'
+                }
+                animate
+              />
+              <View style={{ flexDirection: 'row', gap: space.xs }}>
+                <Chip label={`${entries.length} entries`} />
+                <Chip
+                  label={isCreditBalance ? 'Credit balance' : isCreditNormal ? 'Owed increases on credit' : 'Balance increases on debit'}
+                  tone={isCreditBalance ? alpha(colors.income, 0.14) : colors.primarySoft}
+                  toneText={isCreditBalance ? colors.income : colors.primary}
+                />
+              </View>
+            </Card>
+          );
+        })()
       }
       data={isLoading ? [] : entries}
       estimatedItemSize={72}

@@ -73,6 +73,7 @@ export function netWorthTotals(accounts: Account[]): NetWorthTotals {
   let liabilities = 0n;
   let liquid = 0n;
   for (const account of accounts) {
+    if ((account as Account & { isArchived?: boolean }).isArchived) continue;
     if (account.type === 'ASSET') {
       const balance = effectiveAssetBalance(account);
       assets += balance;

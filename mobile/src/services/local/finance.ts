@@ -106,7 +106,7 @@ export async function balanceSheet(asOf: string) {
             .filter((account) => account.type === type && !account.isArchived)
             .map((account) => {
                 let raw = totals.get(account.id) ?? 0;
-                if (type === 'ASSET' && account.units && account.lastMarketPrice) raw = Math.round(account.units * account.lastMarketPrice * 100);
+                if (type === 'ASSET') raw = liveAccountValuationPaise(data, account, raw);
                 return {
                     accountId: account.id,
                     name: account.name,
@@ -1094,7 +1094,9 @@ export async function netWorthSnapshots() {
         }
         return sum + (idx.balancesByAccountId.get(account.id) ?? 0);
     }, 0);
-    const liabilities = accounts.filter((account) => account.type === 'LIABILITY').reduce((sum, account) => sum + Math.max(0, -(idx.balancesByAccountId.get(account.id) ?? 0)), 0);
+    const liabilities = accounts
+        .filter((account) => account.type === 'LIABILITY')
+        .reduce((sum, account) => sum + -(idx.balancesByAccountId.get(account.id) ?? 0), 0);
     const { netWorthHistory } = require('./ledger');
     const history: { date: string; netWorth: number; assets: number; liabilities: number }[] = await netWorthHistory();
     const rows = history.map((point) => ({ date: point.date, netWorth: paise(point.netWorth), assets: paise(point.assets), liabilities: paise(point.liabilities) }));
@@ -1180,9 +1182,10 @@ export async function netWorthTimeline(months = 12) {
         let assets = 0;
         let liabilities = 0;
         for (const account of data.accounts) {
+            if (account.isArchived) continue;
             const val = balances.get(account.id) ?? 0;
             if (account.type === 'ASSET') assets += val;
-            else if (account.type === 'LIABILITY') liabilities += Math.abs(val);
+            else if (account.type === 'LIABILITY') liabilities += -val;
         }
         points.push({
             month,
@@ -1197,9 +1200,10 @@ export async function netWorthTimeline(months = 12) {
         let liveAssets = 0;
         let liveLiabilities = 0;
         for (const account of data.accounts) {
+            if (account.isArchived) continue;
             const val = liveAccountValuationPaise(data, account, balances.get(account.id) ?? 0);
             if (account.type === 'ASSET') liveAssets += val;
-            else if (account.type === 'LIABILITY') liveLiabilities += Math.abs(val);
+            else if (account.type === 'LIABILITY') liveLiabilities += -val;
         }
         const live = {
             assets: Math.round(liveAssets),
@@ -1237,11 +1241,12 @@ export async function netWorthBreakdown(date?: string) {
     let assets = 0;
     let liabilities = 0;
     const accounts = data.accounts
+        .filter((account) => !account.isArchived)
         .map((account) => {
             const raw = balances.get(account.id) ?? 0;
             const balance = Math.round(asOf ? raw : liveAccountValuationPaise(data, account, raw));
             if (account.type === 'ASSET') assets += balance;
-            else if (account.type === 'LIABILITY') liabilities += Math.abs(balance);
+            else if (account.type === 'LIABILITY') liabilities += -balance;
             return { id: account.id, name: account.name, type: account.type, subType: account.subType ?? null, balance };
         })
         .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));

@@ -825,18 +825,14 @@ export async function netWorthHistory() {
 
     let assets = 0;
     let liabilities = 0;
-    const accountBalances = new Map<number, number>();
     for (const split of sorted) {
         const transaction = txById.get(split.transactionId);
         const account = accountById.get(split.accountId);
-        if (!transaction || !account || transaction.status !== 'COMPLETED') continue;
-        accountBalances.set(account.id, (accountBalances.get(account.id) ?? 0) + split.amount);
-        const nextVal = accountBalances.get(account.id) ?? 0;
-        const prevVal = nextVal - split.amount;
+        if (!transaction || !account || account.isArchived || transaction.status !== 'COMPLETED') continue;
         if (account.type === 'ASSET') {
             assets += split.amount;
         } else if (account.type === 'LIABILITY') {
-            liabilities += Math.abs(nextVal) - Math.abs(prevVal);
+            liabilities += -split.amount;
         }
         const key = dayKey(transaction.date);
         points.set(key, { assets, liabilities });
