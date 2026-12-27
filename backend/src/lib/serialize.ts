@@ -1,12 +1,35 @@
-type SerialisableSplit = { amount: bigint } & Record<string, unknown>;
+type SerialisableAccount = {
+    loanPrincipalPaise?: bigint | null;
+    emiPaise?: bigint | null;
+    creditLimitPaise?: bigint | null;
+} & Record<string, unknown>;
+
+type SerialisableSplit = {
+    amount: bigint;
+    account?: SerialisableAccount | null;
+} & Record<string, unknown>;
+
 type SerialisableTransaction = {
     splits: SerialisableSplit[];
     _count?: { attachments?: number };
 } & Record<string, unknown>;
 
+const paise = (value?: bigint | null) => (value === undefined ? undefined : value === null ? null : value.toString());
+
+/** Account rows carry paise amounts as BigInt; widen them to strings so JSON can carry them. */
+export function serializeAccount<T extends SerialisableAccount>(account: T) {
+    return {
+        ...account,
+        ...('loanPrincipalPaise' in account ? { loanPrincipalPaise: paise(account.loanPrincipalPaise) } : {}),
+        ...('emiPaise' in account ? { emiPaise: paise(account.emiPaise) } : {}),
+        ...('creditLimitPaise' in account ? { creditLimitPaise: paise(account.creditLimitPaise) } : {}),
+    };
+}
+
 const serializeSplit = (split: SerialisableSplit) => ({
     ...split,
     amount: split.amount.toString(),
+    ...(split.account ? { account: serializeAccount(split.account) } : {}),
 });
 
 /**
@@ -29,22 +52,4 @@ export function serializeTransaction<T extends SerialisableTransaction>(transact
 
 export function serializeTransactions<T extends SerialisableTransaction>(transactions: T[]) {
     return transactions.map(serializeTransaction);
-}
-
-type SerialisableAccount = {
-    loanPrincipalPaise?: bigint | null;
-    emiPaise?: bigint | null;
-    creditLimitPaise?: bigint | null;
-} & Record<string, unknown>;
-
-const paise = (value?: bigint | null) => (value === undefined ? undefined : value === null ? null : value.toString());
-
-/** Account rows carry paise amounts as BigInt; widen them to strings so JSON can carry them. */
-export function serializeAccount<T extends SerialisableAccount>(account: T) {
-    return {
-        ...account,
-        loanPrincipalPaise: paise(account.loanPrincipalPaise),
-        emiPaise: paise(account.emiPaise),
-        creditLimitPaise: paise(account.creditLimitPaise),
-    };
 }
