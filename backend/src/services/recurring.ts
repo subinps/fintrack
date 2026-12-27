@@ -924,6 +924,9 @@ export async function cashFlowForecast(userId: string, days: number, now: Date =
     const byDay = new Map<string, { inflow: bigint; outflow: bigint }>();
     const horizon = addDays(today, days);
     for (const rule of rules) {
+        // Formula and ask-amount rules store placeholder 100-paise (Rs 1) template lines;
+        // their real amount is only known at run time, so exclude them from forecast sums.
+        if (rule.amountMode === 'FORMULA' || rule.amountMode === 'ASK') continue;
         const dates = dueDatesForRule(rule, today, horizon);
         const template = (() => {
             try {

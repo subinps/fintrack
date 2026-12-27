@@ -265,7 +265,7 @@ function PlanScreenContent() {
   return (
     <Screen
       title="Plan the month"
-      eyebrow="Budgets, goals and bills"
+      eyebrow="Budgets, goals & recurring"
       right={
         <>
           <IconButton
@@ -426,7 +426,7 @@ function PlanScreenContent() {
         options={[
           { value: 'BUDGETS', label: 'Budgets', count: plans.length + envelopeBudgets.length },
           { value: 'GOALS', label: 'Goals', count: goals.data?.length },
-          { value: 'BILLS', label: 'Bills', count: activeRules.length },
+          { value: 'BILLS', label: 'Recurring', count: activeRules.length },
         ]}
         value={tab}
         onChange={selectTab}
@@ -1077,7 +1077,7 @@ function PlanScreenContent() {
           )}
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button
-              label="Manage bills"
+              label="Manage recurring"
               variant="tonal"
               icon="calendar-outline"
               onPress={() => router.push('/recurring')}
