@@ -27,7 +27,7 @@ import {
   useTheme,
 } from '../../src/design-system';
 import { TabScene } from '../../src/design-system/TabScene';
-import { alpha, space } from '../../src/design-system/tokens';
+import { alpha, radius, space } from '../../src/design-system/tokens';
 import { useTabNavigation } from '../../src/lib/tabNavigation';
 import { useGetInvestments, type Account } from '../../src/hooks/useQueries';
 import { usePortfolioAnalytics } from '../../src/hooks/useFinance';
@@ -323,6 +323,84 @@ function InvestmentsScreenContent() {
               />
             </View>
           </Card>
+
+          {portfolioAnalytics.data && !portfolioAnalytics.data.empty ? (() => {
+            const analytics = portfolioAnalytics.data;
+            const realHoldings = (analytics.holdings ?? []).filter((h) => h.unrealisedPercent !== null);
+            const sortedByPct = [...realHoldings].sort((a, b) => (b.unrealisedPercent ?? 0) - (a.unrealisedPercent ?? 0));
+            const topGainer = sortedByPct[0] && (sortedByPct[0].unrealisedPercent ?? 0) > 0 ? sortedByPct[0] : null;
+            const last = sortedByPct[sortedByPct.length - 1];
+            const topLoser = last && (last.unrealisedPercent ?? 0) < 0 ? last : null;
+            const realisedMinor = decimalToMinor(analytics.totals.realised);
+            const unrealisedMinor = decimalToMinor(analytics.totals.unrealised);
+            const xirr = analytics.totals.xirrPercent;
+            const topThree = analytics.risk?.topThreePercent;
+            return (
+              <Card padding={space.lg} style={{ gap: space.md }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text variant="eyebrow" tone="muted">
+                    PORTFOLIO INSIGHTS
+                  </Text>
+                  {xirr !== null && Number.isFinite(xirr) ? (
+                    <Chip
+                      label={`XIRR ${xirr >= 0 ? '+' : ''}${formatPercent(xirr, locale, 1)}`}
+                      compact
+                      tone={xirr >= 0 ? colors.income : colors.expense}
+                      toneText={xirr >= 0 ? colors.onIncome : colors.onExpense}
+                    />
+                  ) : null}
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="caption" tone="muted">Unrealised P&L</Text>
+                    <Money value={unrealisedMinor} size="title" tone={unrealisedMinor >= 0n ? 'income' : 'expense'} signed />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text variant="caption" tone="muted">Realised P&L</Text>
+                    <Money value={realisedMinor} size="title" tone={realisedMinor >= 0n ? 'income' : 'expense'} signed />
+                  </View>
+                </View>
+
+                {topThree !== undefined && Number.isFinite(topThree) ? (
+                  <View style={{ gap: 4 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                      <Text variant="caption" tone="muted">Top 3 holdings weight</Text>
+                      <Text variant="caption" weight="700" tabular>{topThree.toFixed(1)}%</Text>
+                    </View>
+                    <ProgressBar
+                      value={Math.min(1, Math.max(0, topThree / 100))}
+                      tone={topThree >= 70 ? colors.warning : colors.primary}
+                      height={6}
+                    />
+                  </View>
+                ) : null}
+
+                {topGainer || topLoser ? (
+                  <View style={{ flexDirection: 'row', gap: space.sm }}>
+                    {topGainer ? (
+                      <View style={{ flex: 1, gap: 2, padding: space.sm, borderRadius: radius.sm, backgroundColor: colors.surface }}>
+                        <Text variant="caption" tone="muted">Top gainer</Text>
+                        <Text variant="label" numberOfLines={1}>{topGainer.name}</Text>
+                        <Text variant="caption" weight="700" tabular color={colors.income}>
+                          +{formatPercent(topGainer.unrealisedPercent ?? 0, locale, 1)}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {topLoser ? (
+                      <View style={{ flex: 1, gap: 2, padding: space.sm, borderRadius: radius.sm, backgroundColor: colors.surface }}>
+                        <Text variant="caption" tone="muted">Biggest drag</Text>
+                        <Text variant="label" numberOfLines={1}>{topLoser.name}</Text>
+                        <Text variant="caption" weight="700" tabular color={colors.expense}>
+                          {formatPercent(topLoser.unrealisedPercent ?? 0, locale, 1)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </Card>
+            );
+          })() : null}
 
           <SectionHeader title="By category" hint="Tap a category to see every holding" />
           {groups.map((group, index) => {

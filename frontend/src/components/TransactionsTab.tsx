@@ -20,6 +20,7 @@ import { toCsvLine } from '@/lib/safe-csv';
 import { Check, ChevronsUpDown, FileUp, Hash } from 'lucide-react';
 import { DraftsInbox } from './transactions/DraftsInbox';
 import { SourceBadge } from '@/components/system/SourceBadge';
+import { TRANSACTION_SOURCES } from '@/lib/transaction-sources';
 import { TransactionDialog } from './TransactionDialog';
 import { TransactionDetailDrawer } from './TransactionDetailDrawer';
 import { ReceiptsVaultView } from './transaction/TransactionAttachments';
@@ -502,11 +503,22 @@ export function TransactionsTab({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Any source</SelectItem>
-                {(sourceCounts ?? []).map((entry) => (
-                  <SelectItem key={entry.source} value={entry.source}>
-                    {entry.label} · {entry.count}
-                  </SelectItem>
-                ))}
+                {(() => {
+                  const map = new Map<string, { label: string; count: number }>();
+                  for (const [key, meta] of Object.entries(TRANSACTION_SOURCES)) {
+                    map.set(key, { label: meta.label, count: 0 });
+                  }
+                  for (const entry of sourceCounts ?? []) {
+                    map.set(entry.source, { label: entry.label, count: entry.count });
+                  }
+                  return [...map.entries()]
+                    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+                    .map(([source, info]) => (
+                      <SelectItem key={source} value={source}>
+                        {info.label} · {info.count}
+                      </SelectItem>
+                    ));
+                })()}
               </SelectContent>
             </Select>
             <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">

@@ -1252,6 +1252,24 @@ function PlanScreenContent() {
                 </View>
               </View>
               <ProgressBar value={goalDetail.data.percentComplete / 100} tone={colors.primary} height={8} />
+              <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: 4 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="caption" tone="muted">Needed / mo</Text>
+                  <Money value={minor(goalDetail.data.requiredMonthlyPaise ?? '0')} size="body" />
+                </View>
+                <View style={{ flex: 1, gap: 2, alignItems: 'center' }}>
+                  <Text variant="caption" tone="muted">Your pace / mo</Text>
+                  <Money value={minor(goalDetail.data.pacePaise ?? '0')} size="body" tone={minor(goalDetail.data.pacePaise ?? '0') > 0n ? 'income' : 'muted'} />
+                </View>
+                <View style={{ flex: 1, gap: 2, alignItems: 'flex-end' }}>
+                  <Text variant="caption" tone="muted">Projected</Text>
+                  <Text variant="label" numberOfLines={1}>
+                    {goalDetail.data.projectedDate
+                      ? new Date(goalDetail.data.projectedDate).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
+                      : 'Add funds'}
+                  </Text>
+                </View>
+              </View>
               {minor(goalDetail.data.untrackedPaise) > 0n ? (
                 <Text variant="caption" tone="muted">
                   Includes {fmt(minor(goalDetail.data.untrackedPaise))} recorded without dated entries.

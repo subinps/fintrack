@@ -49,6 +49,7 @@ import { useNotificationCaptureStatus } from '../../src/hooks/useNotificationCap
 import { useSplitInvites } from '../../src/hooks/useSplits';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
+import { useRecurringRules } from '../../src/hooks/useRecurring';
 import { useDigest, useInsights, useNetWorthPoints } from '../../src/hooks/useAnalytics';
 import {
   allocationByType,
@@ -120,6 +121,7 @@ function HomeScreenContent() {
   const budgets = useBudgets();
   const budgetPlans = useBudgetPlans();
   const safeToSpend = useSafeToSpend();
+  const recurringRules = useRecurringRules();
   const goals = useGoals();
   const insights = useInsights();
   const digest = useDigest();
@@ -1331,7 +1333,94 @@ function HomeScreenContent() {
   const cardNodes: Record<OverviewCardId, React.ReactNode> = {
     netWorth: netWorthCard,
     cashFlow: cashFlowCard,
-    safeToSpend: safeToSpendCard,
+    safeToSpend: (
+      <View style={{ gap: space.md }}>
+        {safeToSpendCard}
+        {(() => {
+          const nowMs = Date.now();
+          const horizonMs = nowMs + 14 * 86_400_000;
+          const accList = accounts.data ?? [];
+          const typeById = new Map(accList.map((a) => [a.id, a.type]));
+          const dueItems: Array<{
+            id: string;
+            title: string;
+            dueLabel: string;
+            amount: bigint;
+            urgent: boolean;
+            route: string;
+          }> = [];
+
+          for (const rule of recurringRules.data?.data ?? []) {
+            if (!rule.isActive) continue;
+            const lines = rule.template?.lines ?? [];
+            const hasExpense = lines.some((l) => typeById.get(l.accountId) === 'EXPENSE');
+            if (!hasExpense) continue;
+            const dueMs = new Date(rule.nextRunAt).getTime();
+            if (!Number.isFinite(dueMs) || dueMs > horizonMs) continue;
+            const daysAway = Math.ceil((dueMs - nowMs) / 86_400_000);
+            const expenseTotal = lines
+              .filter((l) => typeById.get(l.accountId) === 'EXPENSE' && minor(l.amountPaise) > 0n)
+              .reduce((sum, l) => sum + minor(l.amountPaise), 0n);
+            dueItems.push({
+              id: `r-${rule.id}`,
+              title: rule.name,
+              dueLabel: daysAway < 0 ? 'Overdue' : daysAway === 0 ? 'Today' : `In ${daysAway}d`,
+              amount: expenseTotal,
+              urgent: daysAway <= 2,
+              route: `/recurring/${rule.id}`,
+            });
+          }
+
+          for (const acc of accList) {
+            if (acc.type !== 'LIABILITY' || !acc.dueDate) continue;
+            const owed = minor(acc.balance) < 0n ? -minor(acc.balance) : minor(acc.balance);
+            if (owed <= 0n) continue;
+            const dueMs = new Date(acc.dueDate).getTime();
+            if (!Number.isFinite(dueMs) || dueMs > horizonMs) continue;
+            const daysAway = Math.ceil((dueMs - nowMs) / 86_400_000);
+            dueItems.push({
+              id: `d-${acc.id}`,
+              title: acc.name,
+              dueLabel: daysAway < 0 ? 'Overdue' : daysAway === 0 ? 'Today' : `In ${daysAway}d`,
+              amount: acc.emiPaise && minor(acc.emiPaise) > 0n ? minor(acc.emiPaise) : owed,
+              urgent: daysAway <= 2,
+              route: '/(tabs)/debts',
+            });
+          }
+
+          if (dueItems.length === 0) return null;
+          dueItems.sort((a, b) => (a.urgent === b.urgent ? 0 : a.urgent ? -1 : 1));
+          const shown = dueItems.slice(0, 4);
+          return (
+            <Card padding={0} style={{ overflow: 'hidden' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xs }}>
+                <Text variant="eyebrow" tone="muted">
+                  DUE SOON (14 DAYS)
+                </Text>
+                <Pressable onPress={() => router.push('/recurring')} accessibilityRole="button">
+                  <Text variant="caption" weight="700" color={colors.primaryStrong}>
+                    View all
+                  </Text>
+                </Pressable>
+              </View>
+              {shown.map((item, idx) => (
+                <ListItem
+                  key={item.id}
+                  title={item.title}
+                  subtitle={item.dueLabel}
+                  icon={item.urgent ? 'alarm-outline' : 'calendar-outline'}
+                  iconTone={item.urgent ? colors.expense : colors.warning}
+                  trailing={item.amount > 0n ? <Money value={item.amount} size="body" tone="expense" /> : undefined}
+                  divider={idx < shown.length - 1}
+                  chevron
+                  onPress={() => router.push(item.route as never)}
+                />
+              ))}
+            </Card>
+          );
+        })()}
+      </View>
+    ),
     goals: goalsCard,
     allocation: allocationCard,
     recent: recentCard,

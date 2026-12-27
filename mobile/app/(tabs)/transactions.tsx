@@ -58,6 +58,7 @@ import { errorMessage, notifyError } from '../../src/lib/notify';
 import { ImpactFeedbackStyle, impactHaptic } from '../../src/lib/haptics';
 import { iconForAccount } from '../../src/components/AccountPickerSheet';
 import { SourceBadge } from '../../src/components/SourceBadge';
+import { TRANSACTION_SOURCES } from '../../src/lib/transactionSources';
 import { DraftsInboxView } from '../../src/features/transaction/DraftsInboxView';
 import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
@@ -165,16 +166,23 @@ function ActivityScreenContent() {
     [tagsQuery.data],
   );
 
-  const sourceOptions = useMemo<SelectOption[]>(
-    () =>
-      (sourcesQuery.data ?? []).map((s) => ({
-        value: s.source,
-        label: s.label,
-        subtitle: `${s.count} ${s.count === 1 ? 'entry' : 'entries'}`,
+  const sourceOptions = useMemo<SelectOption[]>(() => {
+    const countMap = new Map<string, { label: string; count: number }>();
+    for (const [key, meta] of Object.entries(TRANSACTION_SOURCES)) {
+      countMap.set(key, { label: meta.label, count: 0 });
+    }
+    for (const s of sourcesQuery.data ?? []) {
+      countMap.set(s.source, { label: s.label, count: s.count });
+    }
+    return [...countMap.entries()]
+      .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+      .map(([source, info]) => ({
+        value: source,
+        label: info.label,
+        subtitle: `${info.count} ${info.count === 1 ? 'entry' : 'entries'}`,
         icon: 'git-network-outline',
-      })),
-    [sourcesQuery.data],
-  );
+      }));
+  }, [sourcesQuery.data]);
 
   const fromDate = useMemo(() => {
     if (period === 'ALL') return undefined;
