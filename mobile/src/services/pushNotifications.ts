@@ -18,6 +18,14 @@ export interface BillReminderRule {
   isActive: boolean;
   remindDaysBefore: number;
   mode?: 'AUTO_POST' | 'CONFIRM';
+  kind?: 'EXPENSE' | 'INCOME' | 'TRANSFER';
+  template?: { lines?: Array<{ accountId: number }> };
+}
+
+export interface BillReminderCategoryOptions {
+  billsDue?: boolean;
+  recurringIncome?: boolean;
+  recurringTransfer?: boolean;
 }
 
 export function resolveExpoProjectId(): string | undefined {
@@ -396,7 +404,8 @@ export async function triggerLocalTestNotification(): Promise<void> {
 export async function syncLocalBillReminders(
   rules: BillReminderRule[],
   enabled: boolean,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  categories?: BillReminderCategoryOptions,
 ): Promise<number> {
   if (Platform.OS === 'web') return 0;
 
@@ -421,6 +430,10 @@ export async function syncLocalBillReminders(
 
   for (const rule of rules) {
     if (!rule.isActive) continue;
+    const ruleKind = rule.kind ?? 'EXPENSE';
+    if (ruleKind === 'EXPENSE' && categories?.billsDue === false) continue;
+    if (ruleKind === 'INCOME' && categories?.recurringIncome !== true) continue;
+    if (ruleKind === 'TRANSFER' && categories?.recurringTransfer !== true) continue;
     const dueMs = new Date(rule.nextRunAt).getTime();
     if (!Number.isFinite(dueMs)) continue;
 
@@ -431,7 +444,7 @@ export async function syncLocalBillReminders(
 
     let triggerDate = remindDate;
     if (triggerDate.getTime() <= nowMs) {
-      // If today's 9:00 AM passed but the bill is still upcoming, remind shortly if within window.
+      // If today's 9:00 AM passed but the item is still upcoming, remind shortly if within window.
       if (dueMs > nowMs && dueMs <= nowMs + (leadDays + 1) * 24 * 60 * 60 * 1000) {
         triggerDate = new Date(nowMs + 60_000);
       } else {
@@ -442,11 +455,26 @@ export async function syncLocalBillReminders(
     if (triggerDate.getTime() > maxHorizonMs) continue;
 
     const dueLabel = new Date(dueMs).toISOString().slice(0, 10);
-    const title = leadDays === 0 ? `Bill due today: ${rule.name}` : `Upcoming bill: ${rule.name}`;
+    const title =
+      ruleKind === 'INCOME'
+        ? leadDays === 0
+          ? `Expected income today: ${rule.name}`
+          : `Upcoming income: ${rule.name}`
+        : ruleKind === 'TRANSFER'
+          ? leadDays === 0
+            ? `Scheduled transfer today: ${rule.name}`
+            : `Scheduled transfer: ${rule.name}`
+          : leadDays === 0
+            ? `Bill due today: ${rule.name}`
+            : `Upcoming bill: ${rule.name}`;
     const body =
       rule.mode === 'CONFIRM'
-        ? `Due on ${dueLabel}. Open Recurring & Bills to review and approve.`
-        : `Scheduled for ${dueLabel}. Make sure your account balance is ready.`;
+        ? `Scheduled for ${dueLabel}. Open Recurring to review and approve.`
+        : ruleKind === 'INCOME'
+          ? `Expected on ${dueLabel}.`
+          : ruleKind === 'TRANSFER'
+            ? `Scheduled for ${dueLabel}.`
+            : `Scheduled for ${dueLabel}. Make sure your account balance is ready.`;
 
     await Notifications.scheduleNotificationAsync({
       content: {

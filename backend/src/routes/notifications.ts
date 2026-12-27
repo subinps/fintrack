@@ -23,6 +23,8 @@ const pushPrefsSchema = z.object({
     splits: z.boolean().optional(),
     recurring: z.boolean().optional(),
     billsDue: z.boolean().optional(),
+    recurringIncome: z.boolean().optional(),
+    recurringTransfer: z.boolean().optional(),
     budgets: z.boolean().optional(),
     automation: z.boolean().optional(),
 });

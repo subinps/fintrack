@@ -62,7 +62,11 @@ export default function PushChannelsSettingsScreen() {
         setPushRegDiagnostic(null);
       }
       const updated = await updatePushPrefs.mutateAsync({ enabled: next });
-      await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+      await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled), Date.now(), {
+        billsDue: Boolean(updated.billsDue),
+        recurringIncome: Boolean(updated.recurringIncome),
+        recurringTransfer: Boolean(updated.recurringTransfer),
+      });
       if (!isLocalMode) void refetchPushStatus();
       if (next && regResult && regResult.status !== 'registered' && regResult.errorMessage) {
         snackbar.show({ message: regResult.errorMessage, tone: 'expense' });
@@ -78,7 +82,11 @@ export default function PushChannelsSettingsScreen() {
     try {
       const updated = await updatePushPrefs.mutateAsync({ [key]: next });
       if (key === 'billsDue') {
-        await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+        await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled), Date.now(), {
+        billsDue: Boolean(updated.billsDue),
+        recurringIncome: Boolean(updated.recurringIncome),
+        recurringTransfer: Boolean(updated.recurringTransfer),
+      });
       }
     } catch (error) {
       logError('settings', error);
@@ -170,7 +178,7 @@ export default function PushChannelsSettingsScreen() {
             />
             <ListItem
               title="Bills due"
-              subtitle="Reminders before due date"
+              subtitle="Expense & bill reminders before due date"
               icon="alarm-outline"
               iconTone={colors.warning}
               trailing={
@@ -178,6 +186,38 @@ export default function PushChannelsSettingsScreen() {
                   accessibilityLabel="Bills due notifications"
                   value={pushPrefs.billsDue}
                   onValueChange={(value) => void togglePushCategory('billsDue', value)}
+                  trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                  thumbColor={colors.onPrimary}
+                />
+              }
+              divider
+            />
+            <ListItem
+              title="Recurring income"
+              subtitle="Reminders for expected salary & interest"
+              icon="trending-up-outline"
+              iconTone={colors.income}
+              trailing={
+                <Switch
+                  accessibilityLabel="Recurring income notifications"
+                  value={Boolean(pushPrefs.recurringIncome)}
+                  onValueChange={(value) => void togglePushCategory('recurringIncome', value)}
+                  trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
+                  thumbColor={colors.onPrimary}
+                />
+              }
+              divider
+            />
+            <ListItem
+              title="Scheduled transfers"
+              subtitle="Reminders for SIPs & account transfers"
+              icon="swap-horizontal-outline"
+              iconTone={colors.primary}
+              trailing={
+                <Switch
+                  accessibilityLabel="Scheduled transfer notifications"
+                  value={Boolean(pushPrefs.recurringTransfer)}
+                  onValueChange={(value) => void togglePushCategory('recurringTransfer', value)}
                   trackColor={{ false: colors.surfaceStrong, true: colors.primarySolid }}
                   thumbColor={colors.onPrimary}
                 />

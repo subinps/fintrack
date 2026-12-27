@@ -170,7 +170,11 @@ export default function NotificationsSettingsScreen() {
         await unregisterPushTokenAsync();
       }
       const updated = await updatePushPrefs.mutateAsync({ enabled: next });
-      await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled && updated.billsDue));
+      await syncLocalBillReminders(recurringData?.data ?? [], Boolean(updated.enabled), Date.now(), {
+        billsDue: Boolean(updated.billsDue),
+        recurringIncome: Boolean(updated.recurringIncome),
+        recurringTransfer: Boolean(updated.recurringTransfer),
+      });
     } catch (error) {
       logError('settings', error);
       snackbar.show({ message: 'Could not update push notification settings', tone: 'expense' });

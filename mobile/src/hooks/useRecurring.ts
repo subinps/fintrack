@@ -172,13 +172,38 @@ const invalidate = (queryClient: ReturnType<typeof useQueryClient>) => {
   queryClient.invalidateQueries({ queryKey: ['notifications'] });
   void (async () => {
     try {
-      const [prefsRes, recurringRes] = await Promise.all([
+      const [prefsRes, recurringRes, accountsRes] = await Promise.all([
         api.get('/notifications/preferences'),
         api.get('/recurring'),
+        api.get('/accounts').catch(() => ({ data: [] })),
       ]);
       const prefs = { ...DEFAULT_PUSH_PREFERENCES, ...(prefsRes.data ?? {}) };
-      const rules = Array.isArray(recurringRes.data?.data) ? recurringRes.data.data : [];
-      await syncLocalBillReminders(rules, Boolean(prefs.enabled && prefs.billsDue));
+      const accounts: Array<{ id: number; type: string }> = Array.isArray(accountsRes.data)
+        ? accountsRes.data
+        : Array.isArray(accountsRes.data?.data)
+          ? accountsRes.data.data
+          : [];
+      const typeById = new Map(accounts.map((a) => [Number(a.id), String(a.type).toUpperCase()]));
+      const rawRules: RecurringRule[] = Array.isArray(recurringRes.data?.data) ? recurringRes.data.data : [];
+      const enriched = rawRules.map((rule) => {
+        const types = new Set((rule.template?.lines ?? []).map((l) => typeById.get(Number(l.accountId))));
+        const kind: 'EXPENSE' | 'INCOME' | 'TRANSFER' = types.has('EXPENSE')
+          ? 'EXPENSE'
+          : types.has('INCOME')
+            ? 'INCOME'
+            : 'TRANSFER';
+        return { ...rule, kind };
+      });
+      await syncLocalBillReminders(
+        enriched,
+        Boolean(prefs.enabled),
+        Date.now(),
+        {
+          billsDue: Boolean(prefs.billsDue),
+          recurringIncome: Boolean(prefs.recurringIncome),
+          recurringTransfer: Boolean(prefs.recurringTransfer),
+        },
+      );
     } catch {
       // Best-effort sync for device bill reminders.
     }

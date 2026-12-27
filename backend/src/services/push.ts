@@ -11,6 +11,8 @@ export interface PushPreferences {
     splits: boolean;
     recurring: boolean;
     billsDue: boolean;
+    recurringIncome: boolean;
+    recurringTransfer: boolean;
     budgets: boolean;
     automation: boolean;
 }
@@ -22,6 +24,8 @@ export const DEFAULT_PUSH_PREFS: PushPreferences = {
     splits: true,
     recurring: true,
     billsDue: true,
+    recurringIncome: false,
+    recurringTransfer: false,
     budgets: true,
     automation: true,
 };
@@ -68,6 +72,8 @@ export function normalizePushPreferences(raw: unknown): PushPreferences {
         splits: typeof record.splits === 'boolean' ? record.splits : DEFAULT_PUSH_PREFS.splits,
         recurring: typeof record.recurring === 'boolean' ? record.recurring : DEFAULT_PUSH_PREFS.recurring,
         billsDue: typeof record.billsDue === 'boolean' ? record.billsDue : DEFAULT_PUSH_PREFS.billsDue,
+        recurringIncome: typeof record.recurringIncome === 'boolean' ? record.recurringIncome : DEFAULT_PUSH_PREFS.recurringIncome,
+        recurringTransfer: typeof record.recurringTransfer === 'boolean' ? record.recurringTransfer : DEFAULT_PUSH_PREFS.recurringTransfer,
         budgets: typeof record.budgets === 'boolean' ? record.budgets : DEFAULT_PUSH_PREFS.budgets,
         automation: typeof record.automation === 'boolean' ? record.automation : DEFAULT_PUSH_PREFS.automation,
     };

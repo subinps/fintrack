@@ -3,6 +3,8 @@ export interface PushPreferences {
   splits: boolean;
   recurring: boolean;
   billsDue: boolean;
+  recurringIncome: boolean;
+  recurringTransfer: boolean;
   budgets: boolean;
   automation: boolean;
 }
@@ -12,6 +14,8 @@ export const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   splits: true,
   recurring: true,
   billsDue: true,
+  recurringIncome: false,
+  recurringTransfer: false,
   budgets: true,
   automation: true,
 };
