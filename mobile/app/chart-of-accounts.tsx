@@ -23,7 +23,9 @@ import {
 import { alpha, radius, space } from '../src/design-system/tokens';
 import {
   useGetAccounts,
+  useGetArchivedAccounts,
   useGetCategories,
+  useRestoreAccount,
   useUpdateCategory,
   type Account,
   type Category,
@@ -66,6 +68,9 @@ export default function ChartOfAccountsScreen() {
   const { initialSearch } = useLocalSearchParams<{ initialSearch?: string }>();
   const { colors } = useTheme();
   const { data: accounts, isLoading, error, isRefetching, refetch } = useGetAccounts();
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedQuery = useGetArchivedAccounts(showArchived);
+  const restoreAccount = useRestoreAccount();
   const { data: categories } = useGetCategories();
   const updateCategory = useUpdateCategory();
   const { confirmDelete, hardDeleteSheet } = useAccountDeletion();
@@ -244,6 +249,13 @@ export default function ChartOfAccountsScreen() {
             onPress={toggleExpandAll}
           />
           <View style={styles.actionRight}>
+            <Chip
+              label="Archived"
+              icon="archive-outline"
+              compact
+              selected={showArchived}
+              onPress={() => setShowArchived((prev) => !prev)}
+            />
             <Button
               label="Categories"
               variant="outline"
@@ -401,6 +413,63 @@ export default function ChartOfAccountsScreen() {
             })}
           </View>
         )}
+
+        {showArchived ? (
+          <View style={{ gap: space.sm, paddingTop: space.sm }}>
+            <Text variant="eyebrow" tone="muted">
+              ARCHIVED ACCOUNTS ({(archivedQuery.data ?? []).length})
+            </Text>
+            {archivedQuery.isLoading ? (
+              <SkeletonList rows={2} />
+            ) : (archivedQuery.data ?? []).length === 0 ? (
+              <Card padding={space.md}>
+                <Text variant="caption" tone="muted">
+                  No archived accounts found.
+                </Text>
+              </Card>
+            ) : (
+              <Card padding={0}>
+                {(archivedQuery.data ?? []).map((acc, idx, arr) => {
+                  const bal = minor(acc.balance);
+                  return (
+                    <ListItem
+                      key={acc.id}
+                      title={acc.name}
+                      subtitle={`${LABELS[acc.type as AccountType] ?? acc.type}${acc.subType ? ` · ${kindLabel(acc.subType)}` : ''}`}
+                      icon="archive-outline"
+                      iconTone={colors.mutedForeground}
+                      divider={idx < arr.length - 1}
+                      trailing={
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Money value={bal} size="caption" tone={bal < 0n ? 'expense' : 'muted'} />
+                          <IconButton
+                            icon="refresh-outline"
+                            label={`Restore ${acc.name}`}
+                            onPress={async () => {
+                              try {
+                                await restoreAccount.mutateAsync(acc.id);
+                                snackbar.show({ message: `Restored "${acc.name}"`, tone: 'income' });
+                              } catch (err) {
+                                const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+                                snackbar.show({ message: msg || 'Could not restore account', tone: 'expense' });
+                              }
+                            }}
+                          />
+                          <IconButton
+                            icon="trash-outline"
+                            label={`Delete ${acc.name} permanently`}
+                            color={colors.expense}
+                            onPress={() => confirmDelete(acc)}
+                          />
+                        </View>
+                      }
+                    />
+                  );
+                })}
+              </Card>
+            )}
+          </View>
+        ) : null}
       </Screen>
 
       <Sheet

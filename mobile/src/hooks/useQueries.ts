@@ -17,6 +17,8 @@ export interface Account {
   type: string; // ASSET, LIABILITY, INCOME, EXPENSE, EQUITY
   subType?: string;
   balance: string;
+  deletedAt?: string | null;
+  hardDeletedAt?: string | null;
   // Extended fields
   interestRate?: number;
   dueDate?: string;
@@ -91,6 +93,30 @@ export function useGetAccounts() {
     queryFn: async () => {
       const res = await api.get('/accounts');
       return res.data;
+    },
+  });
+}
+
+export function useGetArchivedAccounts(enabled = true) {
+  return useQuery<Account[]>({
+    queryKey: ['accounts', 'archived'],
+    enabled,
+    queryFn: async () => {
+      const res = await api.get('/accounts', { params: { includeArchived: 'true' } });
+      const list = Array.isArray(res.data) ? (res.data as Account[]) : [];
+      return list.filter((a) => Boolean(a.deletedAt) && !a.hardDeletedAt);
+    },
+  });
+}
+
+export function useRestoreAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => (await api.post(`/accounts/${id}/restore`)).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      queryClient.invalidateQueries({ queryKey: ['accounts', 'archived'] });
+      queryClient.invalidateQueries({ queryKey: ['netWorth'] });
     },
   });
 }

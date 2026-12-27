@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useGetBankAccounts, useAddAccount, useEditAccount, useGetBankCashflow } from '../hooks/useQueries';
+import { useGetBankAccounts, useGetArchivedAccounts, useRestoreAccount, useAddAccount, useEditAccount, useGetBankCashflow } from '../hooks/useQueries';
+import { Archive, RotateCcw } from 'lucide-react';
 import { useAccountDeletion } from './AccountDeleteDialog';
 import { barProps, barGradientDefs, barAxisTick, barColor, barCursor, barGrid, useBarScope } from '@/components/charts/bars';
 import { ChartTooltip } from '@/components/charts/ChartTooltip';
@@ -36,6 +37,9 @@ import {
 
 export function BankAccountsTab({ initialType }: { initialType?: string | null } = {}) {
   const { data: accounts, isLoading } = useGetBankAccounts();
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedQuery = useGetArchivedAccounts(showArchived);
+  const restoreAccount = useRestoreAccount();
   const barScope = useBarScope('bank-flow');
   const addAccount = useAddAccount();
   const editAccount = useEditAccount();
@@ -555,6 +559,80 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
         </Card>
       )}
 
+
+      <div className="mt-6 border-t border-border/60 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-muted-foreground hover:text-foreground"
+            onClick={() => setShowArchived((prev) => !prev)}
+          >
+            <Archive className="h-3.5 w-3.5" />
+            {showArchived ? 'Hide archived accounts' : 'Show archived accounts'}
+          </Button>
+        </div>
+        {showArchived ? (
+          <div className="mt-3 space-y-2">
+            {archivedQuery.isLoading ? (
+              <Skeleton className="h-16 w-full" />
+            ) : (archivedQuery.data ?? []).length === 0 ? (
+              <p className="text-[12.5px] text-muted-foreground">No archived accounts.</p>
+            ) : (
+              <div className="divide-y divide-border/60 rounded-panel border border-border/70 bg-card">
+                {(archivedQuery.data ?? []).map((acc) => {
+                  const bal = Number(acc.balance ?? 0);
+                  return (
+                    <div key={acc.id} className="flex flex-wrap items-center justify-between gap-3 p-3.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-[13.5px] font-medium text-foreground">{acc.name}</p>
+                        <p className="text-[11.5px] text-muted-foreground">
+                          {acc.type}
+                          {acc.subType ? ` · ${acc.subType}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={cn('mono text-[12.5px] tabular-nums', bal < 0 ? 'text-destructive' : 'text-muted-foreground')}>
+                          {formatINR(Math.round(bal * 100))}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1"
+                          disabled={restoreAccount.isPending}
+                          onClick={async () => {
+                            try {
+                              await restoreAccount.mutateAsync(acc.id);
+                              toast.success(`Restored "${acc.name}"`);
+                            } catch (error) {
+                              toast.error(extractServerError(error, 'Could not restore account').message);
+                            }
+                          }}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Restore
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 gap-1 text-destructive hover:text-destructive"
+                          onClick={() => requestDelete(acc)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
 
       <AccountBalanceHistoryDialog
         accountId={historyAccount?.id || null}
