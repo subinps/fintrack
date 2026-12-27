@@ -350,6 +350,12 @@ function SettingsScreenContent() {
     return 'everyday';
   });
   const [search, setSearch] = useState('');
+  const searchInputRef = useRef<TextInput>(null);
+  const isSearchingRef = useRef(false);
+  isSearchingRef.current = search.trim().length > 0;
+  const handleSwipeRight = useCallback(() => {
+    if (!isSearchingRef.current) swipePrevTab?.();
+  }, [swipePrevTab]);
   const [railHidden, setRailHidden] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const { avatarId, setAvatarId } = useProfileAvatar();
@@ -956,7 +962,7 @@ function SettingsScreenContent() {
         },
       ]}
     >
-      <SwipeDeck onSwipeRight={!isSearching ? swipePrevTab : undefined}>
+      <SwipeDeck onSwipeRight={handleSwipeRight}>
         {/* Floating 4-corner rounded gradient profile header card */}
         <View
           style={[
@@ -1042,16 +1048,16 @@ function SettingsScreenContent() {
 
           {/* Search pill + sidebar toggle tucked neatly inside curved header */}
           <View style={[styles.searchRow, { paddingHorizontal: space.md }]}>
-            {!isSearching && !forceHorizontalRail ? (
+            {!forceHorizontalRail ? (
               <Pressable
                 key="hub-rail-toggle"
                 accessibilityRole="button"
-                accessibilityLabel={railHidden ? 'Show sidebar' : 'Hide sidebar'}
-                onPress={toggleRailHidden}
+                accessibilityLabel={isSearching ? 'Clear search' : railHidden ? 'Show sidebar' : 'Hide sidebar'}
+                onPress={isSearching ? closeSearch : toggleRailHidden}
                 style={({ pressed }) => [
                   styles.railToggleBtn,
                   {
-                    backgroundColor: railHidden
+                    backgroundColor: !isSearching && railHidden
                       ? alpha(colors.primary, 0.18)
                       : alpha(colors.background, 0.45),
                     opacity: pressed ? 0.7 : 1,
@@ -1059,9 +1065,9 @@ function SettingsScreenContent() {
                 ]}
               >
                 <Ionicons
-                  name={railHidden ? 'menu-outline' : 'chevron-back-outline'}
+                  name={isSearching ? 'arrow-back-outline' : railHidden ? 'menu-outline' : 'chevron-back-outline'}
                   size={19}
-                  color={railHidden ? colors.primary : colors.foreground}
+                  color={!isSearching && railHidden ? colors.primary : colors.foreground}
                 />
               </Pressable>
             ) : null}
@@ -1074,6 +1080,7 @@ function SettingsScreenContent() {
             >
               <Ionicons name="search" size={17} color={colors.mutedForeground} />
               <TextInput
+                ref={searchInputRef}
                 key="hub-search-input"
                 value={search}
                 onChangeText={setSearch}
@@ -1081,6 +1088,7 @@ function SettingsScreenContent() {
                 placeholderTextColor={colors.mutedForeground}
                 accessibilityLabel="Search settings and tools"
                 autoCorrect={false}
+                blurOnSubmit={false}
                 returnKeyType="search"
                 style={[
                   styles.searchInput,
