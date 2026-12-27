@@ -221,10 +221,35 @@ export function useGetReceivables() {
   return { data: receivables, ...rest };
 }
 
+const INVESTMENT_SUBTYPES = new Set([
+  'stock',
+  'stocks',
+  'equity',
+  'mutual-fund',
+  'mutual fund',
+  'crypto',
+  'bond',
+  'bonds',
+  'etf',
+  'gold',
+  'fd',
+  'fixed-deposit',
+  'fixed deposit',
+  'recurring-deposit',
+  'pf',
+  'epf',
+  'ppf',
+  'provident-fund',
+  'provident fund',
+  'nps',
+  'other-investment',
+  'investment',
+]);
+
 export function useGetInvestments() {
   const { data: accounts, ...rest } = useGetAccounts();
   const investments = accounts?.filter(a =>
-    a.type === 'ASSET' && ['stock', 'mutual-fund', 'crypto', 'bond', 'etf', 'other-investment'].includes((a.subType || '').toLowerCase())
+    a.type === 'ASSET' && INVESTMENT_SUBTYPES.has((a.subType || '').trim().toLowerCase())
   ) || [];
   return { data: investments, ...rest };
 }
