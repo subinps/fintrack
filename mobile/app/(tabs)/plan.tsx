@@ -380,10 +380,18 @@ function PlanScreenContent() {
               },
             },
             {
-              label: 'Bills due',
-              value: safe.data?.upcomingBillsPaise,
+              label: minor(safe.data?.debtDuesPaise) > 0n ? 'Bills & dues' : 'Bills due',
+              value: (minor(safe.data?.upcomingBillsPaise) + minor(safe.data?.debtDuesPaise)).toString(),
               tone: colors.expense,
-              onPress: () => router.push('/recurring'),
+              onPress: () => {
+                const billsAmt = minor(safe.data?.upcomingBillsPaise);
+                const duesAmt = minor(safe.data?.debtDuesPaise);
+                if (duesAmt > 0n && billsAmt === 0n) {
+                  router.push('/(tabs)/debts');
+                } else {
+                  router.push('/recurring');
+                }
+              },
             },
           ].map((cell) => (
             <Pressable
