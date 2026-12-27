@@ -638,7 +638,44 @@ export async function updateAccount(id: number, body: Record<string, unknown>) {
         if (body.statementDay !== undefined) account.statementDay = body.statementDay === '' || body.statementDay === null ? null : Number(body.statementDay);
         if (body.dueDay !== undefined) account.dueDay = body.dueDay === '' || body.dueDay === null ? null : Number(body.dueDay);
         if (body.notes !== undefined) account.notes = body.notes ? String(body.notes) : null;
-        return serializeAccount(data, account);
+        if (body.openingBalance !== undefined && body.openingBalance !== '') {
+            const rawOpening = String(body.openingBalance).trim();
+            if (!/^-?\d+(\.\d{1,2})?$/.test(rawOpening)) {
+                throw new ApiError(400, 'Enter a valid opening balance amount.');
+            }
+            const parsedOpening = parseIntegerPaise(Math.round(Number(rawOpening) * 100));
+            const targetAmount = account.type === 'LIABILITY' ? -parsedOpening : parsedOpening;
+            const openingTx = data.transactions.find(
+                (tx) =>
+                    tx.status !== 'VOIDED' &&
+                    String(tx.source ?? '').toUpperCase() === 'OPENING' &&
+                    data.splits.some((split) => split.transactionId === tx.id && split.accountId === account.id),
+            );
+            if (openingTx) {
+                const txSplits = data.splits.filter((split) => split.transactionId === openingTx.id);
+                const accountSplit = txSplits.find((split) => split.accountId === account.id);
+                const equitySplit = txSplits.find((split) => split.accountId !== account.id);
+                if (accountSplit && equitySplit && txSplits.length === 2) {
+                    accountSplit.amount = targetAmount;
+                    equitySplit.amount = -targetAmount;
+                    openingTx.updatedAt = new Date().toISOString();
+                } else {
+                    throw new ApiError(409, 'This account has a complex opening entry. Edit the opening transaction directly in Activity.');
+                }
+            } else if (targetAmount !== 0) {
+                const equity = openingBalanceAccount(data, account.id);
+                postTransaction(
+                    data,
+                    { description: 'Opening balance', date: new Date().toISOString(), source: 'OPENING', sourceId: String(account.id) },
+                    [
+                        { accountId: account.id, amount: targetAmount, units: account.units ?? null },
+                        { accountId: equity.id, amount: -targetAmount },
+                    ],
+                    { confirmLargeAmount: true },
+                );
+            }
+        }
+        return serializeAccount(data, account, buildLedgerIndex(data, { asOfDate: localTodayIsoDay() }));
     });
     await emitLedgerEvent('account.changed');
     return updated;
