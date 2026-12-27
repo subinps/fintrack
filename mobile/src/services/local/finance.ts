@@ -145,13 +145,23 @@ export async function balanceSheet(asOf: string) {
         } else if (account.type === 'LIABILITY') {
             const raw = totals.get(account.id) ?? 0;
             if (raw === 0) continue;
-            rawLiabilities.push({
-                accountId: account.id,
-                name: account.name,
-                type: 'LIABILITY',
-                subType: account.subType ?? null,
-                amount: decimal(-raw),
-            });
+            if (raw > 0) {
+                rawAssets.push({
+                    accountId: account.id,
+                    name: `${account.name} (credit balance)`,
+                    type: 'ASSET',
+                    subType: 'Credit balance',
+                    amount: decimal(raw),
+                });
+            } else {
+                rawLiabilities.push({
+                    accountId: account.id,
+                    name: account.name,
+                    type: 'LIABILITY',
+                    subType: account.subType ?? null,
+                    amount: decimal(-raw),
+                });
+            }
         }
     }
     const assets = rawAssets;

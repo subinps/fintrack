@@ -594,8 +594,8 @@ export async function createAccount(body: Record<string, unknown>) {
                     data,
                     { description: 'Opening balance', date: new Date().toISOString(), source: 'OPENING', sourceId: String(account.id) },
                     [
-                        { accountId: account.id, amount: -Math.abs(opening) },
-                        { accountId: equity.id, amount: Math.abs(opening) },
+                        { accountId: account.id, amount: -opening },
+                        { accountId: equity.id, amount: opening },
                     ],
                     { confirmLargeAmount: true },
                 );
