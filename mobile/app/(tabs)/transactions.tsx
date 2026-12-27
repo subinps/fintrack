@@ -354,12 +354,6 @@ function ActivityScreenContent() {
       right={
         <>
           <AppBarAction
-            icon="add"
-            label="Add transaction"
-            color={colors.primaryStrong}
-            onPress={() => router.push('/add-transaction')}
-          />
-          <AppBarAction
             icon={searchOpen ? 'close' : 'search'}
             label={searchOpen ? 'Close search' : 'Search entries'}
             onPress={() => {

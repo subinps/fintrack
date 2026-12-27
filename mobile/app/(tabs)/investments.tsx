@@ -211,18 +211,7 @@ function InvestmentsScreenContent() {
       onRefresh={onRefresh}
       onSwipeLeft={swipeNextTab}
       onSwipeRight={swipePrevTab}
-      right={
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-          <Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />
-          <IconButton
-            icon="add"
-            label="Add investment"
-            onPress={() =>
-              router.push({ pathname: '/add-account', params: { type: 'ASSET', subType: 'stock' } })
-            }
-          />
-        </View>
-      }
+      right={<Button label="Prices" variant="ghost" size="sm" icon="refresh" onPress={onRefresh} loading={busy} />}
       headerExtra={
         <View style={{ gap: space.md }}>
           {wealthOptions.length > 1 ? (
