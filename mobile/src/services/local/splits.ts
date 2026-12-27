@@ -625,7 +625,7 @@ export async function addSettlement(groupId: string, body: Record<string, unknow
             const transaction = postLines(
                 data,
                 {
-                    description: `Settled with ${other.name}`,
+                    description: iAmReceiver ? `Split settled: received from ${other.name}` : `Split settled: paid to ${other.name}`,
                     date: settlement.date,
                     source: 'SPLIT',
                     sourceId: settlement.id,
@@ -673,7 +673,7 @@ export async function postSettlement(groupId: string, settlementId: string, body
         const transaction = postLines(
             data,
             {
-                description: `Settled with ${other.name}`,
+                description: iAmReceiver ? `Split settled: received from ${other.name}` : `Split settled: paid to ${other.name}`,
                 date: settlement.date,
                 source: 'SPLIT',
                 sourceId: settlement.id,
