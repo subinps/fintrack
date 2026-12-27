@@ -414,7 +414,7 @@ describe('local API: split groups', () => {
         const accounts = ok<{ id: number; balance: string }[]>(await call('get', '/accounts'));
         expect(accounts.find((row) => row.id === bank.id)!.balance).toBe('550000');
         const transactions = ok<{ data: { description: string }[] }>(await call('get', '/transactions')).data;
-        expect(transactions.some((row) => row.description === 'Settled with Ravi')).toBe(true);
+        expect(transactions.some((row) => row.description === 'Split settled: received from Ravi')).toBe(true);
 
         const marked = ok<{ data: { settlements: { amountPaise: string; transactionId: number | null }[] } }>(
             await call('post', `/splits/groups/${group.id}/settlements`, {

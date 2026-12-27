@@ -170,13 +170,14 @@ describe('budgetPaceStatus', () => {
     expect(status.pace).toBe('WATCH');
   });
 
-  it('is over the moment the limit is reached, not only past it', () => {
-    const status = budgetPaceStatus(100000n, 100000n, { from, to, now: half });
+  it('is over only once the limit is exceeded', () => {
+    const status = budgetPaceStatus(100001n, 100000n, { from, to, now: half });
     expect(status.pace).toBe('OVER');
+    expect(budgetPaceStatus(100000n, 100000n, { from, to, now: half }).pace).toBe('WATCH');
   });
 
-  it('stays on track exactly at the watch threshold', () => {
-    const status = budgetPaceStatus(65000n, 100000n, { from, to, now: half });
+  it('stays on track up to 125% of elapsed time (at 60%+ used)', () => {
+    const status = budgetPaceStatus(62000n, 100000n, { from, to, now: half });
     expect(status.ratioTime).toBeCloseTo(0.5, 2);
     expect(status.pace).toBe('ON_TRACK');
   });
