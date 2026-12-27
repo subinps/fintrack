@@ -117,8 +117,45 @@ export async function balanceSheet(asOf: string) {
             })
             .filter((line) => Number(line.amount) !== 0);
 
-    const assets = lines('ASSET');
-    const liabilities = lines('LIABILITY');
+    const rawAssets: { accountId: number; name: string; type: 'ASSET' | 'LIABILITY' | 'EQUITY'; subType: string | null; amount: string }[] = [];
+    const rawLiabilities: { accountId: number; name: string; type: 'ASSET' | 'LIABILITY' | 'EQUITY'; subType: string | null; amount: string }[] = [];
+    for (const account of data.accounts) {
+        if (account.isArchived) continue;
+        if (account.type === 'ASSET') {
+            const raw = liveAccountValuationPaise(data, account, totals.get(account.id) ?? 0);
+            if (raw === 0) continue;
+            const isReceivable = (account.subType ?? '').toLowerCase().includes('receivable');
+            if (isReceivable && raw < 0) {
+                rawLiabilities.push({
+                    accountId: account.id,
+                    name: account.name,
+                    type: 'LIABILITY',
+                    subType: 'Payable',
+                    amount: decimal(-raw),
+                });
+            } else {
+                rawAssets.push({
+                    accountId: account.id,
+                    name: account.name,
+                    type: 'ASSET',
+                    subType: account.subType ?? null,
+                    amount: decimal(raw),
+                });
+            }
+        } else if (account.type === 'LIABILITY') {
+            const raw = totals.get(account.id) ?? 0;
+            if (raw === 0) continue;
+            rawLiabilities.push({
+                accountId: account.id,
+                name: account.name,
+                type: 'LIABILITY',
+                subType: account.subType ?? null,
+                amount: decimal(-raw),
+            });
+        }
+    }
+    const assets = rawAssets;
+    const liabilities = rawLiabilities;
     const equity = lines('EQUITY');
     let incomeAll = 0;
     let expenseAll = 0;
