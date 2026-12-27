@@ -19,6 +19,7 @@ import {
   Screen,
   SectionHeader,
   SegmentedControl,
+  SelectField,
   Sheet,
   SkeletonList,
   SubTabScene,
@@ -1372,43 +1373,36 @@ function PlanScreenContent() {
                   />
                 </View>
               ) : null}
-              <Card padding={space.md} style={{ gap: space.xs }}>
-                <Text variant="label">Your tracking method</Text>
-                <Text variant="caption" tone="muted">
-                  Private to you. Link one of your own savings accounts or track manually.
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingTop: 4 }}>
-                  <Chip
-                    label="Manual"
-                    selected={goalDetail.data.linkedAccountId === null}
-                    disabled={updateMyGoalAccount.isPending}
-                    onPress={async () => {
-                      try {
-                        await updateMyGoalAccount.mutateAsync({ goalId: goalDetail.data.id, linkedAccountId: null });
-                        snackbar.show({ message: 'Switched to manual tracking', tone: 'default' });
-                      } catch (err) {
-                        notifyError(errorMessage(err, 'Could not update tracking method'));
-                      }
-                    }}
-                  />
-                  {assetAccounts.map((acc) => (
-                    <Chip
-                      key={acc.id}
-                      label={acc.name}
-                      selected={goalDetail.data.linkedAccountId === acc.id}
-                      disabled={updateMyGoalAccount.isPending}
-                      onPress={async () => {
-                        try {
-                          await updateMyGoalAccount.mutateAsync({ goalId: goalDetail.data.id, linkedAccountId: acc.id });
-                          snackbar.show({ message: `Linked ${acc.name} (private to you)`, tone: 'income' });
-                        } catch (err) {
-                          notifyError(errorMessage(err, 'Could not link account'));
-                        }
-                      }}
-                    />
-                  ))}
-                </View>
-              </Card>
+              <SelectField
+                label="Your tracking method"
+                value={goalDetail.data.linkedAccountId ? String(goalDetail.data.linkedAccountId) : 'manual'}
+                options={[
+                  { value: 'manual', label: 'Manual tracking', subtitle: 'Record contributions without linking an account', icon: 'create-outline' },
+                  ...assetAccounts.map((acc) => ({
+                    value: String(acc.id),
+                    label: acc.name,
+                    subtitle: acc.subType ?? 'Asset account',
+                    icon: 'wallet-outline' as const,
+                  })),
+                ]}
+                onChange={async (val) => {
+                  const linkedAccountId = val === 'manual' ? null : Number(val);
+                  try {
+                    await updateMyGoalAccount.mutateAsync({ goalId: goalDetail.data.id, linkedAccountId });
+                    snackbar.show({
+                      message: linkedAccountId ? 'Linked account updated (private to you)' : 'Switched to manual tracking',
+                      tone: linkedAccountId ? 'income' : 'default',
+                    });
+                  } catch (err) {
+                    notifyError(errorMessage(err, 'Could not update tracking method'));
+                  }
+                }}
+                placeholder="Choose tracking method"
+                icon="wallet-outline"
+                searchable={assetAccounts.length > 5}
+                sheetTitle="Your tracking method"
+                sheetDescription="Private to you. Other members never see which account you link."
+              />
             </View>
 
             <View style={{ gap: space.sm }}>
