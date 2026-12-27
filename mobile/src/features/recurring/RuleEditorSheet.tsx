@@ -417,7 +417,7 @@ export function RuleEditorSheet({
         return;
       }
       if (formulaDebitId === formulaCreditId) {
-        notifyError('Debit and credit accounts must be different');
+        notifyError('Money in and Money out accounts must be different');
         return;
       }
       if (!(Number(formulaValue) > 0)) {
@@ -446,11 +446,11 @@ export function RuleEditorSheet({
     } else {
       const validLines = rows.filter((r) => r.accountId !== null && (r.debit !== '' || r.credit !== ''));
       if (validLines.length < 2) {
-        notifyError('A rule needs at least two balanced postings (debit and credit)');
+        notifyError('A rule needs at least two balanced lines (Money in and Money out)');
         return;
       }
       if (!balanced) {
-        notifyError('Debits and credits must add up to zero');
+        notifyError('Money in and Money out totals must match');
         return;
       }
       payload = {
@@ -699,12 +699,12 @@ export function RuleEditorSheet({
                 suffix="%"
               />
               <AccountSelectorBtn
-                label="Debit account (in)"
+                label="Money in account"
                 account={formulaDebitId ? accountById.get(formulaDebitId) : undefined}
                 onPress={() => openAccountStep({ kind: 'formulaDebit' })}
               />
               <AccountSelectorBtn
-                label="Credit account (out)"
+                label="Money out account"
                 account={formulaCreditId ? accountById.get(formulaCreditId) : undefined}
                 onPress={() => openAccountStep({ kind: 'formulaCredit' })}
               />
@@ -757,7 +757,7 @@ export function RuleEditorSheet({
                     <View style={styles.cellsRow}>
                       <View style={styles.flex}>
                         <TextField
-                          label="Debit (in)"
+                          label="Money in"
                           prefix={symbol}
                           placeholder="0.00"
                           keyboardType="decimal-pad"
@@ -772,7 +772,7 @@ export function RuleEditorSheet({
                       </View>
                       <View style={styles.flex}>
                         <TextField
-                          label="Credit (out)"
+                          label="Money out"
                           prefix={symbol}
                           placeholder="0.00"
                           keyboardType="decimal-pad"
