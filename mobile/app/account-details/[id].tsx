@@ -105,21 +105,37 @@ export default function AccountDetailsScreen() {
         />
       }
       headerExtra={
-        <Card padding={space.xl} style={{ gap: space.xs }}>
-          <Text variant="eyebrow" tone="muted">
-            CURRENT BALANCE
-          </Text>
-          <Money
-            value={minor(account.balance)}
-            size="display"
-            tone={account.type === 'LIABILITY' || account.type === 'EXPENSE' ? 'expense' : 'income'}
-            animate
-          />
-          <Text variant="caption" tone="muted">
-            {account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()} ·{' '}
-            {rows.length} transactions · <Money value={income} size="caption" tone="income" /> in
-          </Text>
-        </Card>
+        (() => {
+          const rawBalance = minor(account.balance);
+          const isLiability = account.type === 'LIABILITY';
+          const displayBalance = isLiability ? -rawBalance : rawBalance;
+          const isCreditBalance = isLiability && rawBalance > 0n;
+          return (
+            <Card padding={space.xl} style={{ gap: space.xs }}>
+              <Text variant="eyebrow" tone="muted">
+                {isLiability ? (isCreditBalance ? 'CREDIT BALANCE' : 'AMOUNT OWED') : 'CURRENT BALANCE'}
+              </Text>
+              <Money
+                value={isCreditBalance ? rawBalance : displayBalance}
+                size="display"
+                tone={
+                  isCreditBalance
+                    ? 'income'
+                    : isLiability
+                      ? displayBalance > 0n ? 'expense' : 'muted'
+                      : account.type === 'EXPENSE'
+                        ? 'expense'
+                        : 'income'
+                }
+                animate
+              />
+              <Text variant="caption" tone="muted">
+                {account.subType ? account.subType.replace(/[-_]/g, ' ') : account.type.toLowerCase()} ·{' '}
+                {rows.length} transactions · <Money value={income} size="caption" tone="income" /> in
+              </Text>
+            </Card>
+          );
+        })()
       }
     >
       {txError ? (

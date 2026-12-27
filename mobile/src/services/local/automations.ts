@@ -783,7 +783,7 @@ async function buildFinScriptEnvSnapshot(
     });
 
     const assetsPaise = accounts.filter((a) => a.type === 'ASSET').reduce((sum, a) => sum + a.balancePaise, 0);
-    const liabilitiesPaise = accounts.filter((a) => a.type === 'LIABILITY').reduce((sum, a) => sum + Math.abs(Math.min(0, a.balancePaise)), 0);
+    const liabilitiesPaise = accounts.filter((a) => a.type === 'LIABILITY').reduce((sum, a) => sum + -a.balancePaise, 0);
     const netWorth: FinScriptNetWorth = {
         assetsPaise,
         liabilitiesPaise,
