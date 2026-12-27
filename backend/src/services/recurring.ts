@@ -820,6 +820,24 @@ export async function runRecurringSweep(now: Date = new Date()): Promise<{ proce
     return { processed: due.length, posted, failed };
 }
 
+/** Classify a recurring rule based on the account types in its template lines. */
+async function classifyRuleKind(
+    userId: string,
+    template: unknown,
+): Promise<'BILL' | 'INCOME' | 'TRANSFER'> {
+    const rawLines = (template as { lines?: { accountId?: number | string }[] } | null)?.lines ?? [];
+    const ids = [...new Set(rawLines.map((l) => Number(l.accountId)).filter((n) => Number.isFinite(n) && n > 0))];
+    if (ids.length === 0) return 'TRANSFER';
+    const accounts = await prisma.account.findMany({
+        where: { userId, id: { in: ids } },
+        select: { id: true, type: true },
+    });
+    const types = new Set(accounts.map((a) => a.type));
+    if (types.has('EXPENSE')) return 'BILL';
+    if (types.has('INCOME')) return 'INCOME';
+    return 'TRANSFER';
+}
+
 /** Reminder sweep: one notification per rule per day, N days before the next occurrence. */
 export async function sendRecurringReminders(now: Date = new Date()): Promise<number> {
     const rules = await prisma.recurringRule.findMany({
@@ -832,10 +850,12 @@ export async function sendRecurringReminders(now: Date = new Date()): Promise<nu
         const daysAway = Math.round((dueDate.getTime() - today.getTime()) / DAY_MS);
         if (daysAway > rule.remindDaysBefore || daysAway < 0) continue;
 
+        const kind = await classifyRuleKind(rule.userId, rule.template);
+        const notifType = kind === 'BILL' ? 'RECURRING_REMINDER' : 'RECURRING_SCHEDULE';
         const already = await prisma.notification.findFirst({
             where: {
                 userId: rule.userId,
-                type: 'RECURRING_REMINDER',
+                type: notifType,
                 href: `/?tab=recurring&rule=${rule.id}`,
                 createdAt: { gte: addDays(now, -1) },
             },
@@ -843,11 +863,25 @@ export async function sendRecurringReminders(now: Date = new Date()): Promise<nu
         });
         if (already) continue;
 
+        const when = daysAway === 0 ? 'today' : `in ${daysAway} day${daysAway === 1 ? '' : 's'}`;
+        const title =
+            kind === 'INCOME'
+                ? `Upcoming income: ${rule.name}`
+                : kind === 'TRANSFER'
+                  ? `Scheduled transfer: ${rule.name}`
+                  : `Bill due: ${rule.name}`;
+        const body =
+            kind === 'INCOME'
+                ? `Expected ${dayKey(dueDate)} (${when}).`
+                : kind === 'TRANSFER'
+                  ? `Scheduled ${dayKey(dueDate)} (${when}).`
+                  : `Due ${dayKey(dueDate)} (${when}).`;
+
         await createNotification({
             userId: rule.userId,
-            type: 'RECURRING_REMINDER',
-            title: `Upcoming: ${rule.name}`,
-            body: `Due ${dayKey(dueDate)} (${daysAway === 0 ? 'today' : `in ${daysAway} day${daysAway === 1 ? '' : 's'}`}).`,
+            type: notifType,
+            title,
+            body,
             href: `/?tab=recurring&rule=${rule.id}`,
         });
         sent += 1;

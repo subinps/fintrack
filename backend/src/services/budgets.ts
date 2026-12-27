@@ -5,7 +5,7 @@ import { dayKey, startOfUtcDay } from './recurring';
 import { calendarDay } from '../lib/dates';
 import { formatPaise } from '../lib/money';
 import { featureKeys, matchesAnyKey, subTypeLabel } from '../lib/categories';
-import { accountMatchesCategoryKeys, normaliseCategoryKeys } from './budget-plans';
+import { accountMatchesCategoryKeys, normaliseCategoryKeys, planOverview } from './budget-plans';
 
 /** Accounts every "safe to spend" figure treats as spendable cash. */
 const LIQUID_KEYS = featureKeys('Liquid cash');
@@ -664,14 +664,16 @@ export interface SafeToSpend {
 
 export async function safeToSpend(userId: string, horizonDays = 30, now: Date = new Date()): Promise<SafeToSpend> {
     const accounts = await prisma.account.findMany({ where: { userId, deletedAt: null }, select: { id: true, type: true, subType: true, dueDate: true, emiPaise: true, dueDay: true } });
+    const accountTypeById = new Map(accounts.map((a) => [a.id, a.type]));
     const liquidIds = accounts
         .filter((account) => account.type === 'ASSET' && matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
         .map((account) => account.id);
+    const todayStart = startOfUtcDay(now);
     const horizonEnd = new Date(now.getTime() + horizonDays * 86_400_000);
     const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY');
     const dueSoonIds = liabilityAccounts.map((account) => account.id);
 
-    const [liquidAgg, budgets, occurrences, debtRows] = await Promise.all([
+    const [liquidAgg, budgets, plans, occurrences, upcomingRules, debtRows] = await Promise.all([
         liquidIds.length > 0
             ? prisma.transactionSplit.aggregate({
                   where: { accountId: { in: liquidIds }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
@@ -679,13 +681,23 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
               })
             : Promise.resolve({ _sum: { amount: 0n } }),
         budgetOverview(userId, now),
+        planOverview(userId, undefined, now).catch(() => []),
         prisma.recurringOccurrence.findMany({
             where: {
-                rule: { userId, isActive: true },
+                rule: { userId, isActive: true, deletedAt: null },
                 status: 'PENDING',
-                dueDate: { gte: startOfUtcDay(now), lt: horizonEnd },
+                dueDate: { gte: todayStart, lt: horizonEnd },
             },
-            include: { rule: { select: { template: true } } },
+            include: { rule: { select: { id: true, template: true } } },
+        }),
+        prisma.recurringRule.findMany({
+            where: {
+                userId,
+                isActive: true,
+                deletedAt: null,
+                nextRunAt: { gte: todayStart, lt: horizonEnd },
+            },
+            select: { id: true, nextRunAt: true, template: true },
         }),
         dueSoonIds.length > 0
             ? prisma.transactionSplit.groupBy({
@@ -702,8 +714,8 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
 
     const liquid = liquidAgg._sum.amount ?? 0n;
 
-    // reserve per expense account/tag, taking the MAX across overlapping
-    // budgets instead of summing the same money twice.
+    // Reserve per expense account/tag/category across BOTH envelopes and active monthly plans,
+    // taking the MAX on overlapping keys instead of double-counting the same budget.
     const reservedByKey = new Map<string, bigint>();
     const flatten = (items: ItemStatus[]): ItemStatus[] => items.flatMap((i) => [i, ...flatten(i.children)]);
     for (const budget of budgets) {
@@ -714,17 +726,48 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
             if (item.remainingPaise > prev) reservedByKey.set(key, item.remainingPaise);
         }
     }
+    for (const plan of plans) {
+        for (const line of plan.lines) {
+            if (line.parentId || line.remainingPaise <= 0n) continue;
+            const key =
+                line.accountIds.length === 1
+                    ? `acc:${line.accountIds[0]}`
+                    : `planLine:${line.id}`;
+            const prev = reservedByKey.get(key) ?? 0n;
+            if (line.remainingPaise > prev) reservedByKey.set(key, line.remainingPaise);
+        }
+    }
     const reserved = [...reservedByKey.values()].reduce((sum, v) => sum + v, 0n);
 
-    // Upcoming bills, minus the part already reserved inside a budget.
+    // Upcoming bills: ONLY count positive debits to EXPENSE accounts (never INCOME or internal transfers).
+    // Include both materialized PENDING occurrences and active rules whose nextRunAt falls in the window.
+    const seenRuleDay = new Set<string>();
     const billsByAccount = new Map<number, bigint>();
+    const addBillLines = (lines: TemplateLine[] | undefined) => {
+        for (const line of lines ?? []) {
+            const accId = Number(line.accountId);
+            if (accountTypeById.get(accId) !== 'EXPENSE') continue;
+            let amount = 0n;
+            try {
+                amount = BigInt(line.amountPaise);
+            } catch {
+                continue;
+            }
+            if (amount > 0n) billsByAccount.set(accId, (billsByAccount.get(accId) ?? 0n) + amount);
+        }
+    };
     for (const occurrence of occurrences) {
+        seenRuleDay.add(`${occurrence.rule.id}:${dayKey(occurrence.dueDate)}`);
         const edited = (occurrence as { lines?: TemplateLine[] | null }).lines;
         const template = occurrence.rule.template as unknown as { lines?: TemplateLine[] } | null;
-        for (const line of edited ?? template?.lines ?? []) {
-            const amount = BigInt(line.amountPaise);
-            if (amount > 0n) billsByAccount.set(Number(line.accountId), (billsByAccount.get(Number(line.accountId)) ?? 0n) + amount);
-        }
+        addBillLines(edited ?? template?.lines);
+    }
+    for (const rule of upcomingRules) {
+        const key = `${rule.id}:${dayKey(rule.nextRunAt)}`;
+        if (seenRuleDay.has(key)) continue;
+        seenRuleDay.add(key);
+        const template = rule.template as unknown as { lines?: TemplateLine[] } | null;
+        addBillLines(template?.lines);
     }
     let bills = 0n;
     for (const [accountId, bill] of billsByAccount) {

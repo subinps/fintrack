@@ -26,6 +26,8 @@ const CATALOG: Record<CategoryType, CategoryDef[]> = {
         { key: 'etf', name: 'ETF', feature: 'Investments' },
         { key: 'bond', name: 'Bond', feature: 'Investments' },
         { key: 'gold', name: 'Gold', feature: 'Investments' },
+        { key: 'fd', name: 'Fixed Deposit (FD)', feature: 'Investments' },
+        { key: 'pf', name: 'Provident Fund (PF)', feature: 'Investments' },
         { key: 'other-investment', name: 'Other Investment', feature: 'Investments' },
         { key: 'receivable', name: 'Receivable', feature: 'Splits & receivables' },
         { key: 'property', name: 'Property' },

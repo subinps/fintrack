@@ -406,7 +406,7 @@ export interface AccountSummary {
 }
 
 const LIQUID_SUBTYPES = ['bank', 'savings', 'current', 'cash', 'wallet'];
-const INVESTED_SUBTYPES = ['mutual-fund', 'mutual fund', 'stock', 'investment', 'crypto', 'index'];
+const INVESTED_SUBTYPES = ['mutual-fund', 'mutual fund', 'stock', 'etf', 'bond', 'gold', 'fd', 'pf', 'ppf', 'epf', 'fixed deposit', 'fixed-deposit', 'provident fund', 'investment', 'crypto', 'index'];
 const isSubtype = (account: Account, list: string[]) =>
   list.includes((account.subType ?? '').toLowerCase());
 

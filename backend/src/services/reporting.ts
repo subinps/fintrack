@@ -75,6 +75,14 @@ const GROUP_LABELS: Record<string, string> = {
     loan: 'Loans',
     investment: 'Investments',
     'mutual-fund': 'Mutual funds',
+    stock: 'Stocks',
+    etf: 'ETFs',
+    bond: 'Bonds',
+    crypto: 'Crypto',
+    gold: 'Gold',
+    fd: 'Fixed deposits',
+    pf: 'Provident funds',
+    'other-investment': 'Other investments',
     equity: 'Capital',
     category: 'Accounts',
 };
@@ -319,7 +327,7 @@ const statementLines = (rows: BalanceRow[], naturalSign: 1n | -1n): StatementLin
 
 export async function balanceSheet(userId: string, asOf: Date): Promise<BalanceSheet> {
     const start = new Date('1970-01-01T00:00:00Z');
-    const splits = await loadSplits(userId, start, new Date(`${iso(asOf)}T23:59:59Z`));
+    const splits = await loadSplits(userId, start, new Date(`${iso(asOf)}T23:59:59.999Z`));
     const core = balanceSheetFromBalances(balanceRowsFrom(splits));
 
     const assets = statementLines(core.assets, 1n);

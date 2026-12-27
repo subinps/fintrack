@@ -13,6 +13,8 @@ const CLASS_LABELS: Record<string, string> = {
     bond: 'Bonds',
     etf: 'ETFs',
     gold: 'Gold',
+    fd: 'Fixed deposits',
+    pf: 'Provident funds',
     'other-investment': 'Other',
 };
 

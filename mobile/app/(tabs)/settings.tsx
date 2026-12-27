@@ -544,15 +544,6 @@ function SettingsScreenContent() {
         statusTone: pushPrefs.enabled ? colors.income : undefined,
       },
       {
-        id: 'mcp',
-        title: 'Connect AI apps',
-        subtitle: 'Access keys for Claude, ChatGPT & Muse',
-        keywords: 'mcp oauth token api claude desktop cursor chatgpt muse audit',
-        icon: 'git-network-outline',
-        route: '/connect-ai',
-        hidden: isLocalMode,
-      },
-      {
         id: 'storage',
         title: 'Receipt storage',
         subtitle: isLocalMode ? 'Stored privately on device' : 'Quota, Drive or Telegram',
@@ -849,18 +840,30 @@ function SettingsScreenContent() {
           {activeCategory.items.map((item, idx) => {
             const badge = getActionableBadge(item);
             const isPrimarySpot = item.id === 'aiAgent' || item.id === 'splits' || item.id === 'insights';
+            const showMcpAfter = activeCategory.id === 'automation' && !isLocalMode && idx === activeCategory.items.length - 1;
             return (
-              <NativeRow
-                key={item.id}
-                title={item.title}
-                subtitle={getItemSubtitle(item)}
-                icon={item.icon}
-                highlight={isPrimarySpot || Boolean(badge.dotColor)}
-                trailingLabel={badge.label}
-                dotColor={badge.dotColor}
-                showDivider={idx < activeCategory.items.length - 1}
-                onPress={() => openHubItem(item)}
-              />
+              <React.Fragment key={item.id}>
+                <NativeRow
+                  title={item.title}
+                  subtitle={getItemSubtitle(item)}
+                  icon={item.icon}
+                  highlight={isPrimarySpot || Boolean(badge.dotColor)}
+                  trailingLabel={badge.label}
+                  dotColor={badge.dotColor}
+                  showDivider={idx < activeCategory.items.length - 1 || showMcpAfter}
+                  onPress={() => openHubItem(item)}
+                />
+                {showMcpAfter ? (
+                  <NativeRow
+                    key="mcp-ai-row"
+                    title="Connect AI apps (MCP)"
+                    subtitle="Access keys for Claude, ChatGPT & Muse"
+                    icon="git-network-outline"
+                    showDivider={false}
+                    onPress={() => router.push('/connect-ai' as never)}
+                  />
+                ) : null}
+              </React.Fragment>
             );
           })}
         </View>
@@ -1041,6 +1044,7 @@ function SettingsScreenContent() {
           <View style={[styles.searchRow, { paddingHorizontal: space.md }]}>
             {!isSearching && !forceHorizontalRail ? (
               <Pressable
+                key="hub-rail-toggle"
                 accessibilityRole="button"
                 accessibilityLabel={railHidden ? 'Show sidebar' : 'Hide sidebar'}
                 onPress={toggleRailHidden}
@@ -1062,6 +1066,7 @@ function SettingsScreenContent() {
               </Pressable>
             ) : null}
             <View
+              key="hub-search-pill"
               style={[
                 styles.searchPill,
                 { backgroundColor: alpha(colors.background, 0.48) },
@@ -1069,6 +1074,7 @@ function SettingsScreenContent() {
             >
               <Ionicons name="search" size={17} color={colors.mutedForeground} />
               <TextInput
+                key="hub-search-input"
                 value={search}
                 onChangeText={setSearch}
                 placeholder="Search features & settings"

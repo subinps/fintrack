@@ -1022,7 +1022,7 @@ function PlanScreenContent() {
       ) : (
         <SubTabScene tabKey="BILLS" direction={tabDir} style={{ gap: space.lg }}>
           <SectionHeader
-            title="Recurring bills"
+            title="Recurring rules"
             icon="repeat-outline"
             iconTone={colors.warning}
             info="recurring"
