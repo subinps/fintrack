@@ -254,7 +254,12 @@ export function budgetPaceStatus(
   const ratioTime = elapsed / totalDays;
   const remaining = limit > spent ? limit - spent : 0n;
   const safeDaily = daysLeft > 0 ? remaining / BigInt(daysLeft) : 0n;
-  const pace: BudgetPace = ratioUsed >= 1 ? 'OVER' : ratioUsed > ratioTime + 0.15 ? 'WATCH' : 'ON_TRACK';
+  const pace: BudgetPace =
+    ratioUsed > 1
+      ? 'OVER'
+      : ratioUsed >= 0.85 || (ratioTime > 0.1 && ratioUsed > ratioTime * 1.25 && ratioUsed >= 0.6)
+        ? 'WATCH'
+        : 'ON_TRACK';
   return { pace, ratioUsed, ratioTime, safeDaily, daysLeft };
 }
 
