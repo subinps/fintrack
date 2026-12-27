@@ -19,7 +19,11 @@ import {
   type TransactionAttachment,
 } from '@/hooks/useQueries';
 import { TagEditor } from '@/components/TagEditor';
-import { AccountPicker } from '@/components/transaction/AccountPicker';
+import {
+  AccountPicker,
+  isExpensePaymentAccount,
+  isIncomeDepositAccount,
+} from '@/components/transaction/AccountPicker';
 import { DateField } from '@/components/transaction/DateField';
 import {
   filenameToDescription,
@@ -590,16 +594,34 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
   const simplePaise = parseRupeesToPaise(simpleForm.amount);
   const fromAccount = accounts?.find((account) => String(account.id) === simpleForm.fromAccountId);
   const toAccount = accounts?.find((account) => String(account.id) === simpleForm.toAccountId);
+  const isExpenseEntry = toAccount?.type === 'EXPENSE';
+  const isIncomeEntry = fromAccount?.type === 'INCOME';
+  const fromPreferredFilter = isExpenseEntry ? isExpensePaymentAccount : undefined;
+  const toPreferredFilter = isIncomeEntry ? isIncomeDepositAccount : undefined;
+  const quickFromAccounts = useMemo(() => {
+    const pool = (accounts ?? []).filter((a) => String(a.id) !== simpleForm.toAccountId);
+    const preferred = fromPreferredFilter ? pool.filter(fromPreferredFilter) : pool;
+    return (preferred.length > 0 ? preferred : pool).slice(0, 4);
+  }, [accounts, simpleForm.toAccountId, fromPreferredFilter]);
+  const quickToAccounts = useMemo(() => {
+    const pool = (accounts ?? []).filter((a) => String(a.id) !== simpleForm.fromAccountId);
+    const preferred = toPreferredFilter
+      ? pool.filter(toPreferredFilter)
+      : isExpenseEntry
+        ? pool.filter((a) => a.type === 'EXPENSE')
+        : pool;
+    return (preferred.length > 0 ? preferred : pool).slice(0, 4);
+  }, [accounts, simpleForm.fromAccountId, toPreferredFilter, isExpenseEntry]);
   const fromLabel =
-    fromAccount?.type === 'INCOME'
+    isIncomeEntry
       ? 'Income source'
-      : toAccount?.type === 'EXPENSE'
+      : isExpenseEntry
         ? 'Paid from'
         : 'From';
   const toLabel =
-    toAccount?.type === 'EXPENSE'
+    isExpenseEntry
       ? 'Spent on'
-      : fromAccount?.type === 'INCOME'
+      : isIncomeEntry
         ? 'Deposited to'
         : 'To';
   const showSimpleUnitsInput = isInvestmentAccount(simpleForm.fromAccountId) || isInvestmentAccount(simpleForm.toAccountId);
@@ -1094,9 +1116,37 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         onCreateAccount={(seed) => requestCreate('from', seed)}
                         accounts={accounts ?? []}
                         recentKey="fynd.tx.recent.from"
+                        preferredFilter={fromPreferredFilter}
+                        preferredLabel="Bank & cash"
                         invalid={Boolean(fieldErrors.accounts && !simpleForm.fromAccountId)}
                         describedBy={fieldErrors.accounts ? 'tx-accounts-error' : undefined}
                       />
+                      {quickFromAccounts.length > 0 && (isExpenseEntry || isIncomeEntry) ? (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {quickFromAccounts.map((acc) => {
+                            const active = String(acc.id) === simpleForm.fromAccountId;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => {
+                                  markTouched();
+                                  setSimpleForm((current) => ({ ...current, fromAccountId: String(acc.id) }));
+                                  setFormError(null);
+                                }}
+                                className={cn(
+                                  'rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                  active
+                                    ? 'border-primary/40 bg-primary/15 font-medium text-primary-strong'
+                                    : 'border-border/70 bg-card text-muted-foreground hover:text-foreground',
+                                )}
+                              >
+                                {acc.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex justify-center sm:pb-1">
                       <button
@@ -1134,9 +1184,37 @@ export function TransactionDialog({ open, onOpenChange, transaction, duplicateOf
                         accounts={accounts ?? []}
                         recentKey="fynd.tx.recent.to"
                         excludeIds={[simpleForm.fromAccountId]}
+                        preferredFilter={toPreferredFilter}
+                        preferredLabel="Bank & cash"
                         invalid={Boolean(fieldErrors.accounts && !simpleForm.toAccountId)}
                         describedBy={fieldErrors.accounts ? 'tx-accounts-error' : undefined}
                       />
+                      {quickToAccounts.length > 0 && (isExpenseEntry || isIncomeEntry) ? (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {quickToAccounts.map((acc) => {
+                            const active = String(acc.id) === simpleForm.toAccountId;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => {
+                                  markTouched();
+                                  setSimpleForm((current) => ({ ...current, toAccountId: String(acc.id) }));
+                                  setFormError(null);
+                                }}
+                                className={cn(
+                                  'rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                                  active
+                                    ? 'border-primary/40 bg-primary/15 font-medium text-primary-strong'
+                                    : 'border-border/70 bg-card text-muted-foreground hover:text-foreground',
+                                )}
+                              >
+                                {acc.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                   {fieldErrors.accounts && (

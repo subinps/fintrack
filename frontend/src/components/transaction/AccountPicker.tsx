@@ -63,6 +63,21 @@ function useIsMobile() {
   return isMobile;
 }
 
+const LIQUID_ASSET_KEYS = new Set(['savings', 'current', 'bank', 'bank-account', 'savings-account', 'current-account', 'checking', 'wallet', 'cash']);
+const EXPENSE_PAYMENT_LIABILITY_KEYS = new Set(['credit-card', 'creditcard', 'credit', 'cc', 'card', 'overdraft']);
+
+export function isExpensePaymentAccount(account: Account): boolean {
+  const sub = (account.subType ?? '').trim().toLowerCase();
+  if (account.type === 'ASSET') return LIQUID_ASSET_KEYS.has(sub);
+  if (account.type === 'LIABILITY') return EXPENSE_PAYMENT_LIABILITY_KEYS.has(sub);
+  return false;
+}
+
+export function isIncomeDepositAccount(account: Account): boolean {
+  const sub = (account.subType ?? '').trim().toLowerCase();
+  return account.type === 'ASSET' && LIQUID_ASSET_KEYS.has(sub);
+}
+
 type AccountPickerProps = {
   id?: string;
   value: string;
@@ -74,6 +89,8 @@ type AccountPickerProps = {
   invalid?: boolean;
   describedBy?: string;
   excludeIds?: string[];
+  preferredFilter?: (account: Account) => boolean;
+  preferredLabel?: string;
   onCreateAccount?: (seedName: string) => void;
 };
 
@@ -93,12 +110,15 @@ export function AccountPicker({
   invalid,
   describedBy,
   excludeIds = [],
+  preferredFilter,
+  preferredLabel = 'Common accounts',
   onCreateAccount,
 }: AccountPickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<TypeFilter>('all');
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const fieldRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -106,16 +126,29 @@ export function AccountPicker({
   const selected = accounts.find((account) => String(account.id) === value);
   const [recentIds, setRecentIds] = useState<number[]>(() => (recentKey ? readRecents(recentKey) : []));
   useEffect(() => {
-    if (open) setRecentIds(recentKey ? readRecents(recentKey) : []);
+    if (open) {
+      setRecentIds(recentKey ? readRecents(recentKey) : []);
+      setShowAllAccounts(false);
+    }
   }, [recentKey, open]);
 
-  const visible = useMemo(
-    () =>
-      accounts.filter(
-        (account) => !excludeIds.includes(String(account.id)) && (filter === 'all' || account.type === filter),
-      ),
-    [accounts, excludeIds, filter],
-  );
+  const searching = query.trim().length > 0;
+  const preferredActive = Boolean(preferredFilter) && !showAllAccounts && !searching && filter === 'all';
+  const hiddenOtherCount = useMemo(() => {
+    if (!preferredFilter) return 0;
+    return accounts.filter(
+      (account) => !excludeIds.includes(String(account.id)) && !preferredFilter(account),
+    ).length;
+  }, [accounts, excludeIds, preferredFilter]);
+
+  const visible = useMemo(() => {
+    const base = accounts.filter(
+      (account) => !excludeIds.includes(String(account.id)) && (filter === 'all' || account.type === filter),
+    );
+    if (!preferredActive || !preferredFilter) return base;
+    const filtered = base.filter((account) => preferredFilter(account) || String(account.id) === value);
+    return filtered.length > 0 ? filtered : base;
+  }, [accounts, excludeIds, filter, preferredActive, preferredFilter, value]);
   const recents = useMemo(
     () =>
       recentIds
@@ -123,7 +156,6 @@ export function AccountPicker({
         .filter((account): account is Account => Boolean(account)),
     [recentIds, visible],
   );
-  const searching = query.trim().length > 0;
   const groups = useMemo(() => {
     const pool = searching ? visible : visible.filter((account) => !recentIds.includes(account.id));
     return groupAccountsByType(pool, query);
@@ -236,6 +268,22 @@ export function AccountPicker({
       role="group"
       aria-label="Filter by account group"
     >
+      {preferredFilter && hiddenOtherCount > 0 && filter === 'all' && !searching ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setShowAllAccounts((prev) => !prev)}
+          className={cn(
+            'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+            showAllAccounts
+              ? 'border-border/80 bg-surface text-foreground'
+              : 'border-primary/40 bg-primary/10 text-primary-strong',
+          )}
+        >
+          {showAllAccounts ? `${preferredLabel} only` : `Show all (+${hiddenOtherCount})`}
+        </button>
+      ) : null}
       {FILTERS.map((entry) => (
         <button
           key={entry.id}

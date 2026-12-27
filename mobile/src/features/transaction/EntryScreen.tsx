@@ -84,7 +84,12 @@ import * as SecureStore from '../../lib/secureStore';
 import { selectionHaptic } from '../../lib/haptics';
 import { formatHistoryChanges, historyActionLabel, historyActorLabel } from '../../lib/transactionHistory';
 import { normalizeTransactionSource, transactionSourceDetail } from '../../lib/transactionSources';
-import { AccountPickerSheet, iconForAccount } from '../../components/AccountPickerSheet';
+import {
+  AccountPickerSheet,
+  iconForAccount,
+  isExpensePaymentAccount,
+  isIncomeDepositAccount,
+} from '../../components/AccountPickerSheet';
 import { SourceBadge } from '../../components/SourceBadge';
 import { JournalView } from './JournalView';
 import {
@@ -629,8 +634,16 @@ export function EntryScreen({
   };
 
   const quickAccountsFor = useCallback(
-    (allowedTypes: string[], recentIds: number[], excludeId: number | null, limit = 4) => {
-      const candidates = accounts.filter((a) => allowedTypes.includes(a.type) && a.id !== excludeId);
+    (
+      allowedTypes: string[],
+      recentIds: number[],
+      excludeId: number | null,
+      limit = 4,
+      preferredFilter?: (account: Account) => boolean,
+    ) => {
+      const base = accounts.filter((a) => allowedTypes.includes(a.type) && a.id !== excludeId);
+      const preferred = preferredFilter ? base.filter(preferredFilter) : base;
+      const candidates = preferred.length > 0 ? preferred : base;
       const byId = new Map(candidates.map((a) => [a.id, a]));
       const ordered: Account[] = [];
       for (const id of recentIds) {
@@ -1216,7 +1229,7 @@ export function EntryScreen({
       pickerTitle: 'Paid from ledger',
       defaultFilter: 'ASSET',
       types: ['ASSET', 'LIABILITY'],
-      quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4),
+      quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentFromIds, toId, 4, isExpensePaymentAccount),
     };
   }, [intent, quickAccountsFor, recentFromIds, toId]);
 
@@ -1228,7 +1241,7 @@ export function EntryScreen({
         pickerTitle: 'Deposit into ledger',
         defaultFilter: 'ASSET',
         types: ['ASSET', 'LIABILITY'],
-        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4),
+        quick: quickAccountsFor(['ASSET', 'LIABILITY'], recentToIds, fromId, 4, isIncomeDepositAccount),
       };
     }
     if (intent === 'TRANSFER') {
@@ -2211,6 +2224,14 @@ export function EntryScreen({
               ? simpleToMeta.types
               : undefined
         }
+        preferredFilter={
+          picker?.target === 'from' && intent === 'EXPENSE'
+            ? isExpensePaymentAccount
+            : picker?.target === 'to' && intent === 'INCOME'
+              ? isIncomeDepositAccount
+              : undefined
+        }
+        preferredLabel="Bank & cash"
         excludeIds={pickerExcludeIds}
         recentIds={pickerRecentIds}
         onClose={closePicker}

@@ -131,6 +131,21 @@ const AccountRow = React.memo(function AccountRow({
   );
 });
 
+const LIQUID_ASSET_KEYS = new Set(['savings', 'current', 'bank', 'bank-account', 'savings-account', 'current-account', 'checking', 'wallet', 'cash']);
+const EXPENSE_PAYMENT_LIABILITY_KEYS = new Set(['credit-card', 'creditcard', 'credit', 'cc', 'card', 'overdraft']);
+
+export function isExpensePaymentAccount(account: Account): boolean {
+  const sub = (account.subType ?? '').trim().toLowerCase();
+  if (account.type === 'ASSET') return LIQUID_ASSET_KEYS.has(sub);
+  if (account.type === 'LIABILITY') return EXPENSE_PAYMENT_LIABILITY_KEYS.has(sub);
+  return false;
+}
+
+export function isIncomeDepositAccount(account: Account): boolean {
+  const sub = (account.subType ?? '').trim().toLowerCase();
+  return account.type === 'ASSET' && LIQUID_ASSET_KEYS.has(sub);
+}
+
 export interface AccountPickerSheetProps {
   visible: boolean;
   accounts: Account[];
@@ -140,6 +155,8 @@ export interface AccountPickerSheetProps {
   recentIds?: number[];
   types?: string[];
   defaultFilter?: string;
+  preferredFilter?: (account: Account) => boolean;
+  preferredLabel?: string;
   onClose: () => void;
   onPick: (account: Account) => void;
   onCreate: (input: { name: string; type: string; subType?: string }) => Promise<Account | null>;
@@ -159,6 +176,8 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   recentIds = [],
   types,
   defaultFilter,
+  preferredFilter,
+  preferredLabel = 'Bank & cash',
   onClose,
   onPick,
   onCreate,
@@ -168,6 +187,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   const createScrollRef = useRef<ScrollView>(null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [step, setStep] = useState<'list' | 'create' | 'category'>('list');
   const createKeyboard = useKeyboardScrollHost({
     scrollRef: createScrollRef,
@@ -197,6 +217,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
     const currentAccounts = accountsRef.current;
     const currentTypes = typesRef.current;
     setQuery('');
+    setShowAllAccounts(false);
     const hasFilter =
       defaultFilter && defaultFilter !== 'ALL' && currentAccounts.some((a) => a.type === defaultFilter);
     setTypeFilter(hasFilter ? defaultFilter : 'ALL');
@@ -234,7 +255,7 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
   const filtered = useMemo(() => {
     if (!visible) return [];
     const q = query.trim().toLowerCase();
-    return scoped.filter((account) => {
+    const base = scoped.filter((account) => {
       if (typeFilter !== 'ALL' && account.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -243,7 +264,17 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
         account.type.toLowerCase().includes(q)
       );
     });
-  }, [visible, scoped, typeFilter, query]);
+    if (preferredFilter && !showAllAccounts && !q && typeFilter === 'ALL') {
+      const common = base.filter((a) => preferredFilter(a) || a.id === selectedId);
+      if (common.length > 0) return common;
+    }
+    return base;
+  }, [visible, scoped, typeFilter, query, preferredFilter, showAllAccounts, selectedId]);
+
+  const hiddenOtherCount = useMemo(() => {
+    if (!visible || !preferredFilter) return 0;
+    return scoped.filter((a) => !preferredFilter(a) && a.id !== selectedId).length;
+  }, [visible, scoped, preferredFilter, selectedId]);
 
   const sections = useMemo(() => {
     if (!visible) return [] as Array<{ type: string; label: string; accounts: Account[] }>;
@@ -507,6 +538,14 @@ export const AccountPickerSheet = React.memo(function AccountPickerSheet({
               contentContainerStyle={styles.filterRow}
               style={styles.filterScroll}
             >
+              {preferredFilter && hiddenOtherCount > 0 && !query.trim() && typeFilter === 'ALL' ? (
+                <Chip
+                  label={showAllAccounts ? `${preferredLabel} only` : `Show all (+${hiddenOtherCount})`}
+                  selected={!showAllAccounts}
+                  compact
+                  onPress={() => setShowAllAccounts((prev) => !prev)}
+                />
+              ) : null}
               <Chip label="All" compact selected={typeFilter === 'ALL'} onPress={() => setTypeFilter('ALL')} />
               {(types ?? [...ACCOUNT_TYPES]).map((t) => (
                 <Chip
