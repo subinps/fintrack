@@ -98,7 +98,11 @@ function DebtsScreenContent() {
     [people.data],
   );
   const debtRows = useMemo(
-    () => (debts.data ?? []).filter((row) => !personAccountIds.has(row.id)),
+    () => (debts.data ?? []).filter((row) => !personAccountIds.has(row.id) && minor(row.balance) <= 0n),
+    [debts.data, personAccountIds],
+  );
+  const creditBalanceRows = useMemo(
+    () => (debts.data ?? []).filter((row) => !personAccountIds.has(row.id) && minor(row.balance) > 0n),
     [debts.data, personAccountIds],
   );
   const receivableRows = useMemo(
@@ -339,6 +343,26 @@ function DebtsScreenContent() {
               );
             })}
           </Card>
+          {isDebt && creditBalanceRows.length > 0 ? (
+            <>
+              <SectionHeader title="Credit balances" hint="Overpaid cards (money in your favor, not debt)" />
+              <Card padding={0}>
+                {creditBalanceRows.map((row, index) => (
+                  <ListItem
+                    key={row.id}
+                    title={row.name}
+                    subtitle="Credit balance (overpaid)"
+                    icon="checkmark-circle-outline"
+                    iconTone={colors.income}
+                    trailing={<Money value={minor(row.balance)} size="body" tone="income" />}
+                    chevron
+                    divider={index < creditBalanceRows.length - 1}
+                    onPress={() => openLedger(row.id)}
+                  />
+                ))}
+              </Card>
+            </>
+          ) : null}
         </SubTabScene>
       )}
       <Sheet
