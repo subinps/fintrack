@@ -437,7 +437,9 @@ export async function syncLocalBillReminders(
     const dueMs = new Date(rule.nextRunAt).getTime();
     if (!Number.isFinite(dueMs)) continue;
 
-    const leadDays = Math.max(0, Math.min(14, Number(rule.remindDaysBefore ?? 1)));
+    const rawLead = Number(rule.remindDaysBefore ?? 0);
+    if (!Number.isFinite(rawLead) || rawLead <= 0) continue;
+    const leadDays = Math.min(14, rawLead);
     const remindDate = new Date(dueMs - leadDays * 24 * 60 * 60 * 1000);
     // Aim for 9:00 AM local time on the reminder day.
     remindDate.setHours(9, 0, 0, 0);

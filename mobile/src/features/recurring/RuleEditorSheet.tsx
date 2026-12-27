@@ -169,6 +169,7 @@ export function RuleEditorSheet({
   const [startDate, setStartDate] = useState(() => toLocalIsoDate(new Date()));
   const [endDate, setEndDate] = useState('');
   const [mode, setMode] = useState<'AUTO_POST' | 'CONFIRM'>('CONFIRM');
+  const [remindDaysBefore, setRemindDaysBefore] = useState<number>(0);
   const [weekendPolicy, setWeekendPolicy] = useState<'SAME' | 'PREV_BUSINESS' | 'NEXT_BUSINESS'>('SAME');
   const [catchUp, setCatchUp] = useState<'ALL' | 'LATEST' | 'SKIP'>('ALL');
   const [amountMode, setAmountMode] = useState<AmountKind>('FIXED');
@@ -200,6 +201,7 @@ export function RuleEditorSheet({
       setStartDate((editing.startDate || toLocalIsoDate(new Date())).slice(0, 10));
       setEndDate(editing.endDate ? editing.endDate.slice(0, 10) : '');
       setMode(editing.mode);
+      setRemindDaysBefore(Math.max(0, Number(editing.remindDaysBefore ?? 0)));
       setWeekendPolicy(editing.weekendPolicy);
       setCatchUp(editing.catchUp);
       setAmountMode(editing.amountMode);
@@ -243,6 +245,7 @@ export function RuleEditorSheet({
       setStartDate(seed.startDate.slice(0, 10));
       setEndDate('');
       setMode('CONFIRM');
+      setRemindDaysBefore(detected.kind === 'DAILY' ? 0 : 1);
       setWeekendPolicy('SAME');
       setCatchUp('ALL');
       setAmountMode('FIXED');
@@ -438,7 +441,7 @@ export function RuleEditorSheet({
         weekendPolicy,
         amountMode: 'FORMULA',
         formula: computedFormula,
-        remindDaysBefore: 1,
+        remindDaysBefore,
       };
     } else {
       const validLines = rows.filter((r) => r.accountId !== null && (r.debit !== '' || r.credit !== ''));
@@ -468,7 +471,7 @@ export function RuleEditorSheet({
         weekendPolicy,
         amountMode,
         formula: null,
-        remindDaysBefore: 1,
+        remindDaysBefore,
       };
     }
 
@@ -810,6 +813,33 @@ export function RuleEditorSheet({
                 { value: 'AUTO_POST', label: 'Post automatically' },
               ]}
             />
+          </View>
+
+          <View style={styles.fieldGap}>
+            <Text variant="eyebrow" tone="muted">
+              REMINDER NOTIFICATION
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+              {[
+                { days: 0, label: 'Off' },
+                { days: 1, label: '1 day before' },
+                { days: 3, label: '3 days before' },
+                { days: 7, label: '7 days before' },
+              ].map((opt) => (
+                <Chip
+                  key={opt.days}
+                  label={opt.label}
+                  compact
+                  selected={remindDaysBefore === opt.days}
+                  onPress={() => setRemindDaysBefore(opt.days)}
+                />
+              ))}
+            </View>
+            <Text variant="caption" tone="muted">
+              {remindDaysBefore === 0
+                ? 'Muted for this rule. Ideal for daily rules or automatic income.'
+                : `Notifies you ${remindDaysBefore} ${remindDaysBefore === 1 ? 'day' : 'days'} before each run.`}
+            </Text>
           </View>
 
           <View style={styles.fieldGap}>

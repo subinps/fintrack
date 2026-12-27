@@ -109,7 +109,12 @@ function AccountsScreenContent() {
       <ScreenList
         title="Accounts"
       eyebrow="Cash & cards"
-      right={<Button label="Reports" icon="bar-chart-outline" size="sm" variant="ghost" onPress={() => router.push('/reports')} />}
+      right={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <Button label="Reports" icon="bar-chart-outline" size="sm" variant="ghost" onPress={() => router.push('/reports')} />
+          <Button label="Add" icon="add" size="sm" variant="tonal" onPress={() => router.push('/add-account')} />
+        </View>
+      }
       refreshing={isRefetching}
       onRefresh={onRefresh}
       onSwipeLeft={swipeNextTab}
@@ -145,6 +150,24 @@ function AccountsScreenContent() {
               </Text>
             ) : null}
           </Card>
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            <Button
+              label="Chart of accounts"
+              icon="git-branch-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => router.push('/chart-of-accounts' as never)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Add account"
+              icon="add"
+              variant="tonal"
+              size="sm"
+              onPress={() => router.push('/add-account' as never)}
+              style={{ flex: 1 }}
+            />
+          </View>
         </View>
       }
       data={error || isLoading ? [] : rows}
