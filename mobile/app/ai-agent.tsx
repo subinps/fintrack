@@ -46,6 +46,7 @@ import {
 } from '../src/design-system';
 import { alpha, radius, space } from '../src/design-system/tokens';
 import { useNativeBackHandler } from '../src/lib/navigationBack';
+import { currencySymbol } from '../src/lib/money';
 
 const EASE_OUT_FN = Easing.out(Easing.cubic);
 import { useAlert } from '../src/context/AlertContext';
@@ -319,20 +320,22 @@ function imageByteSize(img: { size?: number; base64?: string }): number {
   return estimateBase64Bytes(img.base64);
 }
 
-const QUICK_ACTIONS = [
-  {
-    title: 'Log ₹240 coffee',
-    subtitle: 'Quick expense entry',
-    icon: 'cafe-outline' as const,
-    prompt: 'Record ₹240 coffee expense',
-  },
-  {
-    title: 'Net worth',
-    subtitle: 'Assets & liabilities',
-    icon: 'pie-chart-outline' as const,
-    prompt: 'What is my net worth breakdown?',
-  },
-] as const;
+function buildQuickActions(symbol: string) {
+  return [
+    {
+      title: `Log ${symbol}240 coffee`,
+      subtitle: 'Quick expense entry',
+      icon: 'cafe-outline' as const,
+      prompt: `Record ${symbol}240 coffee expense`,
+    },
+    {
+      title: 'Net worth',
+      subtitle: 'Assets & liabilities',
+      icon: 'pie-chart-outline' as const,
+      prompt: 'What is my net worth breakdown?',
+    },
+  ] as const;
+}
 
 const SECONDARY_QUICK_CHIPS = [
   {
@@ -557,7 +560,8 @@ function MobileActionCard({
   onApprove,
   onSkip,
 }: MobileActionCardProps) {
-  const { colors } = useTheme();
+  const { colors, currency, locale } = useTheme();
+  const displaySymbol = currencySymbol(currency, locale);
   const isQuickExpense = action.tool === 'quick_add_expense';
   const args = action.arguments ?? {};
   const initialPaid = String(args.paid_from ?? args.paidFrom ?? '').trim();
@@ -628,7 +632,7 @@ function MobileActionCard({
   const missingAny = missingPaid || missingCategory;
   const summaryParts = [
     typeof args.description === 'string' ? args.description : '',
-    typeof args.amount === 'number' ? `₹${args.amount}` : '',
+    typeof args.amount === 'number' ? `${displaySymbol}${args.amount}` : '',
     typeof args.date === 'string' ? args.date : '',
   ].filter(Boolean);
 
@@ -946,7 +950,8 @@ function TypingDot({
 }
 
 export default function AiAgentScreen() {
-  const { colors, dark, fonts, shadow, reduceMotion } = useTheme();
+  const { colors, dark, fonts, shadow, reduceMotion, currency, locale } = useTheme();
+  const quickActions = useMemo(() => buildQuickActions(currencySymbol(currency, locale)), [currency, locale]);
   const inputMetrics = useScaledTextMetrics('body');
   const router = useRouter();
   const { chatId: paramChatId, shareId: paramShareId, retry: paramRetry } = useLocalSearchParams<{
@@ -2392,7 +2397,7 @@ export default function AiAgentScreen() {
                     </Text>
                   </View>
                 </Pressable>
-                {QUICK_ACTIONS.map((item) => (
+                {quickActions.map((item) => (
                   <Pressable
                     key={item.title}
                     accessibilityRole="button"
