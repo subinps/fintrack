@@ -319,17 +319,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (isStartTab(storedStartTab)) setStartTabState(storedStartTab);
       if (isMotionPref(storedMotion)) setMotionPreferenceState(storedMotion);
       if (storedPrivacy === '1') setPrivacy(true);
-      let resolvedLocale = detectedDefault.locale;
+      let resolvedLocale = storedLocale || detectedDefault.locale;
+      setLocale(resolvedLocale);
       if (isCurrency(storedCurrency)) {
         setCurrencyState(storedCurrency);
-        resolvedLocale = CURRENCIES.find((entry) => entry.code === storedCurrency)?.locale ?? detectedDefault.locale;
-        setLocale(resolvedLocale);
-      } else if (storedLocale) {
-        resolvedLocale = storedLocale;
-        setLocale(storedLocale);
       } else {
         setCurrencyState(detectedDefault.code);
-        setLocale(detectedDefault.locale);
       }
       if (isNumberSystem(storedNumberSystem)) {
         setNumberSystemState(storedNumberSystem);
@@ -418,11 +413,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setCurrency = useCallback((code: CurrencyCode) => {
-    const entry = CURRENCIES.find((candidate) => candidate.code === code);
     setCurrencyState(code);
-    setLocale(entry?.locale ?? 'en-IN');
     void writePref(CURRENCY_KEY, code);
-    if (entry) void writePref(LOCALE_KEY, entry.locale);
   }, []);
 
   const setNumberSystem = useCallback((next: NumberSystem) => {
