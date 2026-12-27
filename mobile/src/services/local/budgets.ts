@@ -343,7 +343,7 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
             rolloverPaise: paise(rollover),
             remainingPaise: paise(remaining),
             percentUsed,
-            dailyAllowancePaise: paise(daysLeft > 0 ? Math.max(0, Math.round(remaining / daysLeft)) : Math.max(0, remaining)),
+            dailyAllowancePaise: paise(daysLeft > 0 ? Math.max(0, Math.floor(remaining / daysLeft)) : Math.max(0, remaining)),
             projectedSpendPaise: paise(projected),
             upcomingPaise: paise(upcoming),
             pace,
@@ -359,12 +359,43 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
 
     const items = topLevel.map((item) => statusFor(item, false));
     const totalLimit = items.reduce((sum, item) => sum + money(item.limitPaise), 0);
-    const totalSpent = items.reduce((sum, item) => sum + money(item.spentPaise), 0);
+    // Count each matching transaction split at most once across all top-level buckets.
+    const txById = new Map(data.transactions.map((transaction) => [transaction.id, transaction]));
+    const accountById = new Map(data.accounts.map((account) => [account.id, account]));
+    const countedSplitIds = new Set<number>();
+    const bound = bounds.endExclusive ?? bounds.end;
+    const exclusive = Boolean(bounds.endExclusive);
+    for (const item of topLevel) {
+        const matchedIds = resolveItemAccounts(data, item);
+        if (matchedIds.length === 0 && !item.tag) continue;
+        const idSet = matchedIds.length > 0 ? new Set(matchedIds) : null;
+        for (const split of data.splits) {
+            if (countedSplitIds.has(split.id)) continue;
+            const transaction = txById.get(split.transactionId);
+            const account = accountById.get(split.accountId);
+            if (!transaction || !account) continue;
+            if (idSet) {
+                if (!idSet.has(account.id)) continue;
+            } else if (account.type !== 'EXPENSE') {
+                continue;
+            }
+            if (item.tag && !(transaction.tags ?? []).includes(item.tag)) continue;
+            if (!txInRange(transaction, bounds.start, bound, exclusive)) continue;
+            countedSplitIds.add(split.id);
+        }
+    }
+    const totalSpent = data.splits.reduce((sum, split) => {
+        if (!countedSplitIds.has(split.id)) return sum;
+        const account = accountById.get(split.accountId);
+        if (!account) return sum;
+        return sum + (account.type !== 'EXPENSE' ? -split.amount : split.amount);
+    }, 0);
     const totalRollover = items.reduce((sum, item) => sum + money(item.rolloverPaise), 0);
     const percentUsed = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 1000) / 10 : 0;
     const projected = elapsed > 0.02 ? Math.round(totalSpent / elapsed) : totalSpent;
     let pace: Pace = 'ON_TRACK';
     if (totalSpent > totalLimit + totalRollover) pace = 'OVER';
+    else if (percentUsed >= 85 || (elapsed > 0.1 && totalSpent > totalLimit * elapsed * 1.25 && percentUsed >= 60)) pace = 'WATCH';
     else if (items.some((item) => item.pace === 'OVER')) pace = 'OVER';
     else if (items.some((item) => item.pace === 'WATCH')) pace = 'WATCH';
 
@@ -383,6 +414,11 @@ export function budgetStatus(data: Db, budget: BudgetDoc, now = new Date()) {
         totalLimitPaise: paise(totalLimit),
         totalSpentPaise: paise(totalSpent),
         totalRemainingPaise: paise(totalLimit + totalRollover - totalSpent),
+        dailyAllowancePaise: paise(
+            daysLeft > 0 ? Math.max(0, Math.floor((totalLimit + totalRollover - totalSpent) / daysLeft)) : Math.max(0, totalLimit + totalRollover - totalSpent),
+        ),
+        dailyAllowanceRule: 'floor',
+        paceFormula: 'OVER when spent > limit; WATCH when 85%+ used or burning >25% faster than elapsed time (after 60% used).',
         percentUsed,
         rolloverPaise: paise(totalRollover),
         incomePaise: paise(income),
