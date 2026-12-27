@@ -249,7 +249,9 @@ export function BankAccountsTab({ initialType }: { initialType?: string | null }
                       value={formData.openingBalance}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, openingBalance: e.target.value })}
                     />
-                    <p className="text-xs text-muted-foreground">Initial balance in this account</p>
+                    <p className="text-xs text-muted-foreground">
+                      Initial balance in this account. Use a negative value for an overpaid credit card or overdrawn account.
+                    </p>
                   </div>
                 )}
                 <CategoryAccountFields

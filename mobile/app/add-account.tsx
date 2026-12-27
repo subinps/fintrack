@@ -120,7 +120,8 @@ export default function AddAccountScreen() {
     }
     setError(null);
     try {
-      const opening = openingBalance.trim();
+      const rawOpening = openingBalance.trim();
+      const opening = rawOpening === '-' || rawOpening === '.' || rawOpening === '-.' ? '' : rawOpening;
       const kind = accountCategoryKind(type, subType);
       const categoryPayload = termsToAccountPayload(kind, categoryTerms, { openingBalance: opening });
       const created = (await addAccount.mutateAsync({
@@ -168,15 +169,47 @@ export default function AddAccountScreen() {
           autoFocus
           error={error ?? undefined}
         />
-        <TextField
-          label="Opening balance"
-          value={openingBalance}
-          onChangeText={setOpeningBalance}
-          placeholder="0.00"
-          keyboardType="decimal-pad"
-          amount
-          hint="Leave empty to start from zero."
-        />
+        <View style={{ gap: space.xs }}>
+          <TextField
+            label="Opening balance"
+            value={openingBalance}
+            onChangeText={(text) => {
+              // Keep optional leading minus sign and numeric/decimal characters only.
+              const cleaned = text.replace(/(?!^)-|[^0-9.-]/g, '');
+              setOpeningBalance(cleaned);
+            }}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            amount
+            hint={
+              type === 'LIABILITY'
+                ? 'Leave empty for zero. Tap − for a credit/overpaid card balance.'
+                : 'Leave empty for zero. Tap − if the account starts overdrawn.'
+            }
+          />
+          <View style={{ flexDirection: 'row', gap: space.xs }}>
+            <Chip
+              label="+ Positive"
+              compact
+              selected={!openingBalance.trim().startsWith('-')}
+              onPress={() =>
+                setOpeningBalance((cur) => cur.trim().replace(/^-+/, ''))
+              }
+            />
+            <Chip
+              label="− Negative"
+              compact
+              selected={openingBalance.trim().startsWith('-')}
+              onPress={() =>
+                setOpeningBalance((cur) => {
+                  const trimmed = cur.trim();
+                  if (trimmed.startsWith('-')) return trimmed;
+                  return trimmed ? `-${trimmed}` : '-';
+                })
+              }
+            />
+          </View>
+        </View>
       </Card>
 
       <View style={{ gap: space.sm }}>
