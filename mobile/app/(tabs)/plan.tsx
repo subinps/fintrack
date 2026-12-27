@@ -1737,7 +1737,7 @@ function GoalCard({
                 : goal.targetDate
                   ? `${Math.max(0, goal.monthsLeft ?? 0)} months left · due ${shortDate(goal.targetDate, locale)}`
                   : 'No deadline set'}
-            {goal.linkedAccountName ? ` · ${goal.linkedAccountName}` : ''}
+            {goal.linkedAccountName ? ` · ${goal.linkedAccountName}` : ' · Tracking only'}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
@@ -1764,7 +1764,15 @@ function GoalCard({
           <Text variant="caption" tone="muted">
             Saved
           </Text>
-          <Money value={minor(goal.progressPaise)} size="title" />
+          <Money
+            value={minor(goal.targetAmount) > 0n && minor(goal.progressPaise) > minor(goal.targetAmount) ? minor(goal.targetAmount) : minor(goal.progressPaise)}
+            size="title"
+          />
+          {goal.linkedAccountName && minor(goal.targetAmount) > 0n && minor(goal.progressPaise) > minor(goal.targetAmount) ? (
+            <Text variant="caption" tone="muted">
+              {fmt(minor(goal.progressPaise))} in {goal.linkedAccountName} ({fmt(minor(goal.progressPaise) - minor(goal.targetAmount))} above target)
+            </Text>
+          ) : null}
         </View>
         <View style={{ gap: 2, alignItems: 'flex-end' }}>
           <Text variant="caption" tone="muted">
