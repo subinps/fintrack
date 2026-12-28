@@ -84,4 +84,34 @@ describe('Group 4: Goals transfers, tracking labels, capping, and withdraw', () 
     expect(goal.displaySavedPaise).toBe('2000000');
     expect(goal.exceedsTargetPaise).toBe('1000000');
   });
+
+  test('openingSavedPaise sets baseline so 1L goal on a 50k account starts at 4,000 saved', async () => {
+    const goal = await createGoal({
+      name: 'Bike',
+      targetAmountPaise: '10000000',
+      openingSavedPaise: '400000',
+      linkedAccountId: 1,
+    });
+    expect(goal.progressPaise).toBe('400000');
+    expect(goal.remainingPaise).toBe('9600000');
+    expect(goal.percentComplete).toBe(4);
+
+    await contributeToGoal(goal.id, { amountPaise: '600000', fromAccountId: 2 });
+    const after = await getGoal(goal.id);
+    expect(after.progressPaise).toBe('1000000');
+    expect(after.remainingPaise).toBe('9000000');
+    expect(after.percentComplete).toBe(10);
+  });
+
+  test('openingSavedPaise seeds manual goal tracker at 4,000', async () => {
+    const goal = await createGoal({
+      name: 'Laptop',
+      targetAmountPaise: '10000000',
+      openingSavedPaise: '400000',
+    });
+    expect(goal.trackingMode).toBe('MANUAL');
+    expect(goal.progressPaise).toBe('400000');
+    expect(goal.remainingPaise).toBe('9600000');
+    expect(goal.percentComplete).toBe(4);
+  });
 });

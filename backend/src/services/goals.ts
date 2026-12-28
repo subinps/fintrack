@@ -445,6 +445,7 @@ async function findOwnedGoal(userId: string, id: string) {
 export interface GoalInput {
     name: string;
     targetAmountPaise: bigint;
+    openingSavedPaise?: bigint | null;
     targetDate?: Date | null;
     linkedAccountId?: number | null;
     notes?: string | null;
@@ -469,7 +470,8 @@ async function assertAccountNotShared(userId: string, accountId: number | null |
 export async function createGoal(userId: string, input: GoalInput): Promise<GoalProgress> {
     await assertLinkedAccount(userId, input.linkedAccountId);
     await assertAccountNotShared(userId, input.linkedAccountId);
-    const baseline = input.linkedAccountId ? await accountBalance(input.linkedAccountId) : null;
+    const openingSaved = input.openingSavedPaise && input.openingSavedPaise > 0n ? input.openingSavedPaise : 0n;
+    const baseline = input.linkedAccountId ? (await accountBalance(input.linkedAccountId)) - openingSaved : null;
     const goal = await prisma.goal.create({
         data: {
             userId,
@@ -479,6 +481,7 @@ export async function createGoal(userId: string, input: GoalInput): Promise<Goal
             linkedAccountId: input.linkedAccountId ?? null,
             baselineBalancePaise: baseline,
             baselineAt: baseline != null ? new Date() : null,
+            savedPaise: input.linkedAccountId ? 0n : openingSaved,
             notes: input.notes ?? null,
         },
     });

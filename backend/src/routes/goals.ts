@@ -32,6 +32,7 @@ router.use(authenticateToken);
 const goalSchema = z.object({
     name: z.string().trim().min(1).max(80),
     targetAmountPaise: paiseSchema,
+    openingSavedPaise: paiseSchema.nullish(),
     targetDate: isoDateSchema.nullish(),
     linkedAccountId: z.coerce.number().int().positive().nullish(),
     notes: z.string().trim().max(500).nullish(),
@@ -78,6 +79,7 @@ router.post('/', writeLimiter, async (req: AuthRequest, res) => {
         const goal = await createGoal(req.user!.id, {
             name: parsed.data.name,
             targetAmountPaise: BigInt(parsed.data.targetAmountPaise),
+            openingSavedPaise: parsed.data.openingSavedPaise ? BigInt(parsed.data.openingSavedPaise) : null,
             targetDate: parsed.data.targetDate ? new Date(parsed.data.targetDate) : null,
             linkedAccountId: parsed.data.linkedAccountId ?? null,
             notes: parsed.data.notes ?? null,

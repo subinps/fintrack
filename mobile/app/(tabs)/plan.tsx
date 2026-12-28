@@ -5,6 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
+  ChartDonut,
+  ChartLegend,
+  ChartLine,
+  ChartPillHistogram,
+  ChartRingsRow,
   Chip,
   Dialog,
   Divider,
@@ -1012,6 +1017,43 @@ function PlanScreenContent() {
           ) : (
             <>
               <SectionHeader title="Your goals" icon="flag-outline" iconTone={colors.income} info="goals" />
+              {(goals.data?.length ?? 0) > 0 ? (() => {
+                const list = goals.data ?? [];
+                const totalSaved = list.reduce((sum, g) => sum + minor(g.progressPaise), 0n);
+                const totalTarget = list.reduce((sum, g) => sum + minor(g.targetAmount), 0n);
+                const overallPct = totalTarget > 0n ? Math.min(100, Number((totalSaved * 1000n) / totalTarget) / 10) : 0;
+                return (
+                  <Card padding={space.lg} style={{ gap: space.md }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: space.sm }}>
+                      <View style={{ gap: 2 }}>
+                        <Text variant="eyebrow" tone="muted">TOTAL SAVED ACROSS GOALS</Text>
+                        <Money value={totalSaved} size="h2" />
+                      </View>
+                      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                        <Text variant="caption" tone="muted">of {fmt(totalTarget)}</Text>
+                        <Chip
+                          label={`${Math.round(overallPct)}%`}
+                          compact
+                          tone={alpha(colors.income, 0.14)}
+                          toneText={colors.income}
+                        />
+                      </View>
+                    </View>
+                    <ProgressBar value={overallPct / 100} tone={colors.income} height={8} />
+                    <ChartRingsRow
+                      size={58}
+                      items={list.slice(0, 4).map((g) => ({
+                        key: g.id,
+                        label: g.name.length > 10 ? `${g.name.slice(0, 9)}...` : g.name,
+                        valueLabel: `${Math.round(g.percentComplete)}%`,
+                        progress: g.percentComplete / 100,
+                        color: g.status === 'DONE' ? colors.income : g.status === 'BEHIND' ? colors.expense : colors.primary,
+                        onPress: () => setDetailGoal(g),
+                      }))}
+                    />
+                  </Card>
+                );
+              })() : null}
               {goals.data?.map((goal) => (
                 <GoalCard
                   key={goal.id}
@@ -1242,60 +1284,152 @@ function PlanScreenContent() {
       >
         {goalDetail.isLoading ? (
           <SkeletonList rows={3} />
-        ) : goalDetail.data ? (
+        ) : goalDetail.data ? (() => {
+          const detail = goalDetail.data;
+          const savedVal = Number(minor(detail.progressPaise)) / 100;
+          const remainingVal = Number(minor(detail.remainingPaise)) / 100;
+          const targetVal = minor(detail.targetAmount);
+          const paceVal = minor(detail.pacePaise ?? '0');
+          const neededVal = minor(detail.requiredMonthlyPaise ?? '0');
+          const daysLeft = detail.targetDate
+            ? Math.max(0, Math.ceil((new Date(detail.targetDate).getTime() - Date.now()) / 86_400_000))
+            : null;
+          const dailyNeeded =
+            daysLeft !== null && daysLeft > 0 && minor(detail.remainingPaise) > 0n
+              ? minor(detail.remainingPaise) / BigInt(daysLeft)
+              : 0n;
+          const cumulativePoints = detail.series.map((p) => ({
+            label: p.label,
+            value: Number(minor(p.cumulativePaise)) / 100,
+          }));
+          const monthlyDeltas = detail.series.map((p, idx) => {
+            const cur = Number(minor(p.cumulativePaise)) / 100;
+            const prev = idx > 0 ? Number(minor(detail.series[idx - 1].cumulativePaise)) / 100 : 0;
+            return { label: p.label, value: Math.max(0, cur - prev) };
+          });
+          const statusTone =
+            detail.status === 'DONE' ? colors.income : detail.status === 'BEHIND' ? colors.expense : colors.primary;
+          const statusLabel =
+            detail.status === 'DONE' ? 'Completed' : detail.status === 'BEHIND' ? 'Behind pace' : 'On track';
+          const paceRatio = neededVal > 0n ? Math.min(1, Number(paceVal) / Number(neededVal)) : 0;
+          return (
           <View style={{ gap: space.md }}>
-            <Card padding={space.lg} style={{ gap: space.sm }}>
-              <View style={styles.goalRow}>
-                <View style={{ gap: 2 }}>
-                  <Text variant="caption" tone="muted">
-                    Saved
-                  </Text>
-                  <Money value={minor(goalDetail.data.progressPaise)} size="h2" />
-                </View>
-                <View style={{ gap: 2, alignItems: 'flex-end' }}>
-                  <Text variant="caption" tone="muted">
-                    Remaining
-                  </Text>
-                  <Money value={minor(goalDetail.data.remainingPaise)} size="h2" />
+            <Card padding={space.lg} style={{ gap: space.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text variant="eyebrow" tone="muted">GOAL PROGRESS</Text>
+                <Chip
+                  label={statusLabel}
+                  compact
+                  tone={alpha(statusTone, 0.14)}
+                  toneText={statusTone}
+                />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+                <ChartDonut
+                  size={112}
+                  thickness={12}
+                  centerLabel="Saved"
+                  centerValue={`${Math.round(detail.percentComplete)}%`}
+                  segments={[
+                    { label: 'Saved', value: Math.max(0, savedVal), color: statusTone },
+                    { label: 'Remaining', value: Math.max(0, remainingVal), color: alpha(colors.foreground, 0.12) },
+                  ]}
+                />
+                <View style={{ flex: 1, gap: space.xs }}>
+                  <ChartLegend
+                    items={[
+                      { label: 'Saved', color: statusTone, value: fmt(minor(detail.progressPaise)) },
+                      { label: 'Remaining', color: alpha(colors.foreground, 0.25), value: fmt(minor(detail.remainingPaise)) },
+                      { label: 'Target', color: colors.mutedForeground, value: fmt(targetVal) },
+                    ]}
+                  />
                 </View>
               </View>
-              <ProgressBar value={goalDetail.data.percentComplete / 100} tone={colors.primary} height={8} />
-              <View style={{ flexDirection: 'row', gap: space.sm, paddingTop: 4 }}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="caption" tone="muted">Needed / mo</Text>
-                  <Money value={minor(goalDetail.data.requiredMonthlyPaise ?? '0')} size="body" />
-                </View>
-                <View style={{ flex: 1, gap: 2, alignItems: 'center' }}>
-                  <Text variant="caption" tone="muted">Your pace / mo</Text>
-                  <Money value={minor(goalDetail.data.pacePaise ?? '0')} size="body" tone={minor(goalDetail.data.pacePaise ?? '0') > 0n ? 'income' : 'muted'} />
-                </View>
-                <View style={{ flex: 1, gap: 2, alignItems: 'flex-end' }}>
-                  <Text variant="caption" tone="muted">Projected</Text>
-                  <Text variant="label" numberOfLines={1}>
-                    {goalDetail.data.projectedDate
-                      ? new Date(goalDetail.data.projectedDate).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
-                      : 'Add funds'}
-                  </Text>
-                </View>
-              </View>
-              {minor(goalDetail.data.untrackedPaise) > 0n ? (
+              <ProgressBar value={detail.percentComplete / 100} tone={statusTone} height={8} />
+              {minor(detail.untrackedPaise) > 0n ? (
                 <Text variant="caption" tone="muted">
-                  Includes {fmt(minor(goalDetail.data.untrackedPaise))} recorded without dated entries.
+                  Includes {fmt(minor(detail.untrackedPaise))} recorded without dated entries.
                 </Text>
               ) : null}
             </Card>
 
-            {goalDetail.data.series.length > 0 ? (
+            <Card padding={space.lg} style={{ gap: space.sm }}>
+              <Text variant="eyebrow" tone="muted">PACE & PROJECTION</Text>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="caption" tone="muted">Needed / mo</Text>
+                  <Money value={neededVal} size="body" />
+                </View>
+                <View style={{ flex: 1, gap: 2, alignItems: 'center' }}>
+                  <Text variant="caption" tone="muted">Your pace / mo</Text>
+                  <Money value={paceVal} size="body" tone={paceVal > 0n ? 'income' : 'muted'} />
+                </View>
+                <View style={{ flex: 1, gap: 2, alignItems: 'flex-end' }}>
+                  <Text variant="caption" tone="muted">Projected</Text>
+                  <Text variant="label" numberOfLines={1}>
+                    {detail.projectedDate
+                      ? new Date(detail.projectedDate).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
+                      : detail.status === 'DONE'
+                        ? 'Reached'
+                        : 'Add funds'}
+                  </Text>
+                </View>
+              </View>
+              {neededVal > 0n ? (
+                <View style={{ gap: 4, paddingTop: space.xs }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text variant="caption" tone="muted">Pace vs target rate</Text>
+                    <Text variant="caption" tone="muted">{Math.round(paceRatio * 100)}%</Text>
+                  </View>
+                  <ProgressBar value={paceRatio} tone={statusTone} height={6} />
+                </View>
+              ) : null}
+              {daysLeft !== null && detail.status !== 'DONE' ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: space.xs }}>
+                  <Text variant="caption" tone="muted">
+                    {daysLeft === 0 ? 'Target date reached' : `${daysLeft} days left`}
+                  </Text>
+                  {dailyNeeded > 0n ? (
+                    <Text variant="caption" tone="muted">
+                      {fmt(dailyNeeded)} / day needed
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+
+            {cumulativePoints.length > 0 ? (
               <Card padding={space.lg} style={{ gap: space.sm }}>
                 <Text variant="eyebrow" tone="muted">
-                  MONTHLY CUMULATIVE
+                  CUMULATIVE SAVINGS TREND
                 </Text>
-                {goalDetail.data.series.map((point) => (
+                <ChartLine
+                  data={cumulativePoints}
+                  height={160}
+                  color={statusTone}
+                  variant="nodes"
+                  showDots
+                  formatValue={(v) => fmt(BigInt(Math.round(v * 100)))}
+                />
+                {monthlyDeltas.some((d) => d.value > 0) ? (
+                  <View style={{ gap: space.xs, paddingTop: space.sm }}>
+                    <Text variant="eyebrow" tone="muted">
+                      MONTHLY CONTRIBUTIONS
+                    </Text>
+                    <ChartPillHistogram
+                      data={monthlyDeltas}
+                      height={76}
+                      color={colors.income}
+                      showLabels
+                    />
+                  </View>
+                ) : null}
+                {detail.series.map((point) => (
                   <View key={point.month} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text variant="body" tone="muted">
+                    <Text variant="caption" tone="muted">
                       {point.label} ({point.month})
                     </Text>
-                    <Money value={minor(point.cumulativePaise)} size="body" />
+                    <Money value={minor(point.cumulativePaise)} size="caption" />
                   </View>
                 ))}
               </Card>
@@ -1456,7 +1590,8 @@ function PlanScreenContent() {
               )}
             </View>
           </View>
-        ) : null}
+        );
+        })() : null}
       </Sheet>
 
       <Sheet

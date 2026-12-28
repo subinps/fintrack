@@ -116,6 +116,7 @@ export interface GoalDoc {
     targetAmountPaise: string;
     targetDate: string | null;
     linkedAccountId: number | null;
+    baselineBalancePaise?: string | null;
     recurringRuleId: string | null;
     manualSavedPaise: string;
     status: string;

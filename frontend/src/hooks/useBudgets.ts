@@ -306,6 +306,7 @@ export function useCreateGoal() {
     mutationFn: async (payload: {
       name: string;
       targetAmountPaise: string;
+      openingSavedPaise?: string;
       targetDate?: string | null;
       linkedAccountId?: number | null;
     }) => (await api.post('/goals', payload)).data.data as Goal,

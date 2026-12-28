@@ -757,7 +757,13 @@ export async function budgetAlerts() {
 function goalStatus(data: Db, goal: GoalDoc) {
     const linked = goal.linkedAccountId ? data.accounts.find((account) => account.id === goal.linkedAccountId) : null;
     const linkedBalance = linked ? accountBalance(data, linked.id) : 0;
-    const saved = linkedBalance + money(goal.manualSavedPaise);
+    const hasBaseline = linked !== null && goal.baselineBalancePaise !== undefined && goal.baselineBalancePaise !== null;
+    const linkedProgress = linked
+        ? hasBaseline
+            ? Math.max(0, linkedBalance - money(goal.baselineBalancePaise!))
+            : linkedBalance
+        : 0;
+    const saved = linkedProgress + money(goal.manualSavedPaise);
     const target = money(goal.targetAmountPaise);
     const remaining = Math.max(0, target - saved);
     const exceedsTarget = target > 0 && saved > target ? saved - target : 0;
@@ -889,14 +895,21 @@ export async function createGoal(body: Record<string, unknown>) {
     return mutate((data) => {
         const linkedAccountId = body.linkedAccountId === undefined || body.linkedAccountId === null ? null : Number(body.linkedAccountId);
         if (linkedAccountId !== null && !data.accounts.some((account) => account.id === linkedAccountId)) throw new ApiError(400, 'Unknown account');
+        const openingRaw = body.openingSavedPaise !== undefined && body.openingSavedPaise !== null && body.openingSavedPaise !== '' ? money(body.openingSavedPaise as string) : 0;
+        const openingSaved = openingRaw > 0 ? openingRaw : 0;
+        const baselineBalancePaise =
+            linkedAccountId !== null && openingSaved > 0
+                ? paise(accountBalance(data, linkedAccountId) - openingSaved)
+                : null;
         const goal: GoalDoc = {
             id: nextKey('goal'),
             name,
             targetAmountPaise: paise(target),
             targetDate: body.targetDate ? String(body.targetDate) : null,
             linkedAccountId,
+            baselineBalancePaise,
             recurringRuleId: null,
-            manualSavedPaise: '0',
+            manualSavedPaise: linkedAccountId !== null ? '0' : paise(openingSaved),
             status: 'ACTIVE',
             notes: body.notes ? String(body.notes) : null,
             createdAt: new Date().toISOString(),

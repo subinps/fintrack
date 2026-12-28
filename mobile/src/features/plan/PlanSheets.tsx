@@ -1826,6 +1826,7 @@ export function GoalFormSheet({
   const [step, setStep] = useState<'form' | 'pickAccount'>('form');
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
+  const [openingSaved, setOpeningSaved] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [linkedAccountId, setLinkedAccountId] = useState<number | null>(null);
   const [shareGoal, setShareGoal] = useState(false);
@@ -1848,6 +1849,7 @@ export function GoalFormSheet({
     } else {
       setName('');
       setTarget('');
+      setOpeningSaved('');
       setTargetDate('');
       setLinkedAccountId(null);
       setShareGoal(false);
@@ -1882,9 +1884,15 @@ export function GoalFormSheet({
       notifyError(`"${invalidEmail}" does not look like a valid email address`);
       return;
     }
+    const openingNum = !goal && openingSaved.trim() ? Number(openingSaved) : 0;
+    if (!goal && openingSaved.trim() && (!Number.isFinite(openingNum) || openingNum < 0)) {
+      notifyError('Opening value must be zero or a positive amount');
+      return;
+    }
     const payload = {
       name: trimmed,
       targetAmountPaise: majorToMinor(target, currency).toString(),
+      ...(!goal && openingNum > 0 ? { openingSavedPaise: majorToMinor(openingSaved, currency).toString() } : {}),
       targetDate: cleanDate ? parseLocalIsoDate(cleanDate).toISOString() : null,
       linkedAccountId,
     };
@@ -1999,6 +2007,24 @@ export function GoalFormSheet({
             amount
             prefix={symbol}
           />
+
+          {!goal ? (
+            <View style={{ gap: 4 }}>
+              <TextField
+                label="Already saved (opening value, optional)"
+                placeholder="0"
+                keyboardType="decimal-pad"
+                value={openingSaved}
+                onChangeText={(text) => setOpeningSaved(sanitizeAmountInput(text))}
+                prefix={symbol}
+              />
+              <Text variant="caption" tone="muted">
+                {linkedAccount
+                  ? `Starts progress at this amount inside ${linkedAccount.name}. New deposits add on top of it.`
+                  : 'Starts your manual goal tracker at this amount without moving any account.'}
+              </Text>
+            </View>
+          ) : null}
 
           <View style={styles.fieldGap}>
             <Text variant="eyebrow" tone="muted">
