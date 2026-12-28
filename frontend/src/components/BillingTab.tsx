@@ -1,15 +1,19 @@
 import { useAuth } from '../context/AuthContext';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  Check,
-  CreditCard,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  RefreshCw,
   AlertTriangle,
+  Bot,
+  Cable,
+  Check,
+  Cloud,
+  CreditCard,
+  Minus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { extractServerError } from '@/lib/server-error';
@@ -33,9 +37,50 @@ function formatDate(iso: string | null | undefined): string | null {
 function providerLabel(provider: string | null | undefined): string {
   if (!provider) return 'None';
   if (provider === 'GOOGLE_PLAY') return 'Google Play';
-  if (provider === 'RAZORPAY') return 'Razorpay (Web)';
+  if (provider === 'RAZORPAY') return 'Razorpay';
   return provider;
 }
+
+const FEATURES = [
+  {
+    icon: Cable,
+    title: 'MCP connectivity',
+    hint: 'Connect Claude, ChatGPT, and 24x7 agents directly to your books.',
+    local: false,
+    featured: true,
+  },
+  {
+    icon: Bot,
+    title: 'Record with your AI Agent',
+    hint: 'Chat to log expenses, scan receipts, and auto-draft entries.',
+    local: false,
+    featured: true,
+  },
+  {
+    icon: Cloud,
+    title: 'Real-time cloud sync',
+    hint: 'Web and Android stay live in sync with encrypted backups.',
+    local: false,
+  },
+  {
+    icon: Users,
+    title: 'Shared goals & splits',
+    hint: 'Save together and split group expenses without double-counting.',
+    local: false,
+  },
+  {
+    icon: Zap,
+    title: '24x7 automations & alerts',
+    hint: 'Scheduled FinScript rules, bill reminders, and email digests.',
+    local: false,
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Double-entry ledger & exports',
+    hint: 'Budgets, goals, reports, and full JSON/CSV/XLSX export.',
+    local: true,
+  },
+] as const;
 
 export function BillingTab() {
   const { user } = useAuth();
@@ -49,6 +94,8 @@ export function BillingTab() {
 
   const priceInr = billing?.priceInr ?? 89;
   const trialDays = billing?.trialDays ?? 30;
+  const trialDaysLeft = billing?.trialDaysLeft ?? 0;
+  const trialProgress = trialDays > 0 ? Math.max(6, Math.min(100, Math.round(((trialDays - trialDaysLeft) / trialDays) * 100))) : 0;
   const trialEndLabel = formatDate(billing?.trialEndsAt);
   const periodEndLabel = formatDate(billing?.currentPeriodEnd);
 
@@ -70,10 +117,7 @@ export function BillingTab() {
           subscription_id: res.subscriptionId,
           name: 'fynd.money',
           description: `fynd Plus (₹${priceInr}/month auto-renew)`,
-          prefill: {
-            name: user?.name ?? undefined,
-            email: user?.email ?? undefined,
-          },
+          prefill: { name: user?.name ?? undefined, email: user?.email ?? undefined },
           theme: { color: '#C8783A' },
           handler: async (response) => {
             try {
@@ -92,11 +136,7 @@ export function BillingTab() {
               toast.error(extractServerError(err, 'Subscription verification failed. Contact support if charged.').message);
             }
           },
-          modal: {
-            ondismiss: () => {
-              toast.info('Subscription checkout cancelled.');
-            },
-          },
+          modal: { ondismiss: () => toast.info('Subscription checkout cancelled.') },
         });
         rzp.on('payment.failed', (failure) => {
           toast.error(failure?.error?.description || 'Subscription payment failed. Please try another method.');
@@ -132,10 +172,7 @@ export function BillingTab() {
         name: 'fynd.money',
         description: 'fynd Plus (30 days)',
         order_id: order.order_id,
-        prefill: {
-          name: user?.name ?? undefined,
-          email: user?.email ?? undefined,
-        },
+        prefill: { name: user?.name ?? undefined, email: user?.email ?? undefined },
         theme: { color: '#C8783A' },
         handler: async (response) => {
           try {
@@ -154,11 +191,7 @@ export function BillingTab() {
             toast.error(extractServerError(err, 'Payment verification failed. Contact support if charged.').message);
           }
         },
-        modal: {
-          ondismiss: () => {
-            toast.info('Payment cancelled.');
-          },
-        },
+        modal: { ondismiss: () => toast.info('Payment cancelled.') },
       });
       rzp.on('payment.failed', (failure) => {
         toast.error(failure?.error?.description || 'Payment failed. Please try another method.');
@@ -183,238 +216,284 @@ export function BillingTab() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      {/* Plan Status Hero */}
-      <Card className="relative overflow-hidden border-border shadow-panel">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl"
-        />
-        <CardHeader className="relative pb-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                Current Plan
-              </p>
-              <CardTitle className="flex items-center gap-2 text-xl font-semibold tracking-[-0.02em]">
-                <Sparkles className="h-5 w-5 text-primary" />
-                {!billing
-                  ? 'Checking plan...'
-                  : !isHostedBilling
-                    ? 'Self-hosted'
-                    : isExempt
-                      ? 'fynd Plus (Exempt)'
-                      : isActive
-                        ? 'fynd Plus Active'
-                        : isTrial
-                          ? 'fynd Plus Trial'
-                          : isPastDue
-                            ? 'Payment Pending'
-                            : 'Trial Ended'}
-              </CardTitle>
-              <CardDescription className="max-w-xl">
-                {!billing || !isHostedBilling
-                  ? 'Self-hosted instances are always free with no trial, paywall, or billing data collected.'
-                  : isExempt
-                    ? 'This account has full exempt access to fynd Plus.'
-                    : isActive
-                      ? `fynd Plus (₹${priceInr}/month) is active.${periodEndLabel ? ` Current period ends ${periodEndLabel}.` : ''} Auto-renews monthly until you cancel.`
-                      : isTrial
-                        ? `Your ${trialDays}-day free trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}${trialEndLabel ? ` (${trialEndLabel})` : ''}. After that, fynd Plus is ₹${priceInr}/month.`
-                        : isPastDue
-                          ? 'Your latest renewal payment is pending. Update your payment method to keep fynd Plus active.'
-                          : `Your ${trialDays}-day free trial has ended. You can still read and export your data anytime, or subscribe to continue syncing.`}
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-2">
-              {billing ? (
-                <Badge
-                  variant={isExpired || isPastDue ? 'destructive' : isTrial ? 'secondary' : 'outline'}
-                  className="px-2.5 py-1 text-xs"
-                >
-                  {!isHostedBilling
-                    ? 'Always free'
-                    : isExempt
-                      ? 'Exempt'
-                      : isActive
-                        ? 'Active'
-                        : isPastDue
-                          ? 'Past due'
-                          : isTrial
-                            ? `${billing.trialDaysLeft}d left`
-                            : 'Expired'}
-                </Badge>
-              ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-8 w-8 p-0"
-                disabled={billingQuery.isFetching}
-                onClick={() => void billingQuery.refetch()}
-                aria-label="Refresh billing status"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${billingQuery.isFetching ? 'animate-spin' : ''}`} />
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-
-        {isHostedBilling && !isExempt ? (
-          <CardContent className="relative space-y-4 border-t border-border/60 pt-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-border bg-surface/60 px-3.5 py-2.5">
-                <p className="text-[11px] text-muted-foreground">Price</p>
-                <p className="mt-0.5 text-sm font-semibold text-foreground">₹{priceInr} / month</p>
-              </div>
-              <div className="rounded-lg border border-border bg-surface/60 px-3.5 py-2.5">
-                <p className="text-[11px] text-muted-foreground">Provider</p>
-                <p className="mt-0.5 text-sm font-semibold text-foreground">{providerLabel(billing?.provider)}</p>
-              </div>
-              <div className="rounded-lg border border-border bg-surface/60 px-3.5 py-2.5">
-                <p className="text-[11px] text-muted-foreground">{isTrial ? 'Trial ends' : 'Period ends'}</p>
-                <p className="mt-0.5 text-sm font-semibold text-foreground">
-                  {isTrial ? (trialEndLabel ?? '-') : (periodEndLabel ?? 'Not active')}
-                </p>
-              </div>
-            </div>
-
-            {isPastDue ? (
-              <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>Your last payment failed or is pending. Retry checkout or update your payment method to avoid losing write access.</span>
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {!isActive ? (
-                billing?.canSubscribeWeb ? (
-                  <Button
-                    disabled={startSubscription.isPending || verifySubscription.isPending}
-                    onClick={() => void handleSubscribeWeb()}
-                  >
-                    <CreditCard className="mr-2 h-4 w-4" />
-                    {startSubscription.isPending
-                      ? 'Opening checkout...'
-                      : verifySubscription.isPending
-                        ? 'Verifying...'
-                        : `Subscribe ₹${priceInr}/mo (Auto-renew)`}
-                  </Button>
-                ) : billing?.canPayOneTimeWeb ? (
-                  <Button
-                    disabled={createOrder.isPending || verifyPayment.isPending}
-                    onClick={() => void handleStandardCheckout()}
-                  >
-                    <CreditCard className="mr-2 h-4 w-4" />
-                    {createOrder.isPending
-                      ? 'Starting checkout...'
-                      : verifyPayment.isPending
-                        ? 'Verifying...'
-                        : `Pay ₹${priceInr} (30 days)`}
-                  </Button>
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    Online checkout is not configured yet on this server.
-                  </span>
-                )
-              ) : billing?.provider === 'RAZORPAY' ? (
-                <Button
-                  variant="outline"
-                  disabled={cancelSubscription.isPending}
-                  onClick={() => void handleCancelSubscription()}
-                >
-                  {cancelSubscription.isPending ? 'Cancelling...' : 'Cancel subscription'}
-                </Button>
-              ) : billing?.provider === 'GOOGLE_PLAY' ? (
-                <span className="text-xs text-muted-foreground">
-                  Managed via Google Play. Cancel anytime in Play Store -&gt; Payments &amp; subscriptions -&gt; Subscriptions.
-                </span>
-              ) : null}
-            </div>
-          </CardContent>
-        ) : null}
-      </Card>
-
-      {/* Plan Comparison */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card className="border-border shadow-panel">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-base font-semibold">
-                <Smartphone className="h-4 w-4 text-muted-foreground" />
-                Local Mode (Android)
-              </CardTitle>
-              <Badge variant="outline">Free forever</Badge>
-            </div>
-            <CardDescription>Encrypted offline ledger stored on your phone.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>Full double-entry ledger, budgets, goals &amp; reports</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>SQLCipher encryption on-device with JSON export</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>No account or payment required</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-primary/40 bg-primary/[0.02] shadow-panel">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-base font-semibold">
-                <Sparkles className="h-4 w-4 text-primary" />
-                fynd Plus
-              </CardTitle>
-              <Badge variant="secondary">₹{priceInr}/month</Badge>
-            </div>
-            <CardDescription>1-month free trial, then auto-renews monthly. Cancel anytime.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>Real-time sync across Web &amp; Android</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>Shared goals, split groups &amp; cloud receipt storage</span>
-            </div>
-            <div className="flex items-start gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>24x7 automations, reminders &amp; MCP AI access</span>
-            </div>
-          </CardContent>
-        </Card>
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            Membership
+          </p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-[-0.025em] text-foreground">
+            Plan &amp; Billing
+          </h2>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={billingQuery.isFetching}
+          onClick={() => void billingQuery.refetch()}
+          className="gap-1.5 text-muted-foreground"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${billingQuery.isFetching ? 'animate-spin' : ''}`} />
+          Refresh status
+        </Button>
       </div>
 
-      {/* Data safety & cancellation policy */}
-      <Card className="border-border shadow-panel">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base font-semibold">
-            <ShieldCheck className="h-4 w-4 text-primary" />
-            Cancellation &amp; data safety
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-xs text-muted-foreground sm:grid-cols-2">
-          <p className="rounded-lg border border-border bg-surface/50 p-3">
-            <strong className="text-foreground">Cancel anytime.</strong> Cancelling stops auto-renewal at the end of your current billing period with no lock-in.
-          </p>
-          <p className="rounded-lg border border-border bg-surface/50 p-3">
-            <strong className="text-foreground">Your data stays yours.</strong> Even after a trial or subscription ends, viewing, JSON/CSV export, and account deletion remain open.
-          </p>
-          <p className="rounded-lg border border-border bg-surface/50 p-3">
-            <strong className="text-foreground">Secure payments.</strong> Web subscriptions are processed by Razorpay; Android subscriptions by Google Play Billing. We never store card or UPI credentials.
-          </p>
-          <p className="rounded-lg border border-border bg-surface/50 p-3">
-            <strong className="text-foreground">Self-hosting is free.</strong> Self-hosted fynd.money instances have no trial, paywall, or billing telemetry.
-          </p>
-        </CardContent>
-      </Card>
+      {/* Main Two-Column Layout */}
+      <div className="grid gap-6 lg:grid-cols-[1.35fr_0.95fr] lg:items-start">
+        {/* Left: Membership Pass + Unlocked Features */}
+        <div className="space-y-5">
+          {/* Signature Membership Pass */}
+          <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/10 via-card to-card p-6 shadow-panel">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-primary/15 blur-3xl"
+            />
+            <div className="relative space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isExpired || isPastDue ? 'bg-destructive' : isTrial ? 'bg-primary' : 'bg-success'
+                    }`}
+                  />
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    {!billing
+                      ? 'Checking plan'
+                      : !isHostedBilling
+                        ? 'Self-hosted instance'
+                        : isExempt
+                          ? 'Exempt access'
+                          : isActive
+                            ? 'fynd Plus'
+                            : isTrial
+                              ? 'fynd Plus Trial'
+                              : isPastDue
+                                ? 'Payment pending'
+                                : 'Read-only mode'}
+                  </span>
+                </div>
+                {billing ? (
+                  <Badge variant={isExpired || isPastDue ? 'destructive' : isTrial ? 'secondary' : 'outline'}>
+                    {!isHostedBilling
+                      ? 'Free forever'
+                      : isExempt
+                        ? 'Exempt'
+                        : isActive
+                          ? 'Active'
+                          : isPastDue
+                            ? 'Past due'
+                            : isTrial
+                              ? `${trialDaysLeft}d left`
+                              : 'Expired'}
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div>
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-mono text-4xl font-bold tracking-[-0.03em] text-foreground">
+                    {!isHostedBilling || isExempt
+                      ? '₹0'
+                      : isTrial
+                        ? `${trialDaysLeft} days`
+                        : `₹${priceInr}`}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {!isHostedBilling || isExempt
+                      ? 'always free'
+                      : isTrial
+                        ? `left of ${trialDays}-day free trial`
+                        : '/ month · cancel anytime'}
+                  </span>
+                </div>
+                <p className="mt-2 max-w-lg text-sm text-muted-foreground">
+                  {!billing || !isHostedBilling
+                    ? 'Self-hosted fynd.money instances have no trial, paywall, or billing data collected.'
+                    : isExempt
+                      ? 'This account has full exempt access to all fynd Plus features.'
+                      : isActive
+                        ? `Auto-renews via ${providerLabel(billing.provider)}${periodEndLabel ? ` on ${periodEndLabel}` : ''}.`
+                        : isTrial
+                          ? `Trial ends ${trialEndLabel ?? `in ${trialDaysLeft} days`}. Every cloud, MCP, and AI Agent feature is unlocked.`
+                          : isPastDue
+                            ? 'Your latest renewal payment is pending. Update your payment method to keep editing.'
+                            : 'Your trial has ended. Reading and JSON/CSV exports remain open; subscribe to continue syncing.'}
+                </p>
+              </div>
+
+              {isTrial ? (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all"
+                    style={{ width: `${trialProgress}%` }}
+                  />
+                </div>
+              ) : null}
+
+              {isPastDue ? (
+                <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>Please complete payment to restore full write access across web and mobile.</span>
+                </div>
+              ) : null}
+
+              {isHostedBilling && !isExempt ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-4">
+                  <div className="flex items-center gap-6 text-xs">
+                    <div>
+                      <p className="text-muted-foreground">Rate</p>
+                      <p className="font-medium text-foreground">₹{priceInr}/mo</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Provider</p>
+                      <p className="font-medium text-foreground">{providerLabel(billing?.provider)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{isTrial ? 'Ends' : 'Renews'}</p>
+                      <p className="font-medium text-foreground">
+                        {isTrial ? (trialEndLabel ?? '-') : (periodEndLabel ?? 'Paused')}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!isActive ? (
+                    billing?.canSubscribeWeb ? (
+                      <Button
+                        disabled={startSubscription.isPending || verifySubscription.isPending}
+                        onClick={() => void handleSubscribeWeb()}
+                      >
+                        <CreditCard className="mr-2 h-4 w-4" />
+                        {startSubscription.isPending
+                          ? 'Opening checkout...'
+                          : verifySubscription.isPending
+                            ? 'Verifying...'
+                            : `Subscribe ₹${priceInr}/mo`}
+                      </Button>
+                    ) : billing?.canPayOneTimeWeb ? (
+                      <Button
+                        disabled={createOrder.isPending || verifyPayment.isPending}
+                        onClick={() => void handleStandardCheckout()}
+                      >
+                        <CreditCard className="mr-2 h-4 w-4" />
+                        {createOrder.isPending
+                          ? 'Starting checkout...'
+                          : verifyPayment.isPending
+                            ? 'Verifying...'
+                            : `Pay ₹${priceInr} (30 days)`}
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Checkout not configured.</span>
+                    )
+                  ) : billing?.provider === 'RAZORPAY' ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={cancelSubscription.isPending}
+                      onClick={() => void handleCancelSubscription()}
+                    >
+                      {cancelSubscription.isPending ? 'Cancelling...' : 'Cancel subscription'}
+                    </Button>
+                  ) : billing?.provider === 'GOOGLE_PLAY' ? (
+                    <span className="text-xs text-muted-foreground">Manage in Google Play Store</span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Unlocked Features List */}
+          <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-panel">
+            <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Sparkles className="h-4 w-4 text-primary" />
+                Included in fynd Plus
+              </span>
+              <span className="text-xs text-muted-foreground">₹{priceInr}/month</span>
+            </div>
+            <div className="divide-y divide-border/60">
+              {FEATURES.filter((f) => !f.local).map((f) => {
+                const Icon = f.icon;
+                return (
+                  <div key={f.title} className="flex items-center gap-3.5 px-5 py-3.5">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        'featured' in f && f.featured
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-surface text-muted-foreground'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium text-foreground">{f.title}</p>
+                        {'featured' in f && f.featured ? (
+                          <span className="rounded-sm bg-primary/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-primary">
+                            Key
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{f.hint}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Local vs Plus Matrix + Guarantees */}
+        <div className="space-y-5">
+          <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-panel">
+            <div className="grid grid-cols-[1fr_52px_52px] items-center border-b border-border/70 bg-surface/50 px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <span>Local vs Plus</span>
+              <span className="text-center">Local</span>
+              <span className="text-center text-primary">Plus</span>
+            </div>
+            <div className="divide-y divide-border/60">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="grid grid-cols-[1fr_52px_52px] items-center px-5 py-3 text-xs">
+                  <span className="truncate font-medium text-foreground">{f.title}</span>
+                  <span className="flex justify-center">
+                    {f.local ? (
+                      <Check className="h-4 w-4 text-success" />
+                    ) : (
+                      <Minus className="h-4 w-4 text-muted-foreground/50" />
+                    )}
+                  </span>
+                  <span className="flex justify-center">
+                    <Check className="h-4 w-4 text-primary" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-2xl border border-border bg-card p-5 text-xs text-muted-foreground shadow-panel">
+            <p className="text-sm font-semibold text-foreground">Guarantees</p>
+            <div className="space-y-2 pt-1">
+              <p className="flex items-start gap-2">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Cancel anytime; auto-renewal stops at the end of your current cycle.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Reading and JSON/CSV/XLSX exports never lock even after expiry.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Processed by Razorpay (web) or Google Play (Android). Zero card storage.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Local Mode on Android and self-hosted servers stay free forever.</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

@@ -21,7 +21,6 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LogOut,
-  Mail,
   Palette,
   Pencil,
   RefreshCw,
@@ -650,176 +649,187 @@ export function ProfileTab({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      {/* Profile Hero Banner */}
-      <div className="relative overflow-hidden rounded-panel border border-border bg-card p-6 shadow-panel">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/10 blur-3xl"
-        />
-        <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-4 sm:items-center sm:gap-5">
-            <Avatar className="h-16 w-16 shrink-0 border-2 border-primary/30 bg-primary-soft shadow-xs">
-              <AvatarFallback className="bg-primary-soft font-mono text-lg font-semibold text-primary-strong">
-                {getInitials(user.name)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate text-xl font-semibold tracking-[-0.02em] text-foreground">
-                  {user.name || 'User'}
-                </h2>
-                <Dialog open={editNameOpen} onOpenChange={setEditNameOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-9 gap-1.5 rounded-full px-3 text-xs text-muted-foreground hover:text-primary"
-                      onClick={() => setEditName(user.name || '')}
-                      aria-label="Edit display name"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      Edit
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Edit display name</DialogTitle>
-                      <DialogDescription>This name appears on your dashboard and shared groups.</DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleUpdateProfile} className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="name">Display Name</Label>
-                        <Input
-                          id="name"
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          placeholder="e.g. Subin P S"
-                          required
-                          autoFocus
-                        />
-                      </div>
-                      <DialogFooter>
-                        <Button type="button" variant="ghost" onClick={() => setEditNameOpen(false)}>
-                          Cancel
-                        </Button>
-                        <Button type="submit" disabled={updateProfileLoading}>
-                          {updateProfileLoading ? 'Saving...' : 'Save changes'}
-                        </Button>
-                      </DialogFooter>
-                    </form>
-                  </DialogContent>
-                </Dialog>
-              </div>
-
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Mail className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{user.email}</span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Badge variant="outline" className="border-success/30 bg-success/10 px-2.5 py-0.5 text-success">
-                  <CheckCircle2 className="mr-1 h-3 w-3" />
-                  Verified
-                </Badge>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('workspace')}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border bg-surface px-3 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                >
-                  <LayoutGrid className="h-3 w-3 text-primary" />
-                  {countEnabledWebModules(workspacePrefs)}/{WEB_MODULES_META.length} modules
-                </button>
-                <button
-                  type="button"
-                  onClick={() => togglePrivacy(!privacyMode)}
-                  className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 py-0.5 text-xs font-medium transition-colors ${
-                    privacyMode
-                      ? 'border-primary/40 bg-primary-soft text-primary-strong'
-                      : 'border-border bg-surface text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {privacyMode ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                  {privacyMode ? 'Balances hidden' : 'Privacy mode'}
-                </button>
-                {googleConnected && (
-                  <Badge variant="outline" className="border-primary/30 bg-primary/5 px-2.5 py-0.5 text-primary">
-                    Google Linked
-                  </Badge>
-                )}
-                {!hasPassword && (
-                  <Badge variant="outline" className="border-warning/30 bg-warning/10 px-2.5 py-0.5 text-warning">
-                    No password set
-                  </Badge>
-                )}
-                {joinedLabel && (
-                  <span className="text-xs text-muted-foreground">Member since {joinedLabel}</span>
-                )}
-              </div>
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Clean Inline Profile Header (Linear / Stripe style) */}
+      <div className="flex flex-col gap-4 border-b border-border/80 pb-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar className="h-12 w-12 shrink-0 border border-primary/30 bg-primary-soft">
+            <AvatarFallback className="bg-primary-soft font-mono text-sm font-semibold text-primary-strong">
+              {getInitials(user.name)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-lg font-semibold tracking-[-0.02em] text-foreground">
+                {user.name || 'User'}
+              </h2>
+              <Dialog open={editNameOpen} onOpenChange={setEditNameOpen}>
+                <DialogTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => setEditName(user.name || '')}
+                    aria-label="Edit display name"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Edit display name</DialogTitle>
+                    <DialogDescription>This name appears on your dashboard and shared groups.</DialogDescription>
+                  </DialogHeader>
+                  <form onSubmit={handleUpdateProfile} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="name">Display Name</Label>
+                      <Input
+                        id="name"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="e.g. Subin P S"
+                        required
+                        autoFocus
+                      />
+                    </div>
+                    <DialogFooter>
+                      <Button type="button" variant="ghost" onClick={() => setEditNameOpen(false)}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" disabled={updateProfileLoading}>
+                        {updateProfileLoading ? 'Saving...' : 'Save changes'}
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                </DialogContent>
+              </Dialog>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+              <span className="truncate">{user.email}</span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-success">
+                <CheckCircle2 className="h-3 w-3" />
+                Verified
+              </span>
+              {joinedLabel ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Since {joinedLabel}</span>
+                </>
+              ) : null}
+              {sessions && !sessionsError ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('account')}
+                    className="hover:text-foreground"
+                  >
+                    {sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}
+                  </button>
+                </>
+              ) : null}
             </div>
           </div>
+        </div>
 
-          {/* Quick Actions & Summary */}
-          <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={handleExport}
-                disabled={exporting}
-              >
-                {exporting ? <SparkBars size="xs" bars={3} /> : <Download className="h-3.5 w-3.5" />}
-                Backup
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 text-muted-foreground hover:text-foreground"
-                onClick={() => void logout()}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Log out
-              </Button>
-            </div>
-            {sessions && !sessionsError && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('account')}
-                className="inline-flex min-h-9 items-center text-xs text-muted-foreground transition-colors hover:text-primary"
-              >
-                {sessions.length} active {sessions.length === 1 ? 'session' : 'sessions'}
-              </button>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={() => togglePrivacy(!privacyMode)}
+          >
+            {privacyMode ? <EyeOff className="h-3.5 w-3.5 text-primary" /> : <Eye className="h-3.5 w-3.5" />}
+            {privacyMode ? 'Hidden' : 'Privacy'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            {exporting ? <SparkBars size="xs" bars={3} /> : <Download className="h-3.5 w-3.5" />}
+            Backup
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => void logout()}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign out
+          </Button>
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
+      {/* Two-column Settings Workspace */}
       <div ref={sectionTabsRef}>
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as 'workspace' | 'appearance' | 'account' | 'data')}
-        className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start"
+        className="grid gap-6 lg:grid-cols-[224px_minmax(0,1fr)] lg:items-start"
       >
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4 lg:sticky lg:top-[calc(var(--ft-topbar-offset)+var(--ft-topbar-height)+0.75rem)] lg:grid-cols-1 lg:p-1.5">
-          <TabsTrigger value="workspace" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
-            <SlidersHorizontal className="h-4 w-4 shrink-0" />
-            <span>Workspace</span>
-          </TabsTrigger>
-          <TabsTrigger value="appearance" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
-            <Palette className="h-4 w-4 shrink-0" />
-            <span>Appearance</span>
-          </TabsTrigger>
-          <TabsTrigger value="account" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
-            <Shield className="h-4 w-4 shrink-0" />
-            <span>Account</span>
-          </TabsTrigger>
-          <TabsTrigger value="data" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
-            <Database className="h-4 w-4 shrink-0" />
-            <span>Data &amp; Safety</span>
-          </TabsTrigger>
-        </TabsList>
+        <div className="space-y-3 lg:sticky lg:top-[calc(var(--ft-topbar-offset)+var(--ft-topbar-height)+0.75rem)]">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 sm:grid-cols-4 lg:grid-cols-1 lg:gap-0.5 lg:p-1.5">
+            <TabsTrigger value="workspace" className="gap-2 rounded-lg py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+              <SlidersHorizontal className="h-4 w-4 shrink-0" />
+              <span>Workspace</span>
+            </TabsTrigger>
+            <TabsTrigger value="appearance" className="gap-2 rounded-lg py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+              <Palette className="h-4 w-4 shrink-0" />
+              <span>Appearance</span>
+            </TabsTrigger>
+            <TabsTrigger value="account" className="gap-2 rounded-lg py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+              <Shield className="h-4 w-4 shrink-0" />
+              <span>Account</span>
+            </TabsTrigger>
+            <TabsTrigger value="data" className="gap-2 rounded-lg py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+              <Database className="h-4 w-4 shrink-0" />
+              <span>Data &amp; Safety</span>
+            </TabsTrigger>
+          </TabsList>
+
+          {onOpenBilling && billing ? (
+            <button
+              type="button"
+              onClick={onOpenBilling}
+              className="hidden w-full flex-col gap-1 rounded-xl border border-primary/25 bg-primary/[0.04] p-3 text-left transition-colors hover:border-primary/45 hover:bg-primary/[0.08] lg:flex"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  {!billing.billingEnabled ? 'Self-hosted' : 'fynd Plus'}
+                </span>
+                <span className="font-mono text-[10px] font-semibold uppercase text-primary">
+                  {!billing.billingEnabled
+                    ? 'Free'
+                    : billing.status === 'ACTIVE'
+                      ? 'Active'
+                      : billing.status === 'TRIAL'
+                        ? `${billing.trialDaysLeft}d`
+                        : billing.status === 'EXEMPT'
+                          ? 'Exempt'
+                          : 'Action'}
+                </span>
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Open Billing &amp; Plan -&gt;
+              </span>
+            </button>
+          ) : null}
+
+          <div className="hidden items-center justify-between px-2 text-[11px] text-muted-foreground lg:flex">
+            <span>Active modules</span>
+            <span className="font-mono font-medium text-foreground">
+              {countEnabledWebModules(workspacePrefs)}/{WEB_MODULES_META.length}
+            </span>
+          </div>
+        </div>
         <div className="min-w-0 space-y-5">
 
         {/* TAB 0: WORKSPACE & MODULES */}
