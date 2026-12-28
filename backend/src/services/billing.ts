@@ -390,7 +390,8 @@ async function getGooglePlayAccessToken(serviceAccountJson: string): Promise<str
         }),
     ).toString('base64url');
     const unsigned = `${header}.${claim}`;
-    const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key, 'base64url');
+    const privateKey = sa.private_key.includes('\\n') ? sa.private_key.replace(/\\n/g, '\n') : sa.private_key;
+    const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(privateKey, 'base64url');
     const assertion = `${unsigned}.${signature}`;
 
     const res = await fetch(tokenUri, {

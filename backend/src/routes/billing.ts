@@ -180,6 +180,7 @@ router.post('/google-play/verify', authenticateToken, async (req: AuthRequest, r
         });
     } catch (error) {
         const msg = error instanceof Error ? error.message : 'Google Play verification failed';
+        console.warn('[billing] google-play verify failed:', msg);
         return res.status(400).json({ error: msg, code: 'GOOGLE_PLAY_VERIFY_FAILED' });
     }
 });

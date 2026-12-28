@@ -126,6 +126,14 @@ export async function openGooglePlaySubscriptions(): Promise<boolean> {
   }
 }
 
+function extractPlayVerifyError(err: unknown, fallback: string): string {
+  const serverMsg = (err as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
+  if (typeof serverMsg === 'string' && serverMsg.trim()) {
+    return serverMsg.trim();
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 export async function subscribeWithGooglePlay(): Promise<{
   ok: boolean;
   cancelled?: boolean;
@@ -181,7 +189,7 @@ export async function subscribeWithGooglePlay(): Promise<{
     if (isUserCancelledError(err)) {
       return { ok: false, cancelled: true, message: 'Purchase cancelled.' };
     }
-    const msg = err instanceof Error ? err.message : 'Google Play purchase failed.';
+    const msg = extractPlayVerifyError(err, 'Google Play purchase failed.');
     return { ok: false, message: msg };
   } finally {
     await iap.endConnection().catch(() => undefined);
@@ -223,7 +231,7 @@ export async function restoreGooglePlayPurchases(): Promise<{
     }
     return { ok: false, message: 'Subscription found, but it is no longer active.' };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Could not restore purchases.';
+    const msg = extractPlayVerifyError(err, 'Could not restore purchases.');
     return { ok: false, message: msg };
   } finally {
     await iap.endConnection().catch(() => undefined);
