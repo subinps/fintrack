@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import Razorpay from 'razorpay';
 import { prisma } from '../lib/prisma';
 
 export type SubscriptionState = 'SELF_HOSTED' | 'EXEMPT' | 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'EXPIRED';
@@ -28,6 +29,7 @@ export interface BillingStatus {
     provider: string | null;
     razorpayConfigured: boolean;
     canSubscribeWeb: boolean;
+    canPayOneTimeWeb: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,6 +61,10 @@ export function isRazorpayConfigured(): boolean {
     );
 }
 
+export function isRazorpayOrderConfigured(): boolean {
+    return Boolean(process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim());
+}
+
 /**
  * Pure entitlement evaluation shared by middleware, API status, and tests.
  * Existing users without `trialEndsAt` receive a graceful window ending at
@@ -68,6 +74,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
     const priceInr = getCloudPriceInr();
     const trialDays = getTrialDays();
     const razorpayConfigured = isRazorpayConfigured();
+    const canPayOneTimeWeb = isRazorpayOrderConfigured();
 
     if (!isBillingEnabled()) {
         return {
@@ -82,6 +89,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
             provider: null,
             razorpayConfigured: false,
             canSubscribeWeb: false,
+            canPayOneTimeWeb: false,
         };
     }
 
@@ -98,6 +106,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
             provider: user.subscriptionProvider ?? 'MANUAL',
             razorpayConfigured,
             canSubscribeWeb: false,
+            canPayOneTimeWeb: false,
         };
     }
 
@@ -115,6 +124,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
             provider: user.subscriptionProvider ?? null,
             razorpayConfigured,
             canSubscribeWeb: false,
+            canPayOneTimeWeb: false,
         };
     }
 
@@ -131,6 +141,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
             provider: user.subscriptionProvider ?? null,
             razorpayConfigured,
             canSubscribeWeb: razorpayConfigured,
+            canPayOneTimeWeb,
         };
     }
 
@@ -151,6 +162,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
             provider: null,
             razorpayConfigured,
             canSubscribeWeb: razorpayConfigured,
+            canPayOneTimeWeb,
         };
     }
 
@@ -166,6 +178,7 @@ export function computeBillingStatus(user: BillingUserFields, now: Date = new Da
         provider: user.subscriptionProvider ?? null,
         razorpayConfigured,
         canSubscribeWeb: razorpayConfigured,
+        canPayOneTimeWeb,
     };
 }
 
@@ -220,6 +233,58 @@ export function verifyRazorpaySignature(rawBody: string | Buffer, signature: str
     const b = Buffer.from(signature, 'utf8');
     if (a.length !== b.length) return false;
     return crypto.timingSafeEqual(a, b);
+}
+
+/** Constant-time HMAC-SHA256 verification for Razorpay Standard Checkout orders. */
+export function verifyRazorpayOrderSignature(
+    orderId: string | undefined,
+    paymentId: string | undefined,
+    signature: string | undefined,
+    secret: string,
+): boolean {
+    if (!orderId || !paymentId || !signature || !secret) return false;
+    const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`${orderId}|${paymentId}`)
+        .digest('hex');
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signature, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+/** Create a Razorpay Standard Checkout order using the official SDK. */
+export async function createRazorpayOrder(params: {
+    amount: number;
+    currency?: string;
+    receipt?: string;
+    notes?: Record<string, string>;
+}) {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+    if (!keyId || !keySecret) {
+        throw new Error('RAZORPAY_NOT_CONFIGURED');
+    }
+    const amount = Math.round(Number(params.amount));
+    if (!Number.isFinite(amount) || amount < 100) {
+        throw new Error('MIN_AMOUNT_100_PAISE');
+    }
+    const currency = (params.currency || 'INR').toUpperCase();
+    const receipt = (params.receipt || `fynd_${Date.now()}`).slice(0, 40);
+
+    const client = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    const order = await client.orders.create({
+        amount,
+        currency,
+        receipt,
+        ...(params.notes ? { notes: params.notes } : {}),
+    });
+    return {
+        order_id: order.id,
+        amount: Number(order.amount),
+        currency: order.currency,
+        key_id: keyId,
+    };
 }
 
 /** Create a Razorpay Subscription via REST API (zero extra npm dependency). */

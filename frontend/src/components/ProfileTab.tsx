@@ -42,8 +42,11 @@ import { extractServerError } from '@/lib/server-error';
 import {
   useBillingStatus,
   useCancelRazorpaySubscription,
+  useCreateRazorpayOrder,
   useStartRazorpaySubscription,
+  useVerifyRazorpayPayment,
 } from '@/hooks/useBilling';
+import { loadRazorpayCheckoutScript } from '@/lib/razorpay';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
 import {
   PRIVACY_CHANGED_EVENT,
@@ -500,7 +503,59 @@ export function ProfileTab({
   const billingQuery = useBillingStatus(Boolean(user));
   const startSubscription = useStartRazorpaySubscription();
   const cancelSubscription = useCancelRazorpaySubscription();
+  const createOrder = useCreateRazorpayOrder();
+  const verifyPayment = useVerifyRazorpayPayment();
   const billing = billingQuery.data;
+
+  const handleStandardCheckout = async () => {
+    try {
+      const loaded = await loadRazorpayCheckoutScript();
+      if (!loaded || !window.Razorpay) {
+        toast.error('Could not load Razorpay checkout. Check your connection and try again.');
+        return;
+      }
+      const amountPaise = (billing?.priceInr ?? 89) * 100;
+      const order = await createOrder.mutateAsync({ amount: amountPaise, currency: 'INR' });
+      const key = import.meta.env.VITE_RAZORPAY_KEY_ID || order.key_id;
+      const rzp = new window.Razorpay({
+        key,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'fynd.money',
+        description: 'Cloud Mode (30 days)',
+        order_id: order.order_id,
+        prefill: {
+          name: user?.name ?? undefined,
+          email: user?.email ?? undefined,
+        },
+        theme: { color: '#C8783A' },
+        handler: async (response) => {
+          try {
+            await verifyPayment.mutateAsync({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            toast.success('Payment verified! Cloud Mode is active for 30 days.');
+            void billingQuery.refetch();
+          } catch (err) {
+            toast.error(extractServerError(err, 'Payment verification failed. Contact support if charged.').message);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            toast.info('Payment cancelled.');
+          },
+        },
+      });
+      rzp.on('payment.failed', (failure) => {
+        toast.error(failure?.error?.description || 'Payment failed. Please try another method.');
+      });
+      rzp.open();
+    } catch (error) {
+      toast.error(extractServerError(error, 'Could not start checkout').message);
+    }
+  };
 
   const handleSubscribeWeb = async () => {
     try {
@@ -1055,7 +1110,19 @@ export function ProfileTab({
             {billing?.billingEnabled && billing.status !== 'EXEMPT' ? (
               <CardContent className="flex flex-wrap items-center gap-2">
                 {billing.status !== 'ACTIVE' ? (
-                  billing.canSubscribeWeb ? (
+                  billing.canPayOneTimeWeb ? (
+                    <Button
+                      size="sm"
+                      disabled={createOrder.isPending || verifyPayment.isPending}
+                      onClick={() => void handleStandardCheckout()}
+                    >
+                      {createOrder.isPending
+                        ? 'Starting checkout...'
+                        : verifyPayment.isPending
+                          ? 'Verifying...'
+                          : `Pay ₹${billing.priceInr} (30 days)`}
+                    </Button>
+                  ) : billing.canSubscribeWeb ? (
                     <Button
                       size="sm"
                       disabled={startSubscription.isPending}

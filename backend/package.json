@@ -46,6 +46,7 @@
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "prisma": "^5.10.2",
+    "razorpay": "^2.9.9",
     "rrule": "^2.8.1",
     "yahoo-finance2": "^4.0.6",
     "zod": "^4.6.7"

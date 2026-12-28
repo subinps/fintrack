@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
     computeBillingStatus,
+    createRazorpayOrder,
     isBillingEnabled,
     isPaywallExemptPath,
+    verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
 } from '../src/services/billing';
 
@@ -116,5 +118,20 @@ describe('Cloud Mode billing (env-gated so self-hosted has zero paywall)', () =>
         assert.equal(verifyRazorpaySignature(body, validSig, secret), true);
         assert.equal(verifyRazorpaySignature(body, 'deadbeef', secret), false);
         assert.equal(verifyRazorpaySignature(body, undefined, secret), false);
+    });
+
+    it('verifies Razorpay Standard Checkout order signatures and rejects amounts below 100 paise', async () => {
+        const orderId = 'order_test_123';
+        const paymentId = 'pay_test_456';
+        const secret = 'test_secret_xyz';
+        const validSig = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
+        assert.equal(verifyRazorpayOrderSignature(orderId, paymentId, validSig, secret), true);
+        assert.equal(verifyRazorpayOrderSignature(orderId, paymentId, 'bad_sig', secret), false);
+        assert.equal(verifyRazorpayOrderSignature('', paymentId, validSig, secret), false);
+        assert.equal(verifyRazorpayOrderSignature(orderId, '', validSig, secret), false);
+
+        process.env.RAZORPAY_KEY_ID = 'rzp_test_dummy';
+        process.env.RAZORPAY_KEY_SECRET = 'dummy_secret';
+        await assert.rejects(() => createRazorpayOrder({ amount: 50 }), /MIN_AMOUNT_100_PAISE/);
     });
 });

@@ -4,10 +4,14 @@ import { prisma } from '../lib/prisma';
 import { authenticateToken, type AuthRequest } from '../middleware/auth';
 import {
     cancelRazorpaySubscription,
+    createRazorpayOrder,
     createRazorpaySubscription,
+    getCloudPriceInr,
     getUserBillingStatus,
     isBillingEnabled,
     isRazorpayConfigured,
+    isRazorpayOrderConfigured,
+    verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
 } from '../services/billing';
 
@@ -16,6 +20,85 @@ const router = createAsyncRouter();
 router.get('/status', authenticateToken, async (req: AuthRequest, res) => {
     const status = await getUserBillingStatus(req.user!.id);
     res.json({ data: status });
+});
+
+/**
+ * Standard Checkout Step 1: Create a Razorpay Order.
+ * Minimum amount is 100 paise. Defaults to Cloud Mode price (8900 paise = Rs 89).
+ */
+router.post('/razorpay/create-order', authenticateToken, async (req: AuthRequest, res) => {
+    if (!isRazorpayOrderConfigured()) {
+        return res.status(401).json({ error: 'Razorpay credentials are not configured on this server.', code: 'RAZORPAY_NOT_CONFIGURED' });
+    }
+    const rawAmount = req.body?.amount;
+    const amount = rawAmount === undefined || rawAmount === null ? getCloudPriceInr() * 100 : Math.round(Number(rawAmount));
+    if (!Number.isFinite(amount) || amount < 100) {
+        return res.status(400).json({ error: 'Amount must be at least 100 paise.', code: 'INVALID_AMOUNT' });
+    }
+    const currency = typeof req.body?.currency === 'string' && req.body.currency.trim() ? req.body.currency.trim().toUpperCase() : 'INR';
+    const receipt = typeof req.body?.receipt === 'string' && req.body.receipt.trim()
+        ? req.body.receipt.trim()
+        : `fynd_${req.user!.id.slice(0, 8)}_${Date.now()}`;
+
+    try {
+        const order = await createRazorpayOrder({
+            amount,
+            currency,
+            receipt,
+            notes: { userId: req.user!.id, email: req.user!.email },
+        });
+        return res.json(order);
+    } catch (error) {
+        const statusCode = (error as { statusCode?: number })?.statusCode;
+        if (statusCode === 401) {
+            return res.status(401).json({ error: 'Razorpay authentication failed. Check API keys.', code: 'RAZORPAY_AUTH_FAILED' });
+        }
+        const msg =
+            (error as { error?: { description?: string } })?.error?.description ??
+            (error instanceof Error ? error.message : 'Could not create Razorpay order');
+        return res.status(500).json({ error: msg, code: 'RAZORPAY_ORDER_FAILED' });
+    }
+});
+
+/**
+ * Standard Checkout Step 3: Verify payment signature HMAC-SHA256(order_id|payment_id, KEY_SECRET).
+ * Marks Cloud Mode ACTIVE for 30 days only if the signature matches.
+ */
+router.post('/razorpay/verify-payment', authenticateToken, async (req: AuthRequest, res) => {
+    const orderId = typeof req.body?.razorpay_order_id === 'string' ? req.body.razorpay_order_id.trim() : '';
+    const paymentId = typeof req.body?.razorpay_payment_id === 'string' ? req.body.razorpay_payment_id.trim() : '';
+    const signature = typeof req.body?.razorpay_signature === 'string' ? req.body.razorpay_signature.trim() : '';
+    if (!orderId || !paymentId || !signature) {
+        return res.status(400).json({
+            error: 'razorpay_order_id, razorpay_payment_id, and razorpay_signature are required.',
+            code: 'MISSING_FIELDS',
+        });
+    }
+    const secret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? '';
+    if (!secret) {
+        return res.status(401).json({ error: 'Razorpay secret is not configured on this server.', code: 'RAZORPAY_NOT_CONFIGURED' });
+    }
+    const valid = verifyRazorpayOrderSignature(orderId, paymentId, signature, secret);
+    if (!valid) {
+        return res.status(400).json({ error: 'Invalid payment signature. Payment was not verified.', code: 'INVALID_SIGNATURE' });
+    }
+
+    const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await prisma.user.update({
+        where: { id: req.user!.id },
+        data: {
+            subscriptionStatus: 'ACTIVE',
+            subscriptionProvider: 'RAZORPAY',
+            subscriptionCurrentPeriodEnd: periodEnd,
+        },
+    });
+    return res.json({
+        verified: true,
+        paymentId,
+        orderId,
+        subscriptionStatus: 'ACTIVE',
+        currentPeriodEnd: periodEnd.toISOString(),
+    });
 });
 
 router.post('/razorpay/subscribe', authenticateToken, async (req: AuthRequest, res) => {

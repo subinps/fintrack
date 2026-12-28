@@ -15,6 +15,7 @@ export interface BillingStatus {
   provider: string | null;
   razorpayConfigured: boolean;
   canSubscribeWeb: boolean;
+  canPayOneTimeWeb?: boolean;
 }
 
 export function useBillingStatus(enabled = true) {
@@ -44,6 +45,35 @@ export function useCancelRazorpaySubscription() {
         subscriptionId: string;
         status: string;
         cancelAtCycleEnd: boolean;
+      },
+  });
+}
+
+export function useCreateRazorpayOrder() {
+  return useMutation({
+    mutationFn: async (payload: { amount: number; currency?: string; receipt?: string }) =>
+      (await api.post('/billing/razorpay/create-order', payload)).data as {
+        order_id: string;
+        amount: number;
+        currency: string;
+        key_id: string;
+      },
+  });
+}
+
+export function useVerifyRazorpayPayment() {
+  return useMutation({
+    mutationFn: async (payload: {
+      razorpay_order_id: string;
+      razorpay_payment_id: string;
+      razorpay_signature: string;
+    }) =>
+      (await api.post('/billing/razorpay/verify-payment', payload)).data as {
+        verified: boolean;
+        paymentId: string;
+        orderId: string;
+        subscriptionStatus: string;
+        currentPeriodEnd: string;
       },
   });
 }
