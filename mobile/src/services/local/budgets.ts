@@ -927,6 +927,17 @@ export async function updateGoal(id: string, body: Record<string, unknown>) {
         if (body.targetAmountPaise !== undefined) goal.targetAmountPaise = paise(body.targetAmountPaise as string);
         if (body.targetDate !== undefined) goal.targetDate = body.targetDate ? String(body.targetDate) : null;
         if (body.linkedAccountId !== undefined) goal.linkedAccountId = body.linkedAccountId === null ? null : Number(body.linkedAccountId);
+        if (body.openingSavedPaise !== undefined) {
+            const openingRaw = body.openingSavedPaise === null || body.openingSavedPaise === '' ? 0 : money(body.openingSavedPaise as string);
+            const openingSaved = openingRaw > 0 ? openingRaw : 0;
+            if (goal.linkedAccountId !== null) {
+                goal.baselineBalancePaise = paise(accountBalance(data, goal.linkedAccountId) - openingSaved);
+                goal.manualSavedPaise = '0';
+            } else {
+                goal.baselineBalancePaise = null;
+                goal.manualSavedPaise = paise(openingSaved);
+            }
+        }
         if (body.notes !== undefined) goal.notes = body.notes ? String(body.notes) : null;
         return goalStatus(data, goal);
     });

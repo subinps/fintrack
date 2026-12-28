@@ -1844,6 +1844,7 @@ export function GoalFormSheet({
     if (goal) {
       setName(goal.name);
       setTarget(cleanDecimal(goal.targetAmount, currency));
+      setOpeningSaved(cleanDecimal(goal.progressPaise ?? goal.savedPaise ?? '0', currency));
       setTargetDate(goal.targetDate ? goal.targetDate.slice(0, 10) : '');
       setLinkedAccountId(goal.linkedAccountId ?? null);
     } else {
@@ -1884,15 +1885,17 @@ export function GoalFormSheet({
       notifyError(`"${invalidEmail}" does not look like a valid email address`);
       return;
     }
-    const openingNum = !goal && openingSaved.trim() ? Number(openingSaved) : 0;
-    if (!goal && openingSaved.trim() && (!Number.isFinite(openingNum) || openingNum < 0)) {
+    const openingNum = openingSaved.trim() ? Number(openingSaved) : 0;
+    if (openingSaved.trim() && (!Number.isFinite(openingNum) || openingNum < 0)) {
       notifyError('Opening value must be zero or a positive amount');
       return;
     }
+    const initialSavedStr = goal ? cleanDecimal(goal.progressPaise ?? goal.savedPaise ?? '0', currency) : '';
+    const openingChanged = !goal ? openingNum > 0 : openingSaved.trim() !== initialSavedStr;
     const payload = {
       name: trimmed,
       targetAmountPaise: majorToMinor(target, currency).toString(),
-      ...(!goal && openingNum > 0 ? { openingSavedPaise: majorToMinor(openingSaved, currency).toString() } : {}),
+      ...(openingChanged ? { openingSavedPaise: openingSaved.trim() ? majorToMinor(openingSaved, currency).toString() : '0' } : {}),
       targetDate: cleanDate ? parseLocalIsoDate(cleanDate).toISOString() : null,
       linkedAccountId,
     };
@@ -2008,23 +2011,23 @@ export function GoalFormSheet({
             prefix={symbol}
           />
 
-          {!goal ? (
-            <View style={{ gap: 4 }}>
-              <TextField
-                label="Already saved (opening value, optional)"
-                placeholder="0"
-                keyboardType="decimal-pad"
-                value={openingSaved}
-                onChangeText={(text) => setOpeningSaved(sanitizeAmountInput(text))}
-                prefix={symbol}
-              />
-              <Text variant="caption" tone="muted">
-                {linkedAccount
-                  ? `Starts progress at this amount inside ${linkedAccount.name}. New deposits add on top of it.`
-                  : 'Starts your manual goal tracker at this amount without moving any account.'}
-              </Text>
-            </View>
-          ) : null}
+          <View style={{ gap: 4 }}>
+            <TextField
+              label={goal ? 'Saved so far / opening value' : 'Already saved (opening value, optional)'}
+              placeholder="0"
+              keyboardType="decimal-pad"
+              value={openingSaved}
+              onChangeText={(text) => setOpeningSaved(sanitizeAmountInput(text))}
+              prefix={symbol}
+            />
+            <Text variant="caption" tone="muted">
+              {linkedAccount
+                ? goal
+                  ? `Changing this resets the goal baseline inside ${linkedAccount.name} so progress matches this amount.`
+                  : `Starts progress at this amount inside ${linkedAccount.name}. New deposits add on top of it.`
+                : 'Sets your manual goal tracker balance without moving any account.'}
+            </Text>
+          </View>
 
           <View style={styles.fieldGap}>
             <Text variant="eyebrow" tone="muted">

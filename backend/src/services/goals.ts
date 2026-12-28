@@ -491,6 +491,7 @@ export async function createGoal(userId: string, input: GoalInput): Promise<Goal
 export interface GoalPatch {
     name?: string;
     targetAmountPaise?: bigint;
+    openingSavedPaise?: bigint | null;
     targetDate?: Date | null;
     linkedAccountId?: number | null;
     notes?: string | null;
@@ -500,8 +501,16 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
     const goal = await findOwnedGoal(userId, id);
     await assertLinkedAccount(userId, patch.linkedAccountId);
     await assertAccountNotShared(userId, patch.linkedAccountId, goal.id);
+    const nextLinkedId = patch.linkedAccountId === undefined ? goal.linkedAccountId : patch.linkedAccountId;
     const relinking = patch.linkedAccountId !== undefined && patch.linkedAccountId !== goal.linkedAccountId;
-    const baseline = relinking && patch.linkedAccountId ? await accountBalance(patch.linkedAccountId) : undefined;
+    const hasOpeningUpdate = patch.openingSavedPaise !== undefined;
+    const openingSaved = patch.openingSavedPaise && patch.openingSavedPaise > 0n ? patch.openingSavedPaise : 0n;
+    const shouldRecomputeBaseline = (relinking || hasOpeningUpdate) && nextLinkedId != null;
+    const baseline = shouldRecomputeBaseline
+        ? (await accountBalance(nextLinkedId!)) - (hasOpeningUpdate ? openingSaved : 0n)
+        : relinking
+          ? null
+          : undefined;
     const updated = await prisma.goal.update({
         where: { id: goal.id },
         data: {
@@ -509,7 +518,8 @@ export async function updateGoal(userId: string, id: string, patch: GoalPatch): 
             targetAmount: patch.targetAmountPaise ?? undefined,
             targetDate: patch.targetDate === undefined ? undefined : patch.targetDate ? startOfUtcDay(patch.targetDate) : null,
             linkedAccountId: patch.linkedAccountId === undefined ? undefined : patch.linkedAccountId,
-            ...(relinking ? { baselineBalancePaise: baseline ?? null, baselineAt: baseline != null ? new Date() : null } : {}),
+            ...(baseline !== undefined ? { baselineBalancePaise: baseline, baselineAt: baseline != null ? new Date() : null } : {}),
+            ...(hasOpeningUpdate && !nextLinkedId ? { savedPaise: openingSaved } : {}),
             notes: patch.notes === undefined ? undefined : patch.notes,
         },
     });

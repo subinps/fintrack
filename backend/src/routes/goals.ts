@@ -98,6 +98,7 @@ router.patch('/:id', writeLimiter, async (req: AuthRequest, res) => {
         const goal = await updateGoal(req.user!.id, req.params.id, {
             name: parsed.data.name,
             targetAmountPaise: parsed.data.targetAmountPaise ? BigInt(parsed.data.targetAmountPaise) : undefined,
+            openingSavedPaise: parsed.data.openingSavedPaise === undefined ? undefined : parsed.data.openingSavedPaise ? BigInt(parsed.data.openingSavedPaise) : 0n,
             targetDate: parsed.data.targetDate === undefined ? undefined : parsed.data.targetDate ? new Date(parsed.data.targetDate) : null,
             linkedAccountId: parsed.data.linkedAccountId,
             notes: parsed.data.notes,

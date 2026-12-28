@@ -111,7 +111,8 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   const editing = Boolean(goal);
   const [name, setName] = useState(goal?.name ?? '');
   const [target, setTarget] = useState(goal ? String(Math.round(Number(goal.targetAmount) / 100)) : '');
-  const [openingSaved, setOpeningSaved] = useState('');
+  const initialSavedRupees = goal ? String(Math.round(Number(goal.progressPaise ?? goal.savedPaise ?? '0') / 100)) : '';
+  const [openingSaved, setOpeningSaved] = useState(initialSavedRupees);
   const [targetDate, setTargetDate] = useState(goal?.targetDate ? goal.targetDate.slice(0, 10) : '');
   const [accountId, setAccountId] = useState(goal?.linkedAccountId ? String(goal.linkedAccountId) : 'none');
   const [shareGoal, setShareGoal] = useState(false);
@@ -126,12 +127,17 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
     const parsedTarget = parseRupeesToPaiseDetailed(target);
     if (!parsedTarget.ok) next.target = PARSE_RUPEES_MESSAGES[parsedTarget.reason];
     let openingSavedPaise: string | undefined;
-    if (!editing && openingSaved.trim()) {
-      const parsedOpening = parseRupeesToPaiseDetailed(openingSaved);
-      if (!parsedOpening.ok) {
-        next.openingSaved = PARSE_RUPEES_MESSAGES[parsedOpening.reason];
+    const openingChanged = !editing ? Boolean(openingSaved.trim()) : openingSaved.trim() !== initialSavedRupees;
+    if (openingChanged) {
+      if (!openingSaved.trim()) {
+        openingSavedPaise = '0';
       } else {
-        openingSavedPaise = parsedOpening.paiseString;
+        const parsedOpening = parseRupeesToPaiseDetailed(openingSaved);
+        if (!parsedOpening.ok) {
+          next.openingSaved = PARSE_RUPEES_MESSAGES[parsedOpening.reason];
+        } else {
+          openingSavedPaise = parsedOpening.paiseString;
+        }
       }
     }
     const parsedEmails = !editing && shareGoal
@@ -147,7 +153,7 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
     const payload = {
       name: name.trim(),
       targetAmountPaise: parsedTarget.ok ? parsedTarget.paiseString : '0',
-      ...(!editing && openingSavedPaise ? { openingSavedPaise } : {}),
+      ...(openingSavedPaise !== undefined ? { openingSavedPaise } : {}),
       targetDate: targetDate || null,
       linkedAccountId: accountId === 'none' ? null : Number(accountId),
     };
@@ -206,32 +212,34 @@ function GoalEditor({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
             <DatePicker id="goal-date" label="Target date" value={targetDate} onChange={setTargetDate} />
           </div>
         </div>
-        {!editing ? (
-          <div className="space-y-2">
-            <Label htmlFor="goal-opening">Already saved (opening value, optional)</Label>
-            <Input
-              id="goal-opening"
-              inputMode="decimal"
-              value={openingSaved}
-              onChange={(event) => {
-                setOpeningSaved(event.target.value);
-                setErrors((current) => ({ ...current, openingSaved: undefined }));
-              }}
-              placeholder="4000"
-              aria-invalid={Boolean(errors.openingSaved) || undefined}
-              aria-describedby={errors.openingSaved ? 'goal-opening-error' : undefined}
-            />
-            {errors.openingSaved ? (
-              <p id="goal-opening-error" role="alert" className="text-xs text-destructive">{errors.openingSaved}</p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {accountId === 'none'
-                  ? 'Starts your manual goal tracker at this amount without moving any account.'
+        <div className="space-y-2">
+          <Label htmlFor="goal-opening">
+            {editing ? 'Saved so far / opening value (₹)' : 'Already saved (opening value, optional, ₹)'}
+          </Label>
+          <Input
+            id="goal-opening"
+            inputMode="decimal"
+            value={openingSaved}
+            onChange={(event) => {
+              setOpeningSaved(event.target.value);
+              setErrors((current) => ({ ...current, openingSaved: undefined }));
+            }}
+            placeholder="4000"
+            aria-invalid={Boolean(errors.openingSaved) || undefined}
+            aria-describedby={errors.openingSaved ? 'goal-opening-error' : undefined}
+          />
+          {errors.openingSaved ? (
+            <p id="goal-opening-error" role="alert" className="text-xs text-destructive">{errors.openingSaved}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {accountId === 'none'
+                ? 'Sets your manual goal tracker balance without moving any account.'
+                : editing
+                  ? 'Changing this resets the goal baseline inside the selected account so progress matches this amount.'
                   : 'Starts progress at this amount inside the selected account. Future deposits build on top of it.'}
-              </p>
-            )}
-          </div>
-        ) : null}
+            </p>
+          )}
+        </div>
         <div className="space-y-2">
           <Label htmlFor="goal-account">Track an account</Label>
           <Select value={accountId} onValueChange={setAccountId}>

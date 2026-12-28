@@ -167,6 +167,7 @@ function PlanScreenContent() {
       return next;
     });
   const [drilldown, setDrilldown] = useState<DrilldownData | null>(null);
+  const [duesSheetOpen, setDuesSheetOpen] = useState(false);
 
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
 
@@ -388,15 +389,7 @@ function PlanScreenContent() {
               label: minor(safe.data?.debtDuesPaise) > 0n ? 'Bills & dues' : 'Bills due',
               value: (minor(safe.data?.upcomingBillsPaise) + minor(safe.data?.debtDuesPaise)).toString(),
               tone: colors.expense,
-              onPress: () => {
-                const billsAmt = minor(safe.data?.upcomingBillsPaise);
-                const duesAmt = minor(safe.data?.debtDuesPaise);
-                if (duesAmt > 0n && billsAmt === 0n) {
-                  router.push('/(tabs)/debts');
-                } else {
-                  router.push('/recurring');
-                }
-              },
+              onPress: () => setDuesSheetOpen(true),
             },
           ].map((cell) => (
             <Pressable
@@ -1247,6 +1240,160 @@ function PlanScreenContent() {
       />
 
       <DrilldownSheet data={drilldown} onClose={() => setDrilldown(null)} />
+
+      <Sheet
+        visible={duesSheetOpen}
+        onClose={() => setDuesSheetOpen(false)}
+        title="Bills & dues (next 30 days)"
+        description="Tap any item to inspect its recurring rule, credit card, or loan account."
+        height="78%"
+      >
+        {(() => {
+          const horizonMs = Date.now() + 30 * 86_400_000;
+          const nowMs = Date.now();
+          const rulesList = rules.data?.data ?? [];
+          const accMap = new Map(accounts.map((a) => [a.id, a]));
+          const dueRecurring = rulesList.filter((r) => {
+            if (!r.isActive) return false;
+            const lines = r.template?.lines ?? [];
+            const isIncome = lines.some((l) => accMap.get(l.accountId)?.type === 'INCOME');
+            if (isIncome) return false;
+            const nextMs = new Date(r.nextRunAt).getTime();
+            return Number.isFinite(nextMs) && nextMs <= horizonMs;
+          });
+          const dueDebts = accounts.filter((a) => {
+            if (a.type !== 'LIABILITY') return false;
+            const emi = minor(a.emiPaise);
+            const owed = -minor(a.balance);
+            const hasDueDate = Boolean(a.dueDate) && new Date(a.dueDate!).getTime() <= horizonMs && new Date(a.dueDate!).getTime() >= nowMs - 86_400_000;
+            const hasDueDay = typeof a.dueDay === 'number' && a.dueDay >= 1 && a.dueDay <= 31;
+            return (emi > 0n || (owed > 0n && (hasDueDate || hasDueDay)));
+          });
+          const billsTotal = minor(safe.data?.upcomingBillsPaise);
+          const debtsTotal = minor(safe.data?.debtDuesPaise);
+          return (
+            <View style={{ gap: space.md, paddingBottom: space.xl }}>
+              <Card padding={space.md} style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="caption" tone="muted">Recurring bills</Text>
+                  <Money value={billsTotal} size="title" tone={billsTotal > 0n ? 'expense' : 'muted'} />
+                </View>
+                <View style={{ flex: 1, gap: 2, alignItems: 'flex-end' }}>
+                  <Text variant="caption" tone="muted">Card & loan dues</Text>
+                  <Money value={debtsTotal} size="title" tone={debtsTotal > 0n ? 'expense' : 'muted'} />
+                </View>
+              </Card>
+
+              {dueDebts.length > 0 ? (
+                <View style={{ gap: space.xs }}>
+                  <SectionHeader title="Credit cards & loans" icon="card-outline" iconTone={colors.expense} />
+                  <Card padding={0}>
+                    {dueDebts.map((acc, idx) => {
+                      const emi = minor(acc.emiPaise);
+                      const owed = -minor(acc.balance);
+                      const dueAmt = emi > 0n ? emi : owed > 0n ? owed : 0n;
+                      const dueText = acc.dueDate
+                        ? `Due ${shortDate(acc.dueDate, locale)}`
+                        : typeof acc.dueDay === 'number'
+                          ? `Due day ${acc.dueDay}`
+                          : 'Upcoming due';
+                      return (
+                        <ListItem
+                          key={acc.id}
+                          title={acc.name}
+                          subtitle={`${emi > 0n ? 'EMI' : 'Balance'} · ${dueText}`}
+                          icon="card-outline"
+                          iconTone={colors.expense}
+                          trailing={<Money value={dueAmt} size="body" tone="expense" />}
+                          chevron
+                          divider={idx < dueDebts.length - 1}
+                          onPress={() => {
+                            setDuesSheetOpen(false);
+                            router.push({ pathname: '/ledger/[id]', params: { id: acc.id } });
+                          }}
+                        />
+                      );
+                    })}
+                  </Card>
+                </View>
+              ) : null}
+
+              {dueRecurring.length > 0 ? (
+                <View style={{ gap: space.xs }}>
+                  <SectionHeader title="Upcoming recurring expenses" icon="repeat-outline" iconTone={colors.warning} />
+                  <Card padding={0}>
+                    {dueRecurring.map((rule, idx) => {
+                      const isFormula = rule.amountMode === 'FORMULA';
+                      const amt = (rule.template?.lines ?? []).reduce((sum, l) => {
+                        const v = minor(l.amountPaise);
+                        return v > 0n ? sum + v : sum;
+                      }, 0n);
+                      return (
+                        <ListItem
+                          key={rule.id}
+                          title={rule.name}
+                          subtitle={`Next ${shortDate(rule.nextRunAt, locale)}${isFormula ? ' · Formula' : ''}`}
+                          icon="repeat-outline"
+                          iconTone={colors.warning}
+                          trailing={
+                            isFormula ? (
+                              <Chip label="Formula" compact />
+                            ) : (
+                              <Money value={amt} size="body" tone="expense" />
+                            )
+                          }
+                          chevron
+                          divider={idx < dueRecurring.length - 1}
+                          onPress={() => {
+                            setDuesSheetOpen(false);
+                            router.push(`/recurring/${rule.id}`);
+                          }}
+                        />
+                      );
+                    })}
+                  </Card>
+                </View>
+              ) : null}
+
+              {dueDebts.length === 0 && dueRecurring.length === 0 ? (
+                <EmptyState
+                  compact
+                  icon="calendar-outline"
+                  title="No bills or dues in the next 30 days"
+                  body="Add due dates on credit cards/loans or schedule recurring bills to track them here."
+                />
+              ) : null}
+
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Open Debts"
+                    variant="outline"
+                    icon="card-outline"
+                    fullWidth
+                    onPress={() => {
+                      setDuesSheetOpen(false);
+                      router.push('/(tabs)/debts');
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Open Recurring"
+                    variant="outline"
+                    icon="repeat-outline"
+                    fullWidth
+                    onPress={() => {
+                      setDuesSheetOpen(false);
+                      router.push('/recurring');
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          );
+        })()}
+      </Sheet>
 
       <WeeklyIncomeSheet
         visible={weeklyPlan !== null}

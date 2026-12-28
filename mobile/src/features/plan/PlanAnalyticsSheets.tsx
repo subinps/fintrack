@@ -1112,15 +1112,42 @@ export function PlanOverviewAnalyticsSheet({
     if (!plan) return [];
     const start = new Date(`${plan.windowStart.slice(0, 10)}T00:00:00`).getTime();
     const end = new Date(`${plan.windowEnd.slice(0, 10)}T23:59:59.999`).getTime();
+    if (mode === 'income') {
+      return transactions
+        .filter((tx) => {
+          const t = new Date(tx.date).getTime();
+          if (Number.isNaN(t) || t < start || t > end) return false;
+          return transactionKind(tx) === 'INCOME';
+        })
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }
+
+    const lineAccountIds = new Set<number>();
+    const lineCategoryKeys = new Set<string>();
+    const collectLine = (line: PlanLineStatus) => {
+      for (const id of line.accountIds ?? []) lineAccountIds.add(id);
+      for (const key of line.categoryKeys ?? []) lineCategoryKeys.add(String(key).trim().toLowerCase());
+      for (const child of line.children ?? []) collectLine(child);
+    };
+    for (const line of plan.lines ?? []) collectLine(line);
+
+    if (lineAccountIds.size === 0 && lineCategoryKeys.size === 0) return [];
+
+    const accountById = new Map(accounts.map((a) => [a.id, a]));
     return transactions
       .filter((tx) => {
         const t = new Date(tx.date).getTime();
         if (Number.isNaN(t) || t < start || t > end) return false;
-        if (mode === 'income') return transactionKind(tx) === 'INCOME';
-        return transactionKind(tx) === 'EXPENSE';
+        if (transactionKind(tx) !== 'EXPENSE') return false;
+        return tx.splits.some((split) => {
+          if (lineAccountIds.has(split.accountId)) return true;
+          const acc = accountById.get(split.accountId);
+          const sub = String(acc?.subType ?? '').trim().toLowerCase();
+          return sub !== '' && lineCategoryKeys.has(sub);
+        });
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [plan, transactions, mode]);
+  }, [plan, accounts, transactions, mode]);
 
   if (!plan) return null;
 
@@ -1228,7 +1255,11 @@ export function PlanOverviewAnalyticsSheet({
                   <Money value={dailySafe} size="body" />
                 </View>
               </View>
-              {mode === 'allocation' ? (
+              {plan.lines.length === 0 ? (
+                <Text variant="caption" tone="muted">
+                  No budget lines added yet. Add lines so matching expenses are tracked inside this plan.
+                </Text>
+              ) : mode === 'allocation' ? (
                 <Text variant="caption" tone="muted">
                   Unallocated buffer: {fmt(unallocated)} ({plan.unallocatedPercent}%)
                 </Text>
