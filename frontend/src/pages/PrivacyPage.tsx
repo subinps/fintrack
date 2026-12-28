@@ -28,7 +28,7 @@ export function PrivacyPage() {
         lede="How fynd.money handles your financial ledger, mobile permissions, optional receipt storage, BYOK AI keys, and data deletion - whether you use fynd.money, self-host it, or stay fully offline."
         meta={
           <>
-            <span className="ed-chip">Updated December 19, 2026</span>
+            <span className="ed-chip">Updated December 28, 2026</span>
             <span className="ed-chip">No ads or tracking SDKs</span>
           </>
         }
@@ -117,6 +117,7 @@ export function PrivacyPage() {
             <li><strong>Google Sign-In (optional):</strong> If you sign in with Google, we receive your verified email and profile identifier from Google OAuth.</li>
             <li><strong>Market price lookups:</strong> When you refresh investment prices, only ticker symbols are queried (no personal or holding quantity data is sent).</li>
             <li><strong>MCP clients:</strong> If you authorize an external assistant (such as Claude or Cursor) via OAuth 2.1 or a Bearer token, it accesses only the scopes and accounts granted by that token.</li>
+            <li><strong>Billing &amp; subscriptions (hosted fynd.money only):</strong> When you subscribe to Cloud Mode on web, payments are processed by <strong>Razorpay</strong>; Android subscriptions are handled by <strong>Google Play Billing</strong>. fynd.money stores only your subscription status, provider reference ID, and renewal/trial dates - never your card or UPI credentials. Self-hosted instances and Mobile Local Mode collect zero billing data.</li>
           </ul>
         </DocSection>
 

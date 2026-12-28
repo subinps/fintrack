@@ -50,13 +50,17 @@ export function extractServerError(error: unknown, fallback = 'Something went wr
   const status = typeof shape.response?.status === 'number' ? shape.response.status : null;
   const rawMessage =
     asString(data.error) ?? asString(data.message) ?? asString(shape.message) ?? fallback;
+  const code = asString(data.code) ?? asString(data.errorCode);
   const message =
-    status === 401 && (rawMessage === fallback || GENERIC_SESSION_401_MESSAGES.has(rawMessage.toLowerCase()))
-      ? 'Your session expired. Please sign in again.'
-      : rawMessage;
+    status === 402 || code === 'SUBSCRIPTION_REQUIRED'
+      ? asString(data.error) ??
+        'Your 1-month Cloud Mode trial has ended. Subscribe in Settings -> Account for ₹89/month to continue syncing, or export your data anytime.'
+      : status === 401 && (rawMessage === fallback || GENERIC_SESSION_401_MESSAGES.has(rawMessage.toLowerCase()))
+        ? 'Your session expired. Please sign in again.'
+        : rawMessage;
   return {
     message: message === 'Network Error' ? 'Could not reach the server. Check your connection and try again.' : message,
-    code: asString(data.code) ?? asString(data.errorCode),
+    code,
     status,
     field: asString(data.field) ?? asString(details.field),
     amountPaise: asString(data.amountPaise) ?? asString(details.amountPaise) ?? asString(data.amount),

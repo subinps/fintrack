@@ -38,6 +38,12 @@ import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
+import { extractServerError } from '@/lib/server-error';
+import {
+  useBillingStatus,
+  useCancelRazorpaySubscription,
+  useStartRazorpaySubscription,
+} from '@/hooks/useBilling';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
 import {
   PRIVACY_CHANGED_EVENT,
@@ -488,6 +494,39 @@ export function ProfileTab({
       toast.error(error?.response?.data?.error || 'Failed to update profile');
     } finally {
       setUpdateProfileLoading(false);
+    }
+  };
+
+  const billingQuery = useBillingStatus(Boolean(user));
+  const startSubscription = useStartRazorpaySubscription();
+  const cancelSubscription = useCancelRazorpaySubscription();
+  const billing = billingQuery.data;
+
+  const handleSubscribeWeb = async () => {
+    try {
+      const res = await startSubscription.mutateAsync();
+      if (res.shortUrl) {
+        window.open(res.shortUrl, '_blank', 'noopener,noreferrer');
+        toast.info('Complete your ₹89/month subscription in the Razorpay checkout tab.');
+      } else {
+        toast.info('Subscription created. Refresh after completing payment.');
+      }
+      void billingQuery.refetch();
+    } catch (error) {
+      toast.error(extractServerError(error, 'Could not start subscription').message);
+    }
+  };
+
+  const handleCancelSubscription = async () => {
+    if (!window.confirm('Cancel your Cloud Mode subscription at the end of the current billing period? You can still view, export, or switch to Local Mode anytime.')) {
+      return;
+    }
+    try {
+      await cancelSubscription.mutateAsync();
+      toast.success('Subscription set to cancel at the end of the current billing cycle.');
+      void billingQuery.refetch();
+    } catch (error) {
+      toast.error(extractServerError(error, 'Could not cancel subscription').message);
     }
   };
 
@@ -975,6 +1014,77 @@ export function ProfileTab({
 
         {/* TAB 1: ACCOUNT & DEVICES */}
         <TabsContent value="account" className="space-y-6">
+          {/* Plan & Billing Card */}
+          <Card className="border-border shadow-panel">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  Plan &amp; Billing
+                </CardTitle>
+                {billing ? (
+                  <Badge variant={billing.status === 'EXPIRED' ? 'destructive' : billing.status === 'TRIAL' ? 'secondary' : 'outline'}>
+                    {!billing.billingEnabled
+                      ? 'Self-hosted · Free'
+                      : billing.status === 'EXEMPT'
+                        ? 'Exempt'
+                        : billing.status === 'ACTIVE'
+                          ? 'Cloud Active'
+                          : billing.status === 'PAST_DUE'
+                            ? 'Past due'
+                            : billing.status === 'TRIAL'
+                              ? `Trial · ${billing.trialDaysLeft}d left`
+                              : 'Trial expired'}
+                  </Badge>
+                ) : null}
+              </div>
+              <CardDescription>
+                {!billing || !billing.billingEnabled
+                  ? 'Self-hosted instances are always free with no trial or paywall.'
+                  : billing.status === 'EXEMPT'
+                    ? 'This account has exempt Cloud Mode access.'
+                    : billing.status === 'ACTIVE'
+                      ? `Cloud Mode (₹${billing.priceInr}/month) is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
+                      : billing.status === 'TRIAL'
+                        ? `Your ${billing.trialDays}-day free Cloud Mode trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, Cloud Mode is ₹${billing.priceInr}/month.`
+                        : billing.status === 'PAST_DUE'
+                          ? 'Your latest payment is pending. Update your payment method to keep Cloud Mode active.'
+                          : `Your ${billing.trialDays}-day free trial has ended. You can still read and export your data, or subscribe for ₹${billing.priceInr}/month to continue syncing.`}
+              </CardDescription>
+            </CardHeader>
+            {billing?.billingEnabled && billing.status !== 'EXEMPT' ? (
+              <CardContent className="flex flex-wrap items-center gap-2">
+                {billing.status !== 'ACTIVE' ? (
+                  billing.canSubscribeWeb ? (
+                    <Button
+                      size="sm"
+                      disabled={startSubscription.isPending}
+                      onClick={() => void handleSubscribeWeb()}
+                    >
+                      {startSubscription.isPending ? 'Opening checkout...' : `Subscribe (₹${billing.priceInr}/mo)`}
+                    </Button>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      Online checkout is not configured yet on this server.
+                    </span>
+                  )
+                ) : billing.provider === 'RAZORPAY' ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={cancelSubscription.isPending}
+                    onClick={() => void handleCancelSubscription()}
+                  >
+                    {cancelSubscription.isPending ? 'Cancelling...' : 'Cancel subscription'}
+                  </Button>
+                ) : null}
+                <span className="text-xs text-muted-foreground">
+                  Local Mode on Android is always free.
+                </span>
+              </CardContent>
+            ) : null}
+          </Card>
+
           {/* Timezone Card */}
           <Card className="border-border shadow-panel">
             <CardHeader className="pb-3">

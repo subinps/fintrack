@@ -264,3 +264,37 @@ export async function createRazorpaySubscription(user: { id: string; email: stri
         keyId,
     };
 }
+
+/** Cancel a Razorpay subscription at the end of the current billing cycle. */
+export async function cancelRazorpaySubscription(userId: string) {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+    if (!keyId || !keySecret) {
+        throw new Error('RAZORPAY_NOT_CONFIGURED');
+    }
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, razorpaySubscriptionId: true, subscriptionStatus: true },
+    });
+    if (!user?.razorpaySubscriptionId) {
+        throw new Error('NO_ACTIVE_SUBSCRIPTION');
+    }
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const res = await fetch(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(user.razorpaySubscriptionId)}/cancel`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ cancel_at_cycle_end: 1 }),
+    });
+    const data = (await res.json()) as { id?: string; status?: string; error?: { description?: string } };
+    if (!res.ok) {
+        throw new Error(data.error?.description || 'Could not cancel Razorpay subscription');
+    }
+    return {
+        subscriptionId: user.razorpaySubscriptionId,
+        status: data.status ?? 'cancelled',
+        cancelAtCycleEnd: true,
+    };
+}

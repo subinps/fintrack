@@ -36,3 +36,14 @@ export function useStartRazorpaySubscription() {
       },
   });
 }
+
+export function useCancelRazorpaySubscription() {
+  return useMutation({
+    mutationFn: async () =>
+      (await api.post('/billing/razorpay/cancel')).data.data as {
+        subscriptionId: string;
+        status: string;
+        cancelAtCycleEnd: boolean;
+      },
+  });
+}

@@ -21,6 +21,7 @@ import { alpha, space } from '../../src/design-system/tokens';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import { useChangePassword, useGetSessions, useGetUser } from '../../src/hooks/useQueries';
+import { useBillingStatus } from '../../src/hooks/useBilling';
 import api from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { logError } from '../../src/lib/logError';
@@ -40,6 +41,7 @@ export default function AccountSettingsScreen() {
 
   const { data: user, refetch: refetchUser, isRefetching: userRefreshing } = useGetUser();
   const { data: sessions, refetch: refetchSessions, isRefetching: sessionsRefreshing } = useGetSessions();
+  const { data: billing } = useBillingStatus(!isLocalMode);
   const hasPassword = user?.hasPassword !== false;
   const googleConnected = Boolean(user?.googleConnected);
   const changePassword = useChangePassword();
@@ -298,6 +300,70 @@ export default function AccountSettingsScreen() {
               />
             </>
           ) : null}
+        </Card>
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <SectionHeader title="Plan & billing" icon="sparkles-outline" iconTone={colors.primary} />
+        <Card padding={space.lg} style={{ gap: space.xs }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }}>
+            <Text variant="title">
+              {isLocalMode
+                ? 'Local Mode'
+                : !billing || !billing.billingEnabled
+                  ? 'Self-hosted'
+                  : billing.status === 'ACTIVE'
+                    ? 'Cloud Mode Active'
+                    : billing.status === 'TRIAL'
+                      ? 'Cloud Mode Trial'
+                      : billing.status === 'EXEMPT'
+                        ? 'Cloud Mode (Exempt)'
+                        : billing.status === 'PAST_DUE'
+                          ? 'Payment Pending'
+                          : 'Trial Ended'}
+            </Text>
+            <Chip
+              label={
+                isLocalMode || !billing?.billingEnabled
+                  ? 'Always free'
+                  : billing.status === 'ACTIVE'
+                    ? 'Active'
+                    : billing.status === 'TRIAL'
+                      ? `${billing.trialDaysLeft}d left`
+                      : billing.status === 'EXEMPT'
+                        ? 'Exempt'
+                        : 'Action needed'
+              }
+              compact
+              tone={
+                billing?.status === 'EXPIRED'
+                  ? alpha(colors.expense, 0.14)
+                  : billing?.status === 'TRIAL'
+                    ? alpha(colors.warning, 0.14)
+                    : alpha(colors.income, 0.14)
+              }
+              toneText={
+                billing?.status === 'EXPIRED'
+                  ? colors.expense
+                  : billing?.status === 'TRIAL'
+                    ? colors.warning
+                    : colors.income
+              }
+            />
+          </View>
+          <Text variant="caption" tone="muted">
+            {isLocalMode
+              ? 'Your ledger stays offline on this phone and is always free.'
+              : !billing || !billing.billingEnabled
+                ? 'This server has no trial or paywall enabled.'
+                : billing.status === 'ACTIVE'
+                  ? `Cloud Mode is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
+                  : billing.status === 'TRIAL'
+                    ? `Free trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, Cloud Mode is ₹${billing.priceInr}/month. Local Mode stays free forever.`
+                    : billing.status === 'EXEMPT'
+                      ? 'This account has full Cloud Mode access.'
+                      : 'Your trial has ended. You can still view and export your data, or switch to Local Mode (always free).'}
+          </Text>
         </Card>
       </View>
 

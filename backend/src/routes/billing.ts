@@ -3,6 +3,7 @@ import { createAsyncRouter } from '../lib/async-handler';
 import { prisma } from '../lib/prisma';
 import { authenticateToken, type AuthRequest } from '../middleware/auth';
 import {
+    cancelRazorpaySubscription,
     createRazorpaySubscription,
     getUserBillingStatus,
     isBillingEnabled,
@@ -34,6 +35,25 @@ router.post('/razorpay/subscribe', authenticateToken, async (req: AuthRequest, r
         return res.json({ data: result });
     } catch (error) {
         const msg = error instanceof Error ? error.message : 'Could not start subscription';
+        return res.status(502).json({ error: msg, code: 'RAZORPAY_ERROR' });
+    }
+});
+
+router.post('/razorpay/cancel', authenticateToken, async (req: AuthRequest, res) => {
+    if (!isBillingEnabled()) {
+        return res.status(400).json({ error: 'Billing is disabled on this self-hosted instance.', code: 'BILLING_DISABLED' });
+    }
+    try {
+        const result = await cancelRazorpaySubscription(req.user!.id);
+        return res.json({ data: result });
+    } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Could not cancel subscription';
+        if (msg === 'NO_ACTIVE_SUBSCRIPTION') {
+            return res.status(400).json({ error: 'No active Razorpay subscription found for this account.', code: 'NO_ACTIVE_SUBSCRIPTION' });
+        }
+        if (msg === 'RAZORPAY_NOT_CONFIGURED') {
+            return res.status(503).json({ error: 'Razorpay is not configured on this server yet.', code: 'RAZORPAY_NOT_CONFIGURED' });
+        }
         return res.status(502).json({ error: msg, code: 'RAZORPAY_ERROR' });
     }
 });
