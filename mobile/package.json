@@ -37,7 +37,7 @@
     "expo-file-system": "~18.0.0",
     "expo-font": "~13.0.4",
     "expo-haptics": "~14.0.0",
-    "expo-iap": "^6.8.3",
+    "expo-iap": "^2.9.7",
     "expo-image-picker": "~16.0.6",
     "expo-linear-gradient": "~14.0.0",
     "expo-linking": "~7.0.0",

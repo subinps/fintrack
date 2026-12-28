@@ -16,24 +16,22 @@ describe('playBilling helpers', () => {
     expect(PLAY_STORE_SUBSCRIPTIONS_URL).toContain('package=money.fynd.app');
   });
 
-  it('prefers trial/intro offerTokenAndroid when available and falls back to base plan', () => {
+  it('prefers trial/intro offerToken when available and falls back to base plan', () => {
     expect(pickPreferredOfferToken(undefined)).toBeUndefined();
-    expect(pickPreferredOfferToken({ id: 'fynd_cloud_monthly', subscriptionOffers: [] })).toBeUndefined();
+    expect(pickPreferredOfferToken({ id: 'fynd_cloud_monthly', subscriptionOfferDetailsAndroid: [] })).toBeUndefined();
     expect(
       pickPreferredOfferToken({
         id: 'fynd_cloud_monthly',
-        subscriptionOffers: [
+        subscriptionOfferDetailsAndroid: [
           {
-            id: 'monthly',
-            basePlanIdAndroid: 'monthly',
-            offerTokenAndroid: 'base-tok',
-            paymentMode: 'pay-as-you-go',
+            basePlanId: 'monthly',
+            offerId: null,
+            offerToken: 'base-tok',
           },
           {
-            id: 'free-trial-1m',
-            basePlanIdAndroid: 'monthly',
-            offerTokenAndroid: 'trial-tok',
-            paymentMode: 'free-trial',
+            basePlanId: 'monthly',
+            offerId: 'free-trial-1m',
+            offerToken: 'trial-tok',
           },
         ],
       }),
@@ -41,12 +39,11 @@ describe('playBilling helpers', () => {
     expect(
       pickPreferredOfferToken({
         id: 'fynd_cloud_monthly',
-        subscriptionOffers: [
+        subscriptionOfferDetailsAndroid: [
           {
-            id: 'monthly',
-            basePlanIdAndroid: 'monthly',
-            offerTokenAndroid: 'base-tok',
-            paymentMode: 'pay-as-you-go',
+            basePlanId: 'monthly',
+            offerId: null,
+            offerToken: 'base-tok',
           },
         ],
       }),
