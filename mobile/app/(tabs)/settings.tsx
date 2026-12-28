@@ -571,6 +571,15 @@ function SettingsScreenContent() {
         route: '/settings/data-backup',
       },
       {
+        id: 'billing',
+        title: 'Plan & billing',
+        subtitle: isLocalMode ? 'Local Mode (always free)' : 'fynd Plus, renewals & cancellation',
+        keywords: 'billing subscription plan fynd plus cancel trial google play restore',
+        icon: 'card-outline',
+        route: '/settings/billing',
+        value: isLocalMode ? 'Free' : undefined,
+      },
+      {
         id: 'account',
         title: 'Account & devices',
         subtitle: isLocalMode ? 'On-device SQLCipher vault' : 'Profile, password & sign-in',

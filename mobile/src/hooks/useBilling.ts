@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import api from '../lib/api';
 
 export type SubscriptionState = 'LOCAL' | 'SELF_HOSTED' | 'EXEMPT' | 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'EXPIRED';
@@ -15,6 +15,7 @@ export interface BillingStatus {
   provider: string | null;
   razorpayConfigured: boolean;
   canSubscribeWeb: boolean;
+  canPayOneTimeWeb?: boolean;
 }
 
 export function useBillingStatus(enabled = true) {
@@ -23,5 +24,16 @@ export function useBillingStatus(enabled = true) {
     enabled,
     staleTime: 60_000,
     queryFn: async () => (await api.get('/billing/status')).data.data as BillingStatus,
+  });
+}
+
+export function useCancelWebSubscription() {
+  return useMutation({
+    mutationFn: async () =>
+      (await api.post('/billing/razorpay/cancel')).data.data as {
+        subscriptionId: string;
+        status: string;
+        cancelAtCycleEnd: boolean;
+      },
   });
 }

@@ -425,6 +425,15 @@ export default function AccountSettingsScreen() {
               ) : null}
             </View>
           ) : null}
+          <View style={{ paddingTop: space.xs }}>
+            <Button
+              label="Manage plan, billing & cancellation"
+              variant="ghost"
+              size="sm"
+              icon="chevron-forward-outline"
+              onPress={() => router.push('/settings/billing')}
+            />
+          </View>
         </Card>
       </View>
 
