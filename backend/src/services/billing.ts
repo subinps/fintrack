@@ -208,7 +208,7 @@ export async function getUserBillingStatus(userId: string): Promise<BillingStatu
 }
 
 /**
- * Paths where mutating requests remain allowed even after a Cloud Mode trial
+ * Paths where mutating requests remain allowed even after a fynd Plus trial
  * expires so users can always sign out, subscribe, manage account deletion,
  * or export their data.
  */

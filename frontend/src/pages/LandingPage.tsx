@@ -994,7 +994,7 @@ function Pricing() {
             Simple pricing. <em>No surprises.</em>
           </h2>
           <p className="ed-lede mt-3 max-w-[58ch] text-[15px]">
-            Use fynd.money offline on Android free forever. Upgrade to Cloud Mode whenever you want sync, web access, and shared tools.
+            Use fynd.money offline on Android free forever. Upgrade to fynd Plus whenever you want sync, web access, and shared tools.
           </p>
         </div>
       </Reveal>
@@ -1038,7 +1038,7 @@ function Pricing() {
               <p className="ed-label text-[10.5px] text-[hsl(var(--ed-accent))]">Web &amp; Android Sync</p>
               <span className="ed-chip text-[10px]">1-month free trial</span>
             </div>
-            <h3 className="ed-h3 mt-2 text-foreground">Cloud Mode</h3>
+            <h3 className="ed-h3 mt-2 text-foreground">fynd Plus</h3>
             <p className="mt-3 flex items-baseline gap-1.5 text-foreground">
               <span className="font-serif text-4xl font-semibold tracking-tight">₹89</span>
               <span className="text-[13.5px] text-muted-foreground">/ month after 1-month free trial</span>

@@ -346,11 +346,11 @@ export default function AccountSettingsScreen() {
                 : !billing || !billing.billingEnabled
                   ? 'Self-hosted'
                   : billing.status === 'ACTIVE'
-                    ? 'Cloud Mode Active'
+                    ? 'fynd Plus Active'
                     : billing.status === 'TRIAL'
-                      ? 'Cloud Mode Trial'
+                      ? 'fynd Plus Trial'
                       : billing.status === 'EXEMPT'
-                        ? 'Cloud Mode (Exempt)'
+                        ? 'fynd Plus (Exempt)'
                         : billing.status === 'PAST_DUE'
                           ? 'Payment Pending'
                           : 'Trial Ended'}
@@ -390,11 +390,11 @@ export default function AccountSettingsScreen() {
               : !billing || !billing.billingEnabled
                 ? 'This server has no trial or paywall enabled.'
                 : billing.status === 'ACTIVE'
-                  ? `Cloud Mode is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
+                  ? `fynd Plus is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
                   : billing.status === 'TRIAL'
-                    ? `Free trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, Cloud Mode is ₹${billing.priceInr}/month. Local Mode stays free forever.`
+                    ? `Free trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, fynd Plus is ₹${billing.priceInr}/month. Local Mode stays free forever.`
                     : billing.status === 'EXEMPT'
-                      ? 'This account has full Cloud Mode access.'
+                      ? 'This account has full fynd Plus access.'
                       : 'Your trial has ended. You can still view and export your data, or switch to Local Mode (always free).'}
           </Text>
           {!isLocalMode && billing?.billingEnabled && billing.status !== 'EXEMPT' ? (

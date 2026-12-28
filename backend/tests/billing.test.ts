@@ -11,7 +11,7 @@ import {
     verifyRazorpaySubscriptionSignature,
 } from '../src/services/billing';
 
-describe('Cloud Mode billing (env-gated so self-hosted has zero paywall)', () => {
+describe('fynd Plus billing (env-gated so self-hosted has zero paywall)', () => {
     const savedEnv = { ...process.env };
 
     beforeEach(() => {

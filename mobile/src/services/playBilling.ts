@@ -57,7 +57,7 @@ export async function subscribeWithGooglePlay(): Promise<{
       productId: purchase?.productId ?? CLOUD_SUBSCRIPTION_PRODUCT_ID,
     });
     if (res.data?.verified) {
-      return { ok: true, message: 'Cloud Mode subscription active.' };
+      return { ok: true, message: 'fynd Plus subscription active.' };
     }
     return { ok: false, message: 'Subscription could not be verified yet.' };
   } catch (err) {

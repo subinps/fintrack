@@ -52,7 +52,7 @@ model User {
   feedbackRating          Int?
   feedbackText            String?
   feedbackAt              DateTime?
-  /// Hosted Cloud Mode billing (only enforced when BILLING_ENABLED=true).
+  /// Hosted fynd Plus billing (only enforced when BILLING_ENABLED=true).
   /// TRIAL | ACTIVE | PAST_DUE | EXPIRED | EXEMPT
   subscriptionStatus           String    @default("TRIAL")
   trialEndsAt                  DateTime?

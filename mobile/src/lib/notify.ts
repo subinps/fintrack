@@ -64,7 +64,7 @@ export function errorMessage(error: unknown, fallback = 'Something went wrong. T
   if (candidate?.response?.status === 402 || candidate?.response?.data?.code === 'SUBSCRIPTION_REQUIRED') {
     return (
       candidate.response.data?.error ??
-      'Your 1-month Cloud Mode trial has ended. Your data remains readable and exportable, and Local Mode on your phone is always free.'
+      'Your 1-month fynd Plus trial has ended. Your data remains readable and exportable, and Local Mode on your phone is always free.'
     );
   }
   const server = candidate?.response?.data?.error ?? candidate?.response?.data?.message;

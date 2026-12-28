@@ -27,7 +27,7 @@ router.get('/status', authenticateToken, async (req: AuthRequest, res) => {
 
 /**
  * Standard Checkout Step 1: Create a Razorpay Order.
- * Minimum amount is 100 paise. Defaults to Cloud Mode price (8900 paise = Rs 89).
+ * Minimum amount is 100 paise. Defaults to fynd Plus price (8900 paise = Rs 89).
  */
 router.post('/razorpay/create-order', authenticateToken, async (req: AuthRequest, res) => {
     if (!isRazorpayOrderConfigured()) {
@@ -65,7 +65,7 @@ router.post('/razorpay/create-order', authenticateToken, async (req: AuthRequest
 
 /**
  * Standard Checkout Step 3: Verify payment signature HMAC-SHA256(order_id|payment_id, KEY_SECRET).
- * Marks Cloud Mode ACTIVE for 30 days only if the signature matches.
+ * Marks fynd Plus ACTIVE for 30 days only if the signature matches.
  */
 router.post('/razorpay/verify-payment', authenticateToken, async (req: AuthRequest, res) => {
     const orderId = typeof req.body?.razorpay_order_id === 'string' ? req.body.razorpay_order_id.trim() : '';

@@ -119,13 +119,13 @@ export function TermsPage() {
           <p className="ed-prose">
             <strong>Local Mode</strong> on Android stores your ledger solely on your device and is always free.{' '}
             <strong>Self-hosted instances</strong> do not enforce trials or paywalls.{' '}
-            <strong>Hosted Cloud Mode</strong> on fynd.money (web and Android sync, cloud receipt storage, shared
+            <strong>fynd Plus</strong> on fynd.money (web and Android sync, cloud receipt storage, shared
             goals, server-side automations, notifications, and MCP access) includes a <strong>1-month free trial</strong>{' '}
-            with no card required, after which continued Cloud Mode writes are <strong>₹89 per month</strong>.
+            with no card required, after which continued fynd Plus writes are <strong>₹89 per month</strong>.
           </p>
           <ul className="ed-prose mt-3 list-disc space-y-2 pl-5">
             <li><strong>Cancellation:</strong> You may cancel your web subscription anytime from Profile &rarr; Account &rarr; Plan &amp; Billing (cancels at the end of the current paid period). Android subscriptions are managed through Google Play.</li>
-            <li><strong>After trial expiry:</strong> Read access, JSON/CSV/XLSX exports, and account deletion remain open so you never lose access to your data. Only new Cloud Mode writes pause until you subscribe or switch to Local Mode.</li>
+            <li><strong>After trial expiry:</strong> Read access, JSON/CSV/XLSX exports, and account deletion remain open so you never lose access to your data. Only new fynd Plus writes pause until you subscribe or switch to Local Mode.</li>
             <li><strong>Payment processors:</strong> Web billing is processed by Razorpay (UPI, cards, netbanking); Android in-app billing uses Google Play Billing.</li>
           </ul>
         </DocSection>

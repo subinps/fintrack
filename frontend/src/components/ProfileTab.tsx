@@ -524,7 +524,7 @@ export function ProfileTab({
         amount: order.amount,
         currency: order.currency,
         name: 'fynd.money',
-        description: 'Cloud Mode (30 days)',
+        description: 'fynd Plus (30 days)',
         order_id: order.order_id,
         prefill: {
           name: user?.name ?? undefined,
@@ -542,7 +542,7 @@ export function ProfileTab({
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
             });
-            toast.success('Payment verified! Cloud Mode is active for 30 days.');
+            toast.success('Payment verified! fynd Plus is active for 30 days.');
             void billingQuery.refetch();
           } catch (err) {
             toast.error(extractServerError(err, 'Payment verification failed. Contact support if charged.').message);
@@ -573,7 +573,7 @@ export function ProfileTab({
           key,
           subscription_id: res.subscriptionId,
           name: 'fynd.money',
-          description: `Cloud Mode (₹${billing?.priceInr ?? 89}/month auto-renew)`,
+          description: `fynd Plus (₹${billing?.priceInr ?? 89}/month auto-renew)`,
           prefill: {
             name: user?.name ?? undefined,
             email: user?.email ?? undefined,
@@ -587,7 +587,7 @@ export function ProfileTab({
                   razorpay_subscription_id: response.razorpay_subscription_id,
                   razorpay_signature: response.razorpay_signature,
                 });
-                toast.success('Subscription active! Cloud Mode renews monthly until you cancel.');
+                toast.success('Subscription active! fynd Plus renews monthly until you cancel.');
               } else {
                 toast.info('Payment received. Refreshing subscription status...');
               }
@@ -621,7 +621,7 @@ export function ProfileTab({
   };
 
   const handleCancelSubscription = async () => {
-    if (!window.confirm('Cancel your Cloud Mode subscription at the end of the current billing period? You can still view, export, or switch to Local Mode anytime.')) {
+    if (!window.confirm('Cancel your fynd Plus subscription at the end of the current billing period? You can still view, export, or switch to Local Mode anytime.')) {
       return;
     }
     try {
@@ -1145,13 +1145,13 @@ export function ProfileTab({
                 {!billing || !billing.billingEnabled
                   ? 'Self-hosted instances are always free with no trial or paywall.'
                   : billing.status === 'EXEMPT'
-                    ? 'This account has exempt Cloud Mode access.'
+                    ? 'This account has exempt fynd Plus access.'
                     : billing.status === 'ACTIVE'
-                      ? `Cloud Mode (₹${billing.priceInr}/month) is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
+                      ? `fynd Plus (₹${billing.priceInr}/month) is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
                       : billing.status === 'TRIAL'
-                        ? `Your ${billing.trialDays}-day free Cloud Mode trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, Cloud Mode is ₹${billing.priceInr}/month.`
+                        ? `Your ${billing.trialDays}-day free fynd Plus trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, fynd Plus is ₹${billing.priceInr}/month.`
                         : billing.status === 'PAST_DUE'
-                          ? 'Your latest payment is pending. Update your payment method to keep Cloud Mode active.'
+                          ? 'Your latest payment is pending. Update your payment method to keep fynd Plus active.'
                           : `Your ${billing.trialDays}-day free trial has ended. You can still read and export your data, or subscribe for ₹${billing.priceInr}/month to continue syncing.`}
               </CardDescription>
             </CardHeader>

@@ -41,7 +41,7 @@ export default function LocalSetup() {
   return (
     <AuthScaffold
       title="Use it offline"
-      subtitle="Always free. Your ledger stays on this phone, and you can connect Cloud Mode later from Settings."
+      subtitle="Always free. Your ledger stays on this phone, and you can upgrade to fynd Plus later from Settings."
       icon="phone-portrait-outline"
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
       footer={

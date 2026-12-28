@@ -76,7 +76,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
             const billing = await getUserBillingStatus(verified.id);
             if (!billing.hasCloudAccess) {
                 return res.status(402).json({
-                    error: `Your ${billing.trialDays}-day Cloud Mode trial has ended. Subscribe for ₹${billing.priceInr}/month to continue syncing, or export your data and switch to Local Mode (always free).`,
+                    error: `Your ${billing.trialDays}-day fynd Plus trial has ended. Subscribe for ₹${billing.priceInr}/month to continue syncing, or export your data and switch to Local Mode (always free).`,
                     code: 'SUBSCRIPTION_REQUIRED',
                     billing,
                 });
