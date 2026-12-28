@@ -32,7 +32,7 @@
         "backgroundColor": "#FFFFFF"
       },
       "package": "money.fynd.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "softwareKeyboardLayoutMode": "resize",
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -87,7 +87,7 @@
       "./plugins/withAndroidPickFirst",
       "./plugins/withAndroidSplits",
       "./plugins/withAndroidSigning",
-      "./plugins/withAndroidIapPlayFlavor",
+      "expo-iap",
       "./plugins/withAndroidProguardRules",
       "./plugins/withOptionalGoogleServices",
       "./plugins/withAndroidEdgeToEdgeOptOut",
@@ -121,6 +121,7 @@
             "compileSdkVersion": 36,
             "targetSdkVersion": 36,
             "buildToolsVersion": "36.0.0",
+            "kotlinVersion": "2.0.21",
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
           }

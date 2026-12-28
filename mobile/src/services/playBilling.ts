@@ -9,43 +9,59 @@ export const ANDROID_PACKAGE_NAME = 'money.fynd.app';
 export const PLAY_STORE_SUBSCRIPTIONS_URL =
   `https://play.google.com/store/account/subscriptions?sku=${CLOUD_SUBSCRIPTION_PRODUCT_ID}&package=${ANDROID_PACKAGE_NAME}`;
 
-interface PlayOfferDetail {
-  offerToken?: string;
-  basePlanId?: string;
-  offerId?: string | null;
+export interface PlaySubscriptionOffer {
+  id?: string | null;
+  basePlanIdAndroid?: string | null;
+  offerTokenAndroid?: string | null;
+  paymentMode?: string | null;
 }
 
-interface PlaySubscriptionProduct {
-  productId: string;
-  subscriptionOfferDetails?: PlayOfferDetail[];
+export interface PlaySubscriptionProduct {
+  id: string;
+  productId?: string;
+  subscriptionOffers?: PlaySubscriptionOffer[] | null;
 }
 
 interface PlayPurchase {
-  purchaseToken?: string;
+  id?: string;
+  purchaseToken?: string | null;
   productId?: string;
-  transactionId?: string;
-  isAcknowledgedAndroid?: boolean;
+  isAcknowledgedAndroid?: boolean | null;
+  platform?: string;
 }
 
-interface IapModule {
+interface ExpoIapModule {
   initConnection: () => Promise<boolean>;
   endConnection: () => Promise<void>;
-  getSubscriptions: (args: { skus: string[] }) => Promise<PlaySubscriptionProduct[]>;
-  requestSubscription: (args: {
-    sku: string;
-    subscriptionOffers?: Array<{ sku: string; offerToken: string }>;
-  }) => Promise<PlayPurchase[] | PlayPurchase | void>;
-  getAvailablePurchases: () => Promise<PlayPurchase[]>;
-  finishTransaction?: (args: { purchase: PlayPurchase; isConsumable: boolean }) => Promise<void>;
+  fetchProducts: (args: {
+    skus: string[];
+    type?: 'in-app' | 'subs' | 'all';
+  }) => Promise<PlaySubscriptionProduct[] | null>;
+  requestPurchase: (args: {
+    type: 'subs';
+    request: {
+      google?: {
+        skus: string[];
+        subscriptionOffers?: Array<{ sku: string; offerToken: string }>;
+      };
+    };
+  }) => Promise<PlayPurchase[] | PlayPurchase | null>;
+  getAvailablePurchases: (args?: {
+    alsoPublishToEventListenerIOS?: boolean;
+    onlyIncludeActiveItemsIOS?: boolean;
+  }) => Promise<PlayPurchase[]>;
+  finishTransaction: (args: { purchase: PlayPurchase; isConsumable?: boolean }) => Promise<void>;
 }
 
-function loadIap(): IapModule | null {
+function loadIap(): ExpoIapModule | null {
   if (Platform.OS !== 'android') return null;
   try {
     // Loaded lazily so Jest, Expo Go, and web do not crash when the native module is absent.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('react-native-iap') as IapModule;
-    return typeof mod?.initConnection === 'function' ? mod : null;
+    const mod = require('expo-iap') as Partial<ExpoIapModule>;
+    return typeof mod?.initConnection === 'function' && typeof mod?.fetchProducts === 'function'
+      ? (mod as ExpoIapModule)
+      : null;
   } catch {
     return null;
   }
@@ -55,14 +71,37 @@ export function isPlayBillingAvailable(): boolean {
   return loadIap() !== null;
 }
 
+/**
+ * Prefers a free-trial or introductory offer token when available; falls back
+ * to the base plan offer token. Works with OpenIAP / expo-iap SubscriptionOffer.
+ */
 export function pickPreferredOfferToken(product?: PlaySubscriptionProduct | null): string | undefined {
-  const offers = product?.subscriptionOfferDetails;
+  const offers = product?.subscriptionOffers;
   if (!Array.isArray(offers) || offers.length === 0) return undefined;
-  // Prefer an introductory/trial offer (non-null offerId) when available, else base plan.
-  const trialOffer = offers.find((o) => Boolean(o.offerId) && Boolean(o.offerToken));
-  if (trialOffer?.offerToken) return trialOffer.offerToken;
-  const baseOffer = offers.find((o) => Boolean(o.offerToken));
-  return baseOffer?.offerToken;
+
+  const validOffers = offers.filter((o) => Boolean(o.offerTokenAndroid));
+  if (validOffers.length === 0) return undefined;
+
+  const freeTrialOffer = validOffers.find(
+    (o) =>
+      String(o.paymentMode ?? '').toLowerCase().includes('free') ||
+      (Boolean(o.id) && o.id !== o.basePlanIdAndroid),
+  );
+  if (freeTrialOffer?.offerTokenAndroid) return freeTrialOffer.offerTokenAndroid;
+
+  return validOffers[0]?.offerTokenAndroid ?? undefined;
+}
+
+function isUserCancelledError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code ?? '').toLowerCase();
+  const message = String((err as { message?: unknown }).message ?? '').toLowerCase();
+  return (
+    code === 'user-cancelled' ||
+    code === 'e_user_cancelled' ||
+    code.includes('cancel') ||
+    message.includes('user cancel')
+  );
 }
 
 export async function openGooglePlaySubscriptions(): Promise<boolean> {
@@ -90,18 +129,25 @@ export async function subscribeWithGooglePlay(): Promise<{
   }
   try {
     await iap.initConnection();
-    const products = await iap.getSubscriptions({ skus: [CLOUD_SUBSCRIPTION_PRODUCT_ID] });
-    const target = products.find((p) => p.productId === CLOUD_SUBSCRIPTION_PRODUCT_ID) ?? products[0];
+    const products = await iap.fetchProducts({ skus: [CLOUD_SUBSCRIPTION_PRODUCT_ID], type: 'subs' });
+    const target =
+      (products ?? []).find((p) => (p.id ?? p.productId) === CLOUD_SUBSCRIPTION_PRODUCT_ID) ??
+      products?.[0];
     const offerToken = pickPreferredOfferToken(target);
 
-    const raw = await iap.requestSubscription(
-      offerToken
-        ? {
-            sku: CLOUD_SUBSCRIPTION_PRODUCT_ID,
-            subscriptionOffers: [{ sku: CLOUD_SUBSCRIPTION_PRODUCT_ID, offerToken }],
-          }
-        : { sku: CLOUD_SUBSCRIPTION_PRODUCT_ID },
-    );
+    const raw = await iap.requestPurchase({
+      type: 'subs',
+      request: {
+        google: {
+          skus: [CLOUD_SUBSCRIPTION_PRODUCT_ID],
+          ...(offerToken
+            ? {
+                subscriptionOffers: [{ sku: CLOUD_SUBSCRIPTION_PRODUCT_ID, offerToken }],
+              }
+            : {}),
+        },
+      },
+    });
 
     const purchase = Array.isArray(raw) ? raw[0] : raw;
     const token = purchase?.purchaseToken;
@@ -116,18 +162,17 @@ export async function subscribeWithGooglePlay(): Promise<{
 
     if (res.data?.verified) {
       // Acknowledge the purchase so Google Play does not auto-refund after 3 days.
-      if (purchase && iap.finishTransaction && !purchase.isAcknowledgedAndroid) {
+      if (purchase && !purchase.isAcknowledgedAndroid) {
         await iap.finishTransaction({ purchase, isConsumable: false }).catch(() => undefined);
       }
       return { ok: true, message: 'fynd Plus subscription active.' };
     }
     return { ok: false, message: 'Subscription could not be verified yet. Try Restore purchases shortly.' };
   } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (code === 'E_USER_CANCELLED') {
+    if (isUserCancelledError(err)) {
       return { ok: false, cancelled: true, message: 'Purchase cancelled.' };
     }
-    const msg = err instanceof Error ? err.message : 'Google Play purchase cancelled or failed.';
+    const msg = err instanceof Error ? err.message : 'Google Play purchase failed.';
     return { ok: false, message: msg };
   } finally {
     await iap.endConnection().catch(() => undefined);
@@ -148,16 +193,18 @@ export async function restoreGooglePlayPurchases(): Promise<{
   try {
     await iap.initConnection();
     const purchases = await iap.getAvailablePurchases();
-    const match = purchases.find((p) => p.productId === CLOUD_SUBSCRIPTION_PRODUCT_ID && p.purchaseToken);
+    const match = purchases.find(
+      (p) => p.productId === CLOUD_SUBSCRIPTION_PRODUCT_ID && Boolean(p.purchaseToken),
+    );
     if (!match?.purchaseToken) {
       return { ok: false, message: 'No active Google Play subscription found for this account.' };
     }
     const res = await api.post('/billing/google-play/verify', {
       purchaseToken: match.purchaseToken,
-      productId: match.productId,
+      productId: match.productId ?? CLOUD_SUBSCRIPTION_PRODUCT_ID,
     });
     if (res.data?.verified) {
-      if (iap.finishTransaction && !match.isAcknowledgedAndroid) {
+      if (!match.isAcknowledgedAndroid) {
         await iap.finishTransaction({ purchase: match, isConsumable: false }).catch(() => undefined);
       }
       return { ok: true, message: 'Subscription restored.' };
