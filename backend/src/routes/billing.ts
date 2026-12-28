@@ -9,10 +9,13 @@ import {
     getCloudPriceInr,
     getUserBillingStatus,
     isBillingEnabled,
+    isGooglePlayConfigured,
     isRazorpayConfigured,
     isRazorpayOrderConfigured,
+    verifyGooglePlaySubscription,
     verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
+    verifyRazorpaySubscriptionSignature,
 } from '../services/billing';
 
 const router = createAsyncRouter();
@@ -99,6 +102,85 @@ router.post('/razorpay/verify-payment', authenticateToken, async (req: AuthReque
         subscriptionStatus: 'ACTIVE',
         currentPeriodEnd: periodEnd.toISOString(),
     });
+});
+
+/**
+ * Verify a Razorpay Subscriptions checkout immediately after modal success:
+ * HMAC-SHA256(razorpay_payment_id|razorpay_subscription_id, KEY_SECRET).
+ * Webhooks remain authoritative for monthly renewals and cancellations.
+ */
+router.post('/razorpay/verify-subscription', authenticateToken, async (req: AuthRequest, res) => {
+    const paymentId = typeof req.body?.razorpay_payment_id === 'string' ? req.body.razorpay_payment_id.trim() : '';
+    const subscriptionId = typeof req.body?.razorpay_subscription_id === 'string' ? req.body.razorpay_subscription_id.trim() : '';
+    const signature = typeof req.body?.razorpay_signature === 'string' ? req.body.razorpay_signature.trim() : '';
+    if (!paymentId || !subscriptionId || !signature) {
+        return res.status(400).json({
+            error: 'razorpay_payment_id, razorpay_subscription_id, and razorpay_signature are required.',
+            code: 'MISSING_FIELDS',
+        });
+    }
+    const secret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? '';
+    if (!secret) {
+        return res.status(401).json({ error: 'Razorpay secret is not configured on this server.', code: 'RAZORPAY_NOT_CONFIGURED' });
+    }
+    if (!verifyRazorpaySubscriptionSignature(paymentId, subscriptionId, signature, secret)) {
+        return res.status(400).json({ error: 'Invalid subscription signature.', code: 'INVALID_SIGNATURE' });
+    }
+    const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await prisma.user.update({
+        where: { id: req.user!.id },
+        data: {
+            subscriptionStatus: 'ACTIVE',
+            subscriptionProvider: 'RAZORPAY',
+            razorpaySubscriptionId: subscriptionId,
+            subscriptionCurrentPeriodEnd: periodEnd,
+        },
+    });
+    return res.json({
+        verified: true,
+        paymentId,
+        subscriptionId,
+        subscriptionStatus: 'ACTIVE',
+        currentPeriodEnd: periodEnd.toISOString(),
+    });
+});
+
+/** Verify an Android Google Play subscription purchaseToken. */
+router.post('/google-play/verify', authenticateToken, async (req: AuthRequest, res) => {
+    if (!isBillingEnabled()) {
+        return res.status(400).json({ error: 'Billing is disabled on this self-hosted instance.', code: 'BILLING_DISABLED' });
+    }
+    const purchaseToken = typeof req.body?.purchaseToken === 'string' ? req.body.purchaseToken.trim() : '';
+    if (!purchaseToken) {
+        return res.status(400).json({ error: 'purchaseToken is required.', code: 'MISSING_FIELDS' });
+    }
+    if (!isGooglePlayConfigured()) {
+        return res.status(503).json({
+            error: 'Google Play Billing verification is not configured on this server yet.',
+            code: 'GOOGLE_PLAY_NOT_CONFIGURED',
+        });
+    }
+    try {
+        const result = await verifyGooglePlaySubscription(purchaseToken);
+        await prisma.user.update({
+            where: { id: req.user!.id },
+            data: {
+                subscriptionStatus: result.isActive ? 'ACTIVE' : 'EXPIRED',
+                subscriptionProvider: 'GOOGLE_PLAY',
+                googlePlayPurchaseToken: purchaseToken,
+                ...(result.currentPeriodEnd ? { subscriptionCurrentPeriodEnd: result.currentPeriodEnd } : {}),
+            },
+        });
+        return res.json({
+            verified: result.isActive,
+            subscriptionStatus: result.isActive ? 'ACTIVE' : 'EXPIRED',
+            currentPeriodEnd: result.currentPeriodEnd ? result.currentPeriodEnd.toISOString() : null,
+            productId: result.productId,
+        });
+    } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Google Play verification failed';
+        return res.status(400).json({ error: msg, code: 'GOOGLE_PLAY_VERIFY_FAILED' });
+    }
 });
 
 router.post('/razorpay/subscribe', authenticateToken, async (req: AuthRequest, res) => {

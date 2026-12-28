@@ -77,3 +77,20 @@ export function useVerifyRazorpayPayment() {
       },
   });
 }
+
+export function useVerifyRazorpaySubscription() {
+  return useMutation({
+    mutationFn: async (payload: {
+      razorpay_payment_id: string;
+      razorpay_subscription_id: string;
+      razorpay_signature: string;
+    }) =>
+      (await api.post('/billing/razorpay/verify-subscription', payload)).data as {
+        verified: boolean;
+        paymentId: string;
+        subscriptionId: string;
+        subscriptionStatus: string;
+        currentPeriodEnd: string;
+      },
+  });
+}

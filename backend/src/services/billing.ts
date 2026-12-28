@@ -287,7 +287,25 @@ export async function createRazorpayOrder(params: {
     };
 }
 
-/** Create a Razorpay Subscription via REST API (zero extra npm dependency). */
+/** Constant-time HMAC-SHA256 verification for Razorpay Subscriptions checkout. */
+export function verifyRazorpaySubscriptionSignature(
+    paymentId: string | undefined,
+    subscriptionId: string | undefined,
+    signature: string | undefined,
+    secret: string,
+): boolean {
+    if (!paymentId || !subscriptionId || !signature || !secret) return false;
+    const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`${paymentId}|${subscriptionId}`)
+        .digest('hex');
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signature, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+/** Create a Razorpay Subscription (monthly auto-deduct) using the official SDK. */
 export async function createRazorpaySubscription(user: { id: string; email: string; name?: string | null }) {
     const keyId = process.env.RAZORPAY_KEY_ID?.trim();
     const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
@@ -295,26 +313,18 @@ export async function createRazorpaySubscription(user: { id: string; email: stri
     if (!keyId || !keySecret || !planId) {
         throw new Error('RAZORPAY_NOT_CONFIGURED');
     }
-    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-    const res = await fetch('https://api.razorpay.com/v1/subscriptions', {
-        method: 'POST',
-        headers: {
-            Authorization: `Basic ${auth}`,
-            'Content-Type': 'application/json',
+    const client = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    const data = await client.subscriptions.create({
+        plan_id: planId,
+        total_count: 120,
+        customer_notify: 1,
+        notes: {
+            userId: user.id,
+            email: user.email,
         },
-        body: JSON.stringify({
-            plan_id: planId,
-            total_count: 120,
-            customer_notify: 1,
-            notes: {
-                userId: user.id,
-                email: user.email,
-            },
-        }),
     });
-    const data = (await res.json()) as { id?: string; short_url?: string; error?: { description?: string } };
-    if (!res.ok || !data.id) {
-        throw new Error(data.error?.description || 'Could not create Razorpay subscription');
+    if (!data?.id) {
+        throw new Error('Could not create Razorpay subscription');
     }
     await prisma.user.update({
         where: { id: user.id },
@@ -327,6 +337,78 @@ export async function createRazorpaySubscription(user: { id: string; email: stri
         subscriptionId: data.id,
         shortUrl: data.short_url ?? null,
         keyId,
+    };
+}
+
+export function isGooglePlayConfigured(): boolean {
+    return Boolean(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim());
+}
+
+/** Exchange a Google service-account JSON for an OAuth2 access token using Node crypto. */
+async function getGooglePlayAccessToken(serviceAccountJson: string): Promise<string> {
+    const sa = JSON.parse(serviceAccountJson) as { client_email: string; private_key: string; token_uri?: string };
+    const tokenUri = sa.token_uri || 'https://oauth2.googleapis.com/token';
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const claim = Buffer.from(
+        JSON.stringify({
+            iss: sa.client_email,
+            scope: 'https://www.googleapis.com/auth/androidpublisher',
+            aud: tokenUri,
+            iat: now,
+            exp: now + 3600,
+        }),
+    ).toString('base64url');
+    const unsigned = `${header}.${claim}`;
+    const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key, 'base64url');
+    const assertion = `${unsigned}.${signature}`;
+
+    const res = await fetch(tokenUri, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+            assertion,
+        }).toString(),
+    });
+    const data = (await res.json()) as { access_token?: string; error_description?: string };
+    if (!res.ok || !data.access_token) {
+        throw new Error(data.error_description || 'Could not authenticate with Google Play API');
+    }
+    return data.access_token;
+}
+
+/** Verify an Android Google Play subscription purchaseToken via subscriptionsv2 API. */
+export async function verifyGooglePlaySubscription(purchaseToken: string) {
+    const rawSa = process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim();
+    if (!rawSa) {
+        throw new Error('GOOGLE_PLAY_NOT_CONFIGURED');
+    }
+    const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME?.trim() || 'money.fynd.app';
+    const accessToken = await getGooglePlayAccessToken(rawSa);
+    const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(
+        packageName,
+    )}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
+    const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const data = (await res.json()) as {
+        subscriptionState?: string;
+        lineItems?: { expiryTime?: string; productId?: string }[];
+        error?: { message?: string };
+    };
+    if (!res.ok) {
+        throw new Error(data.error?.message || 'Google Play verification failed');
+    }
+    const activeStates = new Set(['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD']);
+    const isActive = Boolean(data.subscriptionState && activeStates.has(data.subscriptionState));
+    const expiryRaw = data.lineItems?.[0]?.expiryTime;
+    const expiryDate = expiryRaw ? new Date(expiryRaw) : null;
+    return {
+        isActive,
+        subscriptionState: data.subscriptionState ?? 'UNKNOWN',
+        productId: data.lineItems?.[0]?.productId ?? null,
+        currentPeriodEnd: expiryDate && !Number.isNaN(expiryDate.getTime()) ? expiryDate : null,
     };
 }
 

@@ -45,6 +45,7 @@ import {
   useCreateRazorpayOrder,
   useStartRazorpaySubscription,
   useVerifyRazorpayPayment,
+  useVerifyRazorpaySubscription,
 } from '@/hooks/useBilling';
 import { loadRazorpayCheckoutScript } from '@/lib/razorpay';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
@@ -505,6 +506,7 @@ export function ProfileTab({
   const cancelSubscription = useCancelRazorpaySubscription();
   const createOrder = useCreateRazorpayOrder();
   const verifyPayment = useVerifyRazorpayPayment();
+  const verifySubscription = useVerifyRazorpaySubscription();
   const billing = billingQuery.data;
 
   const handleStandardCheckout = async () => {
@@ -531,6 +533,10 @@ export function ProfileTab({
         theme: { color: '#C8783A' },
         handler: async (response) => {
           try {
+            if (!response.razorpay_order_id) {
+              toast.error('Payment response missing order ID. Contact support if charged.');
+              return;
+            }
             await verifyPayment.mutateAsync({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
@@ -560,9 +566,51 @@ export function ProfileTab({
   const handleSubscribeWeb = async () => {
     try {
       const res = await startSubscription.mutateAsync();
+      const loaded = await loadRazorpayCheckoutScript();
+      if (loaded && window.Razorpay && res.subscriptionId) {
+        const key = import.meta.env.VITE_RAZORPAY_KEY_ID || res.keyId;
+        const rzp = new window.Razorpay({
+          key,
+          subscription_id: res.subscriptionId,
+          name: 'fynd.money',
+          description: `Cloud Mode (₹${billing?.priceInr ?? 89}/month auto-renew)`,
+          prefill: {
+            name: user?.name ?? undefined,
+            email: user?.email ?? undefined,
+          },
+          theme: { color: '#C8783A' },
+          handler: async (response) => {
+            try {
+              if (response.razorpay_subscription_id && response.razorpay_payment_id && response.razorpay_signature) {
+                await verifySubscription.mutateAsync({
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_subscription_id: response.razorpay_subscription_id,
+                  razorpay_signature: response.razorpay_signature,
+                });
+                toast.success('Subscription active! Cloud Mode renews monthly until you cancel.');
+              } else {
+                toast.info('Payment received. Refreshing subscription status...');
+              }
+              void billingQuery.refetch();
+            } catch (err) {
+              toast.error(extractServerError(err, 'Subscription verification failed. Contact support if charged.').message);
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              toast.info('Subscription checkout cancelled.');
+            },
+          },
+        });
+        rzp.on('payment.failed', (failure) => {
+          toast.error(failure?.error?.description || 'Subscription payment failed. Please try another method.');
+        });
+        rzp.open();
+        return;
+      }
       if (res.shortUrl) {
         window.open(res.shortUrl, '_blank', 'noopener,noreferrer');
-        toast.info('Complete your ₹89/month subscription in the Razorpay checkout tab.');
+        toast.info(`Complete your ₹${billing?.priceInr ?? 89}/month subscription in the Razorpay checkout tab.`);
       } else {
         toast.info('Subscription created. Refresh after completing payment.');
       }
@@ -1110,7 +1158,19 @@ export function ProfileTab({
             {billing?.billingEnabled && billing.status !== 'EXEMPT' ? (
               <CardContent className="flex flex-wrap items-center gap-2">
                 {billing.status !== 'ACTIVE' ? (
-                  billing.canPayOneTimeWeb ? (
+                  billing.canSubscribeWeb ? (
+                    <Button
+                      size="sm"
+                      disabled={startSubscription.isPending || verifySubscription.isPending}
+                      onClick={() => void handleSubscribeWeb()}
+                    >
+                      {startSubscription.isPending
+                        ? 'Opening checkout...'
+                        : verifySubscription.isPending
+                          ? 'Verifying...'
+                          : `Subscribe ₹${billing.priceInr}/mo (Auto-renew)`}
+                    </Button>
+                  ) : billing.canPayOneTimeWeb ? (
                     <Button
                       size="sm"
                       disabled={createOrder.isPending || verifyPayment.isPending}
@@ -1121,14 +1181,6 @@ export function ProfileTab({
                         : verifyPayment.isPending
                           ? 'Verifying...'
                           : `Pay ₹${billing.priceInr} (30 days)`}
-                    </Button>
-                  ) : billing.canSubscribeWeb ? (
-                    <Button
-                      size="sm"
-                      disabled={startSubscription.isPending}
-                      onClick={() => void handleSubscribeWeb()}
-                    >
-                      {startSubscription.isPending ? 'Opening checkout...' : `Subscribe (₹${billing.priceInr}/mo)`}
                     </Button>
                   ) : (
                     <span className="text-xs text-muted-foreground">

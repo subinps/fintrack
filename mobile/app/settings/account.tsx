@@ -22,6 +22,11 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import { useChangePassword, useGetSessions, useGetUser } from '../../src/hooks/useQueries';
 import { useBillingStatus } from '../../src/hooks/useBilling';
+import {
+  isPlayBillingAvailable,
+  restoreGooglePlayPurchases,
+  subscribeWithGooglePlay,
+} from '../../src/services/playBilling';
 import api from '../../src/lib/api';
 import * as SecureStore from '../../src/lib/secureStore';
 import { logError } from '../../src/lib/logError';
@@ -41,7 +46,9 @@ export default function AccountSettingsScreen() {
 
   const { data: user, refetch: refetchUser, isRefetching: userRefreshing } = useGetUser();
   const { data: sessions, refetch: refetchSessions, isRefetching: sessionsRefreshing } = useGetSessions();
-  const { data: billing } = useBillingStatus(!isLocalMode);
+  const { data: billing, refetch: refetchBilling } = useBillingStatus(!isLocalMode);
+  const [billingBusy, setBillingBusy] = useState<'subscribe' | 'restore' | null>(null);
+  const playAvailable = isPlayBillingAvailable();
   const hasPassword = user?.hasPassword !== false;
   const googleConnected = Boolean(user?.googleConnected);
   const changePassword = useChangePassword();
@@ -145,6 +152,32 @@ export default function AccountSettingsScreen() {
       snackbar.show({ message: hasPassword ? 'Password updated' : 'Password created' });
     } catch {
       setPasswordError('Could not save password. Check your details and try again.');
+    }
+  };
+
+  const handlePlaySubscribe = async () => {
+    setBillingBusy('subscribe');
+    try {
+      const result = await subscribeWithGooglePlay();
+      snackbar.show({ message: result.message });
+      if (result.ok) {
+        await refetchBilling();
+      }
+    } finally {
+      setBillingBusy(null);
+    }
+  };
+
+  const handlePlayRestore = async () => {
+    setBillingBusy('restore');
+    try {
+      const result = await restoreGooglePlayPurchases();
+      snackbar.show({ message: result.message });
+      if (result.ok) {
+        await refetchBilling();
+      }
+    } finally {
+      setBillingBusy(null);
     }
   };
 
@@ -364,6 +397,34 @@ export default function AccountSettingsScreen() {
                       ? 'This account has full Cloud Mode access.'
                       : 'Your trial has ended. You can still view and export your data, or switch to Local Mode (always free).'}
           </Text>
+          {!isLocalMode && billing?.billingEnabled && billing.status !== 'EXEMPT' ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingTop: space.sm }}>
+              {billing.status !== 'ACTIVE' ? (
+                <Button
+                  label={`Subscribe on Google Play (₹${billing.priceInr}/mo)`}
+                  size="sm"
+                  icon="card-outline"
+                  loading={billingBusy === 'subscribe'}
+                  disabled={billingBusy !== null || !playAvailable}
+                  onPress={() => void handlePlaySubscribe()}
+                />
+              ) : null}
+              <Button
+                label="Restore purchases"
+                variant="tonal"
+                size="sm"
+                icon="refresh-outline"
+                loading={billingBusy === 'restore'}
+                disabled={billingBusy !== null || !playAvailable}
+                onPress={() => void handlePlayRestore()}
+              />
+              {!playAvailable ? (
+                <Text variant="caption" tone="muted">
+                  Google Play Billing activates in the Play Store Android release build.
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
         </Card>
       </View>
 

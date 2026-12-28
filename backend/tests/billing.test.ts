@@ -8,6 +8,7 @@ import {
     isPaywallExemptPath,
     verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
+    verifyRazorpaySubscriptionSignature,
 } from '../src/services/billing';
 
 describe('Cloud Mode billing (env-gated so self-hosted has zero paywall)', () => {
@@ -133,5 +134,19 @@ describe('Cloud Mode billing (env-gated so self-hosted has zero paywall)', () =>
         process.env.RAZORPAY_KEY_ID = 'rzp_test_dummy';
         process.env.RAZORPAY_KEY_SECRET = 'dummy_secret';
         await assert.rejects(() => createRazorpayOrder({ amount: 50 }), /MIN_AMOUNT_100_PAISE/);
+    });
+
+    it('verifies Razorpay Subscriptions HMAC-SHA256 signatures (payment_id|subscription_id)', () => {
+        const paymentId = 'pay_sub_789';
+        const subscriptionId = 'sub_test_456';
+        const secret = 'test_sub_secret';
+        const validSig = crypto
+            .createHmac('sha256', secret)
+            .update(`${paymentId}|${subscriptionId}`)
+            .digest('hex');
+        assert.equal(verifyRazorpaySubscriptionSignature(paymentId, subscriptionId, validSig, secret), true);
+        assert.equal(verifyRazorpaySubscriptionSignature(paymentId, subscriptionId, 'wrong_sig', secret), false);
+        assert.equal(verifyRazorpaySubscriptionSignature('', subscriptionId, validSig, secret), false);
+        assert.equal(verifyRazorpaySubscriptionSignature(paymentId, '', validSig, secret), false);
     });
 });
