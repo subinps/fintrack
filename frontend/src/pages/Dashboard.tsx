@@ -44,6 +44,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  Wallet,
   Zap,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -96,6 +97,7 @@ const BankAccountsTab = lazyWithRetry(() => import('../components/BankAccountsTa
 const DebtsTab = lazyWithRetry(() => import('../components/DebtsTab').then(module => ({ default: module.DebtsTab })));
 const TransactionsTab = lazyWithRetry(() => import('../components/TransactionsTab').then(module => ({ default: module.TransactionsTab })));
 const ProfileTab = lazyWithRetry(() => import('../components/ProfileTab').then(module => ({ default: module.ProfileTab })));
+const BillingTab = lazyWithRetry(() => import('../components/BillingTab').then(module => ({ default: module.BillingTab })));
 const IncomeExpenseTab = lazyWithRetry(() => import('../components/IncomeExpenseTab').then(module => ({ default: module.IncomeExpenseTab })));
 const ChartOfAccountsTab = lazyWithRetry(() => import('../components/ChartOfAccountsTab').then(module => ({ default: module.ChartOfAccountsTab })));
 const TrashTab = lazyWithRetry(() => import('../components/TrashTab').then(module => ({ default: module.TrashTab })));
@@ -155,6 +157,7 @@ const navigation = [
     items: [
       { id: 'ai-agent', label: 'fynd.money AI', icon: AiAssistantMark, hint: 'Chat & scan receipts with AI' },
       { id: 'connect-ai', label: 'Connect AI', icon: Sparkles, hint: 'Keys, drafts and activity' },
+      { id: 'billing', label: 'Billing', icon: Wallet, hint: 'Plan, renewals & cancellation' },
       { id: 'profile', label: 'Settings', icon: UserRound, hint: 'Workspace, appearance, security & data' },
     ],
   },
@@ -1049,10 +1052,12 @@ export function Dashboard() {
                   {activeTab === 'ai-agent' && <AiAgentTab />}
                   {activeTab === 'connect-ai' && <ConnectAiTab />}
                   {activeTab === 'income-expense' && <IncomeExpenseTab />}
+                  {activeTab === 'billing' && <BillingTab />}
                   {activeTab === 'profile' && (
                     <ProfileTab
                       initialSection={profileSection?.section}
                       sectionTrigger={profileSection?.seq}
+                      onOpenBilling={() => navigateToTab('billing')}
                       onOpenOverview={() => {
                         navigateToTab('overview');
                         requestOverviewCustomise();

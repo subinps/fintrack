@@ -38,16 +38,7 @@ import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { FIELD_HELP } from '@/lib/page-help';
 import { InfoButton, PageHelpButton } from '@/components/system/PageGuide';
 import { useMotionPreference } from '@/hooks/useOverviewLayout';
-import { extractServerError } from '@/lib/server-error';
-import {
-  useBillingStatus,
-  useCancelRazorpaySubscription,
-  useCreateRazorpayOrder,
-  useStartRazorpaySubscription,
-  useVerifyRazorpayPayment,
-  useVerifyRazorpaySubscription,
-} from '@/hooks/useBilling';
-import { loadRazorpayCheckoutScript } from '@/lib/razorpay';
+import { useBillingStatus } from '@/hooks/useBilling';
 import { LAYOUT_STORAGE_KEY } from '@/lib/overview-layout';
 import {
   PRIVACY_CHANGED_EVENT,
@@ -160,10 +151,12 @@ export type ProfileSectionTab = 'workspace' | 'appearance' | 'account' | 'data';
 
 export function ProfileTab({
   onOpenOverview,
+  onOpenBilling,
   initialSection,
   sectionTrigger,
 }: {
   onOpenOverview?: () => void;
+  onOpenBilling?: () => void;
   initialSection?: ProfileSectionTab;
   sectionTrigger?: number;
 } = {}) {
@@ -502,136 +495,7 @@ export function ProfileTab({
   };
 
   const billingQuery = useBillingStatus(Boolean(user));
-  const startSubscription = useStartRazorpaySubscription();
-  const cancelSubscription = useCancelRazorpaySubscription();
-  const createOrder = useCreateRazorpayOrder();
-  const verifyPayment = useVerifyRazorpayPayment();
-  const verifySubscription = useVerifyRazorpaySubscription();
   const billing = billingQuery.data;
-
-  const handleStandardCheckout = async () => {
-    try {
-      const loaded = await loadRazorpayCheckoutScript();
-      if (!loaded || !window.Razorpay) {
-        toast.error('Could not load Razorpay checkout. Check your connection and try again.');
-        return;
-      }
-      const amountPaise = (billing?.priceInr ?? 89) * 100;
-      const order = await createOrder.mutateAsync({ amount: amountPaise, currency: 'INR' });
-      const key = import.meta.env.VITE_RAZORPAY_KEY_ID || order.key_id;
-      const rzp = new window.Razorpay({
-        key,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'fynd.money',
-        description: 'fynd Plus (30 days)',
-        order_id: order.order_id,
-        prefill: {
-          name: user?.name ?? undefined,
-          email: user?.email ?? undefined,
-        },
-        theme: { color: '#C8783A' },
-        handler: async (response) => {
-          try {
-            if (!response.razorpay_order_id) {
-              toast.error('Payment response missing order ID. Contact support if charged.');
-              return;
-            }
-            await verifyPayment.mutateAsync({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
-            toast.success('Payment verified! fynd Plus is active for 30 days.');
-            void billingQuery.refetch();
-          } catch (err) {
-            toast.error(extractServerError(err, 'Payment verification failed. Contact support if charged.').message);
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            toast.info('Payment cancelled.');
-          },
-        },
-      });
-      rzp.on('payment.failed', (failure) => {
-        toast.error(failure?.error?.description || 'Payment failed. Please try another method.');
-      });
-      rzp.open();
-    } catch (error) {
-      toast.error(extractServerError(error, 'Could not start checkout').message);
-    }
-  };
-
-  const handleSubscribeWeb = async () => {
-    try {
-      const res = await startSubscription.mutateAsync();
-      const loaded = await loadRazorpayCheckoutScript();
-      if (loaded && window.Razorpay && res.subscriptionId) {
-        const key = import.meta.env.VITE_RAZORPAY_KEY_ID || res.keyId;
-        const rzp = new window.Razorpay({
-          key,
-          subscription_id: res.subscriptionId,
-          name: 'fynd.money',
-          description: `fynd Plus (₹${billing?.priceInr ?? 89}/month auto-renew)`,
-          prefill: {
-            name: user?.name ?? undefined,
-            email: user?.email ?? undefined,
-          },
-          theme: { color: '#C8783A' },
-          handler: async (response) => {
-            try {
-              if (response.razorpay_subscription_id && response.razorpay_payment_id && response.razorpay_signature) {
-                await verifySubscription.mutateAsync({
-                  razorpay_payment_id: response.razorpay_payment_id,
-                  razorpay_subscription_id: response.razorpay_subscription_id,
-                  razorpay_signature: response.razorpay_signature,
-                });
-                toast.success('Subscription active! fynd Plus renews monthly until you cancel.');
-              } else {
-                toast.info('Payment received. Refreshing subscription status...');
-              }
-              void billingQuery.refetch();
-            } catch (err) {
-              toast.error(extractServerError(err, 'Subscription verification failed. Contact support if charged.').message);
-            }
-          },
-          modal: {
-            ondismiss: () => {
-              toast.info('Subscription checkout cancelled.');
-            },
-          },
-        });
-        rzp.on('payment.failed', (failure) => {
-          toast.error(failure?.error?.description || 'Subscription payment failed. Please try another method.');
-        });
-        rzp.open();
-        return;
-      }
-      if (res.shortUrl) {
-        window.open(res.shortUrl, '_blank', 'noopener,noreferrer');
-        toast.info(`Complete your ₹${billing?.priceInr ?? 89}/month subscription in the Razorpay checkout tab.`);
-      } else {
-        toast.info('Subscription created. Refresh after completing payment.');
-      }
-      void billingQuery.refetch();
-    } catch (error) {
-      toast.error(extractServerError(error, 'Could not start subscription').message);
-    }
-  };
-
-  const handleCancelSubscription = async () => {
-    if (!window.confirm('Cancel your fynd Plus subscription at the end of the current billing period? You can still view, export, or switch to Local Mode anytime.')) {
-      return;
-    }
-    try {
-      await cancelSubscription.mutateAsync();
-      toast.success('Subscription set to cancel at the end of the current billing cycle.');
-      void billingQuery.refetch();
-    } catch (error) {
-      toast.error(extractServerError(error, 'Could not cancel subscription').message);
-    }
-  };
 
   const handleUpdateTimezone = async (nextTimezone: string) => {
     const trimmed = nextTimezone.trim();
@@ -936,26 +800,27 @@ export function ProfileTab({
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as 'workspace' | 'appearance' | 'account' | 'data')}
-        className="space-y-6"
+        className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start"
       >
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4">
-          <TabsTrigger value="workspace" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
-            <SlidersHorizontal className="h-4 w-4" />
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-panel border border-border bg-surface p-1 sm:grid-cols-4 lg:sticky lg:top-[calc(var(--ft-topbar-offset)+var(--ft-topbar-height)+0.75rem)] lg:grid-cols-1 lg:p-1.5">
+          <TabsTrigger value="workspace" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+            <SlidersHorizontal className="h-4 w-4 shrink-0" />
             <span>Workspace</span>
           </TabsTrigger>
-          <TabsTrigger value="appearance" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
-            <Palette className="h-4 w-4" />
+          <TabsTrigger value="appearance" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+            <Palette className="h-4 w-4 shrink-0" />
             <span>Appearance</span>
           </TabsTrigger>
-          <TabsTrigger value="account" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
-            <Shield className="h-4 w-4" />
+          <TabsTrigger value="account" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+            <Shield className="h-4 w-4 shrink-0" />
             <span>Account</span>
           </TabsTrigger>
-          <TabsTrigger value="data" className="gap-2 rounded-control py-2.5 text-xs sm:text-sm">
-            <Database className="h-4 w-4" />
-            <span>Backup &amp; reset</span>
+          <TabsTrigger value="data" className="gap-2 rounded-control py-2 text-xs sm:text-sm lg:justify-start lg:px-3">
+            <Database className="h-4 w-4 shrink-0" />
+            <span>Data &amp; Safety</span>
           </TabsTrigger>
         </TabsList>
+        <div className="min-w-0 space-y-5">
 
         {/* TAB 0: WORKSPACE & MODULES */}
         <TabsContent value="workspace" className="space-y-5">
@@ -1116,92 +981,44 @@ export function ProfileTab({
         </TabsContent>
 
         {/* TAB 1: ACCOUNT & DEVICES */}
-        <TabsContent value="account" className="space-y-6">
-          {/* Plan & Billing Card */}
+        <TabsContent value="account" className="space-y-5">
+          {/* Compact Plan & Billing link card (full management lives in Billing sidebar tab) */}
           <Card className="border-border shadow-panel">
-            <CardHeader className="pb-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2 text-base font-semibold">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Plan &amp; Billing
-                </CardTitle>
-                {billing ? (
-                  <Badge variant={billing.status === 'EXPIRED' ? 'destructive' : billing.status === 'TRIAL' ? 'secondary' : 'outline'}>
-                    {!billing.billingEnabled
-                      ? 'Self-hosted · Free'
-                      : billing.status === 'EXEMPT'
-                        ? 'Exempt'
-                        : billing.status === 'ACTIVE'
-                          ? 'Cloud Active'
-                          : billing.status === 'PAST_DUE'
-                            ? 'Past due'
-                            : billing.status === 'TRIAL'
-                              ? `Trial · ${billing.trialDaysLeft}d left`
-                              : 'Trial expired'}
-                  </Badge>
-                ) : null}
-              </div>
-              <CardDescription>
-                {!billing || !billing.billingEnabled
-                  ? 'Self-hosted instances are always free with no trial or paywall.'
-                  : billing.status === 'EXEMPT'
-                    ? 'This account has exempt fynd Plus access.'
-                    : billing.status === 'ACTIVE'
-                      ? `fynd Plus (₹${billing.priceInr}/month) is active.${billing.currentPeriodEnd ? ` Current period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}.` : ''}`
-                      : billing.status === 'TRIAL'
-                        ? `Your ${billing.trialDays}-day free fynd Plus trial ends in ${billing.trialDaysLeft} ${billing.trialDaysLeft === 1 ? 'day' : 'days'}. After that, fynd Plus is ₹${billing.priceInr}/month.`
-                        : billing.status === 'PAST_DUE'
-                          ? 'Your latest payment is pending. Update your payment method to keep fynd Plus active.'
-                          : `Your ${billing.trialDays}-day free trial has ended. You can still read and export your data, or subscribe for ₹${billing.priceInr}/month to continue syncing.`}
-              </CardDescription>
-            </CardHeader>
-            {billing?.billingEnabled && billing.status !== 'EXEMPT' ? (
-              <CardContent className="flex flex-wrap items-center gap-2">
-                {billing.status !== 'ACTIVE' ? (
-                  billing.canSubscribeWeb ? (
-                    <Button
-                      size="sm"
-                      disabled={startSubscription.isPending || verifySubscription.isPending}
-                      onClick={() => void handleSubscribeWeb()}
-                    >
-                      {startSubscription.isPending
-                        ? 'Opening checkout...'
-                        : verifySubscription.isPending
-                          ? 'Verifying...'
-                          : `Subscribe ₹${billing.priceInr}/mo (Auto-renew)`}
-                    </Button>
-                  ) : billing.canPayOneTimeWeb ? (
-                    <Button
-                      size="sm"
-                      disabled={createOrder.isPending || verifyPayment.isPending}
-                      onClick={() => void handleStandardCheckout()}
-                    >
-                      {createOrder.isPending
-                        ? 'Starting checkout...'
-                        : verifyPayment.isPending
-                          ? 'Verifying...'
-                          : `Pay ₹${billing.priceInr} (30 days)`}
-                    </Button>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      Online checkout is not configured yet on this server.
-                    </span>
-                  )
-                ) : billing.provider === 'RAZORPAY' ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={cancelSubscription.isPending}
-                    onClick={() => void handleCancelSubscription()}
-                  >
-                    {cancelSubscription.isPending ? 'Cancelling...' : 'Cancel subscription'}
-                  </Button>
-                ) : null}
-                <span className="text-xs text-muted-foreground">
-                  Local Mode on Android is always free.
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Sparkles className="h-4 w-4" />
                 </span>
-              </CardContent>
-            ) : null}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-foreground">Plan &amp; Billing</p>
+                    {billing ? (
+                      <Badge variant={billing.status === 'EXPIRED' ? 'destructive' : billing.status === 'TRIAL' ? 'secondary' : 'outline'}>
+                        {!billing.billingEnabled
+                          ? 'Self-hosted · Free'
+                          : billing.status === 'EXEMPT'
+                            ? 'Exempt'
+                            : billing.status === 'ACTIVE'
+                              ? 'fynd Plus Active'
+                              : billing.status === 'PAST_DUE'
+                                ? 'Past due'
+                                : billing.status === 'TRIAL'
+                                  ? `Trial · ${billing.trialDaysLeft}d left`
+                                  : 'Trial expired'}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="truncate text-xs text-muted-foreground">
+                    Manage your subscription, renewals, and cancellation in the Billing tab.
+                  </p>
+                </div>
+              </div>
+              {onOpenBilling ? (
+                <Button size="sm" variant="outline" onClick={onOpenBilling}>
+                  Manage billing
+                </Button>
+              ) : null}
+            </CardContent>
           </Card>
 
           {/* Timezone Card */}
@@ -1850,6 +1667,7 @@ export function ProfileTab({
             </CardContent>
           </Card>
         </TabsContent>
+        </div>
       </Tabs>
       </div>
 

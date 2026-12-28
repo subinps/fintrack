@@ -90,6 +90,16 @@ export const PAGE_HELP = {
       'Reset Data and Permanent Account Deletion require Password or Email OTP verification. Deleting your account wipes personal records, receipts, sessions, and caches while preserving shared split groups for other members.',
     ],
   },
+  billing: {
+    title: 'Plan & billing',
+    guideHref: '/guide#security',
+    steps: [
+      'Check your current plan status, trial end date, or next renewal date.',
+      'Subscribe to fynd Plus for ₹89/month (auto-renews via Razorpay on web or Google Play on Android).',
+      'Cancel anytime at the end of your current billing period; read access and exports always remain open.',
+    ],
+    tip: 'Self-hosted instances and Mobile Local Mode are always free with no billing.',
+  },
   overview: {
     title: 'How the overview works',
     guideHref: '/guide#networth',
