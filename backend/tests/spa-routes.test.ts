@@ -131,6 +131,16 @@ describe('SPA route classification (Soft 404 fix)', () => {
             assert.equal(withQuery.status, 301);
             assert.equal(withQuery.headers.location, '/api-docs?section=auth');
 
+            // Duplicate landing aliases permanently redirect to /.
+            for (const route of ['/landing', '/landing/', '/welcome', '/welcome/']) {
+                const res = await get(route);
+                assert.equal(res.status, 301, `${route} should 301 redirect to /`);
+                assert.equal(res.headers.location, '/', `${route} location`);
+            }
+            const welcomeQuery = await get('/welcome?ref=email');
+            assert.equal(welcomeQuery.status, 301);
+            assert.equal(welcomeQuery.headers.location, '/?ref=email');
+
             // Auth and admin routes stay noindex with NO canonical pointing at homepage.
             for (const route of ['/login', '/admin', '/admin/users']) {
                 const res = await get(route);

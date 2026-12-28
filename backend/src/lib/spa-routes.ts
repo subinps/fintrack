@@ -117,13 +117,15 @@ export function getPublicPageSeo(pathname: string): PublicPageSeo | null {
 }
 
 /**
- * Returns the non-slash target path for trailing-slash variants of the 6
- * public sitemap routes (e.g. "/api-docs/" -> "/api-docs") so the server
- * can issue a 301 redirect and keep canonical URLs consistent.
+ * Returns the canonical target path for redirects:
+ * - Duplicate landing aliases (/landing, /welcome) 301-redirect to "/".
+ * - Trailing-slash variants of the 6 public sitemap routes (e.g. "/api-docs/" -> "/api-docs")
+ *   301-redirect to the non-slash URL to keep canonicals consistent.
  */
 export function getCanonicalRedirect(pathname: string): string | null {
+    const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+    if (normalized === '/landing' || normalized === '/welcome') return '/';
     if (pathname.length <= 1 || !pathname.endsWith('/')) return null;
-    const normalized = pathname.replace(/\/+$/, '') || '/';
     return PUBLIC_PAGE_SEO[normalized] ? normalized : null;
 }
 

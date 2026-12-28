@@ -120,19 +120,51 @@ function setMeta(selector: string, attribute: string, value: string): void {
   if (node) node.setAttribute(attribute, value);
 }
 
+const PUBLIC_CANONICAL_PATHS = new Set([
+  '/',
+  '/api-docs',
+  '/finscript',
+  '/terms',
+  '/privacy',
+  '/delete-account',
+]);
+
 /** Sets document.title plus description/OG/Twitter/canonical for the route. */
 export function applyRouteMeta(pathname: string): void {
   if (typeof document === 'undefined') return;
   const { title, description } = routeMeta(pathname);
   document.title = title;
-  const canonical = `${SITE_ORIGIN}${pathname === '/' ? '/' : pathname}`;
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  const canonicalPath = normalized === '/landing' || normalized === '/welcome' ? '/' : normalized;
+  const canonical = PUBLIC_CANONICAL_PATHS.has(canonicalPath) ? `${SITE_ORIGIN}${canonicalPath}` : null;
   setMeta('meta[name="description"]', 'content', description);
   setMeta('meta[property="og:title"]', 'content', title);
   setMeta('meta[property="og:description"]', 'content', description);
-  setMeta('meta[property="og:url"]', 'content', canonical);
   setMeta('meta[name="twitter:title"]', 'content', title);
   setMeta('meta[name="twitter:description"]', 'content', description);
-  setMeta('link[rel="canonical"]', 'href', canonical);
+  const ogUrl = document.head.querySelector('meta[property="og:url"]');
+  const canonicalLink = document.head.querySelector('link[rel="canonical"]');
+  if (canonical) {
+    if (ogUrl) {
+      ogUrl.setAttribute('content', canonical);
+    } else {
+      const node = document.createElement('meta');
+      node.setAttribute('property', 'og:url');
+      node.setAttribute('content', canonical);
+      document.head.appendChild(node);
+    }
+    if (canonicalLink) {
+      canonicalLink.setAttribute('href', canonical);
+    } else {
+      const node = document.createElement('link');
+      node.setAttribute('rel', 'canonical');
+      node.setAttribute('href', canonical);
+      document.head.appendChild(node);
+    }
+  } else {
+    ogUrl?.remove();
+    canonicalLink?.remove();
+  }
   let robots = document.head.querySelector('meta[name="robots"]');
   if (!robots) {
     robots = document.createElement('meta');
