@@ -255,6 +255,7 @@ export function LandingPage() {
       <Pocket />
       <Trust />
       <Developers />
+      <Pricing />
       <Closing />
     </EditorialShell>
   );
@@ -280,7 +281,7 @@ function Hero() {
           <motion.div {...enter(0)} className="flex flex-wrap items-center gap-2">
             <span className="ed-chip">
               <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--ed-signal))]" aria-hidden="true" />
-              Free · Web &amp; Android
+              Local Free · Cloud ₹89/mo after 1-month trial
             </span>
             <span className="ed-chip text-[10.5px]">Double-entry personal ledger</span>
           </motion.div>
@@ -298,7 +299,7 @@ function Hero() {
               to="/login?mode=register"
               className="group inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-all hover:bg-primary-solid/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:flex-initial sm:px-6 sm:text-[14.5px]"
             >
-              Start for free
+              Start 1-month free trial
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <a
@@ -981,7 +982,98 @@ function Developers() {
   );
 }
 
-/* ── 10. Closing ──────────────────────────────────────────────────────────── */
+/* ── 10. Pricing ──────────────────────────────────────────────────────────── */
+
+function Pricing() {
+  return (
+    <section id="pricing" className="ed-shell py-14 md:py-20">
+      <Reveal>
+        <div className="border-t border-[hsl(var(--ed-rule-strong))] pt-8">
+          <p className="ed-eyebrow">Pricing</p>
+          <h2 className="ed-display mt-3 max-w-[18ch] text-[clamp(1.85rem,1.35rem+2vw,3rem)] text-foreground">
+            Simple pricing. <em>No surprises.</em>
+          </h2>
+          <p className="ed-lede mt-3 max-w-[58ch] text-[15px]">
+            Use fynd.money offline on Android free forever. Upgrade to Cloud Mode whenever you want sync, web access, and shared tools.
+          </p>
+        </div>
+      </Reveal>
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
+        <Reveal>
+          <div className="flex h-full flex-col rounded-[16px] border border-[hsl(var(--ed-rule-strong))] bg-[hsl(var(--ed-paper-raised))] p-6">
+            <p className="ed-label text-[10.5px] text-muted-foreground">Android · Offline</p>
+            <h3 className="ed-h3 mt-2 text-foreground">Local Mode</h3>
+            <p className="mt-3 flex items-baseline gap-1.5 text-foreground">
+              <span className="font-serif text-4xl font-semibold tracking-tight">₹0</span>
+              <span className="text-[13.5px] text-muted-foreground">always free</span>
+            </p>
+            <ul className="mt-5 space-y-2 text-[13.5px] text-muted-foreground">
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>Full double-entry ledger, budgets, envelopes &amp; goals</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>Encrypted vault stored only on your phone</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>On-device FinScript automations, CSV import &amp; export</span>
+              </li>
+            </ul>
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-6 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] border border-[hsl(var(--ed-rule-strong))] bg-foreground/[0.03] px-5 text-[13.5px] font-medium text-foreground transition-colors hover:border-[hsl(var(--ed-accent)/0.5)] hover:bg-foreground/[0.06]"
+            >
+              <GooglePlayMark className="h-4 w-4 shrink-0" />
+              Get Android app
+            </a>
+          </div>
+        </Reveal>
+        <Reveal>
+          <div className="flex h-full flex-col rounded-[16px] border border-[hsl(var(--ed-accent)/0.55)] bg-[hsl(var(--ed-paper-raised))] p-6 shadow-[0_0_0_1px_hsl(var(--ed-accent)/0.14)]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="ed-label text-[10.5px] text-[hsl(var(--ed-accent))]">Web &amp; Android Sync</p>
+              <span className="ed-chip text-[10px]">1-month free trial</span>
+            </div>
+            <h3 className="ed-h3 mt-2 text-foreground">Cloud Mode</h3>
+            <p className="mt-3 flex items-baseline gap-1.5 text-foreground">
+              <span className="font-serif text-4xl font-semibold tracking-tight">₹89</span>
+              <span className="text-[13.5px] text-muted-foreground">/ month after 1-month free trial</span>
+            </p>
+            <ul className="mt-5 space-y-2 text-[13.5px] text-muted-foreground">
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>Real-time sync across Web &amp; Android devices</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>24x7 server automations, bill reminders &amp; email alerts</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--ed-accent))]" aria-hidden="true" />
+                <span>Shared goals, split groups, cloud receipts &amp; MCP access</span>
+              </li>
+            </ul>
+            <Link
+              to="/login?mode=register"
+              className="mt-6 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
+            >
+              Start 1-month free trial <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <p className="mt-2.5 text-center text-[12px] text-muted-foreground">
+              No card required for trial. Export or switch to Local Mode anytime.
+            </p>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+/* ── 11. Closing ──────────────────────────────────────────────────────────── */
 
 function Closing() {
   return (
@@ -1002,7 +1094,7 @@ function Closing() {
               to="/login?mode=register"
               className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 sm:flex-initial"
             >
-              Create free account <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Start 1-month free trial <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <a
               href={PLAY_STORE_URL}

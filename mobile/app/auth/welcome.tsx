@@ -55,9 +55,9 @@ interface Slide {
 const SLIDES: Slide[] = [
   {
     id: 'ledger',
-    eyebrow: 'FREE & SIMPLE',
+    eyebrow: 'LOCAL FREE · CLOUD SYNC',
     title: 'fynd.money finds where your money went.',
-    subtitle: 'Track spending, cards, cash and savings in one calm app, free online or fully offline on your phone.',
+    subtitle: 'Local Mode on this phone is always free. Cloud Mode includes a 1-month free trial, then ₹89/month.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
@@ -656,7 +656,7 @@ export default function WelcomeScreen() {
             </View>
           </View>
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Offline keeps your data only on this phone and does not sync. Available in English right now; Hindi and more languages are coming soon.
+            Local Mode stays free forever on this phone with no sync. Cloud Mode includes a 1-month free trial, then ₹89/month. Available in English right now; Hindi and more languages are coming soon.
           </Text>
 
           <Pressable

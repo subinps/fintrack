@@ -115,7 +115,17 @@ export function TermsPage() {
           </p>
         </DocSection>
 
-        <DocSection id="updates" title="7. Changes & contact" kicker="Legal">
+        <DocSection id="updates" title="7. Plans, trial & billing" kicker="Billing">
+          <p className="ed-prose">
+            <strong>Local Mode</strong> on Android stores your ledger solely on your device and is always free.{' '}
+            <strong>Cloud Mode</strong> (web and Android sync, cloud receipt storage, shared goals, server-side
+            automations, notifications, and MCP access) includes a <strong>1-month free trial</strong>, after which
+            continued Cloud Mode access is <strong>₹89 per month</strong>. You can export your data or switch to
+            Local Mode at any time.
+          </p>
+        </DocSection>
+
+        <DocSection id="changes" title="8. Changes & contact" kicker="Legal">
           <p className="ed-prose">
             We may update these terms as the software and hosted service evolve. The effective date appears at the top
             of this page; continued use after changes take effect means you accept the updated terms. Questions or
