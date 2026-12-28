@@ -80,7 +80,18 @@ assertRuntimeEnv();
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(helmet());
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+            // Allow Razorpay Standard/Subscriptions Checkout modal (iframe + API + script)
+            'script-src': ["'self'", 'https://checkout.razorpay.com'],
+            'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+            'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://checkout.razorpay.com'],
+            'img-src': ["'self'", 'data:', 'https://*.razorpay.com'],
+        },
+    },
+}));
 // Number of proxy hops to trust. Behind one reverse proxy this is 1; deployed
 // bare this must be 0, otherwise X-Forwarded-For lets a client pick its own IP
 // and step around the per-IP rate limiter. Default to loopback only: nginx/PM2
