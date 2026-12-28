@@ -235,6 +235,36 @@ export function verifyRazorpaySignature(rawBody: string | Buffer, signature: str
     return crypto.timingSafeEqual(a, b);
 }
 
+/**
+ * Maps all 10 Razorpay subscription lifecycle webhook events to a status
+ * transition. Returns `null` when an event should preserve the current status
+ * (for example `subscription.updated`, which only syncs metadata like `current_end`).
+ */
+export function mapRazorpayWebhookEvent(event: string): {
+    handled: boolean;
+    status: 'ACTIVE' | 'PAST_DUE' | 'EXPIRED' | null;
+    attachProvider: boolean;
+} {
+    switch (event) {
+        case 'subscription.activated':
+        case 'subscription.charged':
+        case 'subscription.resumed':
+        case 'subscription.authenticated':
+            return { handled: true, status: 'ACTIVE', attachProvider: true };
+        case 'subscription.pending':
+            return { handled: true, status: 'PAST_DUE', attachProvider: false };
+        case 'subscription.paused':
+        case 'subscription.cancelled':
+        case 'subscription.halted':
+        case 'subscription.completed':
+            return { handled: true, status: 'EXPIRED', attachProvider: false };
+        case 'subscription.updated':
+            return { handled: true, status: null, attachProvider: true };
+        default:
+            return { handled: false, status: null, attachProvider: false };
+    }
+}
+
 /** Constant-time HMAC-SHA256 verification for Razorpay Standard Checkout orders. */
 export function verifyRazorpayOrderSignature(
     orderId: string | undefined,

@@ -12,6 +12,7 @@ import {
     isGooglePlayConfigured,
     isRazorpayConfigured,
     isRazorpayOrderConfigured,
+    mapRazorpayWebhookEvent,
     verifyGooglePlaySubscription,
     verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
@@ -248,11 +249,12 @@ router.post('/razorpay/webhook', async (req, res) => {
         return res.json({ ok: true, ignored: true });
     }
 
-    const user = subscriptionId
+    let user = subscriptionId
         ? await prisma.user.findFirst({ where: { razorpaySubscriptionId: subscriptionId }, select: { id: true } })
-        : noteUserId
-          ? await prisma.user.findUnique({ where: { id: noteUserId }, select: { id: true } })
-          : null;
+        : null;
+    if (!user && noteUserId) {
+        user = await prisma.user.findUnique({ where: { id: noteUserId }, select: { id: true } });
+    }
 
     if (!user) {
         return res.json({ ok: true, ignored: true });
@@ -263,32 +265,25 @@ router.post('/razorpay/webhook', async (req, res) => {
             ? new Date(sub.current_end * 1000)
             : null;
 
-    if (event === 'subscription.activated' || event === 'subscription.charged') {
-        await prisma.user.update({
-            where: { id: user.id },
-            data: {
-                subscriptionStatus: 'ACTIVE',
-                subscriptionProvider: 'RAZORPAY',
-                ...(subscriptionId ? { razorpaySubscriptionId: subscriptionId } : {}),
-                ...(currentPeriodEnd ? { subscriptionCurrentPeriodEnd: currentPeriodEnd } : {}),
-            },
-        });
-    } else if (event === 'subscription.pending') {
-        await prisma.user.update({
-            where: { id: user.id },
-            data: { subscriptionStatus: 'PAST_DUE' },
-        });
-    } else if (event === 'subscription.cancelled' || event === 'subscription.halted' || event === 'subscription.completed') {
-        await prisma.user.update({
-            where: { id: user.id },
-            data: {
-                subscriptionStatus: 'EXPIRED',
-                ...(currentPeriodEnd ? { subscriptionCurrentPeriodEnd: currentPeriodEnd } : {}),
-            },
-        });
+    const transition = mapRazorpayWebhookEvent(event);
+    if (transition.handled) {
+        const data: Record<string, unknown> = {};
+        if (transition.status) data.subscriptionStatus = transition.status;
+        if (transition.attachProvider) {
+            data.subscriptionProvider = 'RAZORPAY';
+            if (subscriptionId) data.razorpaySubscriptionId = subscriptionId;
+        }
+        if (currentPeriodEnd) data.subscriptionCurrentPeriodEnd = currentPeriodEnd;
+
+        if (Object.keys(data).length > 0) {
+            await prisma.user.update({
+                where: { id: user.id },
+                data,
+            });
+        }
     }
 
-    return res.json({ ok: true });
+    return res.json({ ok: true, handled: transition.handled });
 });
 
 export default router;

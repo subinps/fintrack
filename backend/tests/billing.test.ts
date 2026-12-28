@@ -6,6 +6,7 @@ import {
     createRazorpayOrder,
     isBillingEnabled,
     isPaywallExemptPath,
+    mapRazorpayWebhookEvent,
     verifyRazorpayOrderSignature,
     verifyRazorpaySignature,
     verifyRazorpaySubscriptionSignature,
@@ -148,5 +149,30 @@ describe('fynd Plus billing (env-gated so self-hosted has zero paywall)', () => 
         assert.equal(verifyRazorpaySubscriptionSignature(paymentId, subscriptionId, 'wrong_sig', secret), false);
         assert.equal(verifyRazorpaySubscriptionSignature('', subscriptionId, validSig, secret), false);
         assert.equal(verifyRazorpaySubscriptionSignature(paymentId, '', validSig, secret), false);
+    });
+
+    it('maps all 10 Razorpay subscription webhook events cleanly', () => {
+        for (const ev of ['subscription.charged', 'subscription.activated', 'subscription.resumed', 'subscription.authenticated']) {
+            const t = mapRazorpayWebhookEvent(ev);
+            assert.equal(t.handled, true, ev);
+            assert.equal(t.status, 'ACTIVE', ev);
+            assert.equal(t.attachProvider, true, ev);
+        }
+        assert.deepEqual(mapRazorpayWebhookEvent('subscription.pending'), {
+            handled: true,
+            status: 'PAST_DUE',
+            attachProvider: false,
+        });
+        for (const ev of ['subscription.paused', 'subscription.halted', 'subscription.cancelled', 'subscription.completed']) {
+            const t = mapRazorpayWebhookEvent(ev);
+            assert.equal(t.handled, true, ev);
+            assert.equal(t.status, 'EXPIRED', ev);
+        }
+        assert.deepEqual(mapRazorpayWebhookEvent('subscription.updated'), {
+            handled: true,
+            status: null,
+            attachProvider: true,
+        });
+        assert.equal(mapRazorpayWebhookEvent('payment.unknown').handled, false);
     });
 });
