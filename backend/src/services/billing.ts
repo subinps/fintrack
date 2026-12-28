@@ -417,6 +417,7 @@ export async function verifyGooglePlaySubscription(purchaseToken: string) {
     }
     const packageName = process.env.GOOGLE_PLAY_PACKAGE_NAME?.trim() || 'money.fynd.app';
     const accessToken = await getGooglePlayAccessToken(rawSa);
+    const clientEmail = (JSON.parse(rawSa) as { client_email?: string }).client_email ?? 'unknown';
     const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(
         packageName,
     )}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
@@ -426,9 +427,15 @@ export async function verifyGooglePlaySubscription(purchaseToken: string) {
     const data = (await res.json()) as {
         subscriptionState?: string;
         lineItems?: { expiryTime?: string; productId?: string }[];
-        error?: { message?: string };
+        error?: { message?: string; status?: string };
     };
     if (!res.ok) {
+        console.warn('[billing] google-play api error:', {
+            httpStatus: res.status,
+            googleStatus: data.error?.status ?? null,
+            packageName,
+            clientEmail,
+        });
         throw new Error(data.error?.message || 'Google Play verification failed');
     }
     const activeStates = new Set(['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD']);
