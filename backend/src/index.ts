@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
@@ -31,7 +32,7 @@ import goalRoutes from './routes/goals';
 import { authenticateToken } from './middleware/auth';
 import { maintenanceGuard } from './middleware/admin';
 import { metricsMiddleware, flushMetrics, pruneMetrics } from './lib/admin-metrics';
-import { isNoindexRoute, isSpaRoute, looksLikeAssetPath } from './lib/spa-routes';
+import { getCanonicalRedirect, injectPageSeo, isNoindexRoute, isSpaRoute, looksLikeAssetPath } from './lib/spa-routes';
 import { startAuthCacheSync } from './lib/admin-access';
 import { startTokenVersionSync } from './lib/token-version';
 import { startSettingsSync, getRetention } from './lib/admin-settings';
@@ -265,12 +266,26 @@ app.use(['/api', '/api/*', '/mcp', '/mcp/*'], (_req, res) => {
 // files get a plain 404 instead of an HTML body. Auth and admin routes are
 // real pages but carry X-Robots-Tag: noindex.
 if (process.env.NODE_ENV === 'production') {
+    const indexFile = path.join(__dirname, '../public/index.html');
+    let cachedIndexHtml: string | null = null;
+    const readIndexHtml = (): string => {
+        if (cachedIndexHtml !== null) return cachedIndexHtml;
+        cachedIndexHtml = fs.readFileSync(indexFile, 'utf8');
+        return cachedIndexHtml;
+    };
+
     app.get('*', (req, res) => {
-        const indexFile = path.join(__dirname, '../public/index.html');
+        const redirectTarget = getCanonicalRedirect(req.path);
+        if (redirectTarget) {
+            const qsIndex = req.originalUrl.indexOf('?');
+            const suffix = qsIndex >= 0 ? req.originalUrl.slice(qsIndex) : '';
+            res.redirect(301, `${redirectTarget}${suffix}`);
+            return;
+        }
         res.setHeader('Cache-Control', 'no-cache');
         if (isSpaRoute(req.path)) {
             if (isNoindexRoute(req.path)) res.setHeader('X-Robots-Tag', 'noindex');
-            res.sendFile(indexFile);
+            res.type('html').send(injectPageSeo(readIndexHtml(), req.path));
             return;
         }
         res.status(404);
@@ -279,7 +294,7 @@ if (process.env.NODE_ENV === 'production') {
             res.type('text/plain').send('Not found');
             return;
         }
-        res.sendFile(indexFile);
+        res.type('html').send(injectPageSeo(readIndexHtml(), req.path));
     });
 }
 
