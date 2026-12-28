@@ -56,13 +56,25 @@ const SLIDES: Slide[] = [
   {
     id: 'ledger',
     eyebrow: 'LOCAL FREE · CLOUD SYNC',
-    title: 'fynd.money finds where your money went.',
-    subtitle: 'Local Mode on this phone is always free. fynd Plus includes a 1-month free trial, then ₹89/month.',
+    title: 'Pick how your money stays private.',
+    subtitle: 'Local Mode stays offline and free forever. fynd Plus adds cloud sync, MCP connectivity, and AI Agent recording.',
     icon: 'wallet-outline',
     accentKey: 'primary',
     highlights: [
-      { icon: 'checkmark-done-outline', label: 'Always balanced' },
-      { icon: 'flash-outline', label: 'Quick 5-sec entry' },
+      { icon: 'phone-portrait-outline', label: 'Local: free forever' },
+      { icon: 'cloud-done-outline', label: 'Plus: 30-day trial' },
+    ],
+  },
+  {
+    id: 'ai',
+    eyebrow: 'FYND PLUS EXCLUSIVE',
+    title: 'Record with AI & connect via MCP',
+    subtitle: 'Chat to log entries, scan receipts with your AI Agent, and connect Claude, ChatGPT, or 24x7 agents via MCP.',
+    icon: 'git-network-outline',
+    accentKey: 'equity',
+    highlights: [
+      { icon: 'sparkles-outline', label: 'AI Agent recording' },
+      { icon: 'git-network-outline', label: 'MCP connectivity' },
     ],
   },
   {
@@ -75,18 +87,6 @@ const SLIDES: Slide[] = [
     highlights: [
       { icon: 'layers-outline', label: 'Unspent carry-over' },
       { icon: 'flag-outline', label: 'Goal progress' },
-    ],
-  },
-  {
-    id: 'ai',
-    eyebrow: 'OPTIONAL AUTO-CAPTURE',
-    title: 'Turn receipts & alerts into entries',
-    subtitle: 'Share payment screenshots or bank alerts to draft entries automatically. Skip typing whenever you want.',
-    icon: 'chatbubble-ellipses-outline',
-    accentKey: 'equity',
-    highlights: [
-      { icon: 'share-social-outline', label: 'Share screenshots' },
-      { icon: 'lock-closed-outline', label: 'Private & optional' },
     ],
   },
   {
@@ -656,7 +656,7 @@ export default function WelcomeScreen() {
             </View>
           </View>
           <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Local Mode stays free forever on this phone with no sync. fynd Plus includes a 1-month free trial, then ₹89/month. Available in English right now; Hindi and more languages are coming soon.
+            Local Mode: always free on-device. fynd Plus (cloud sync, MCP connectivity &amp; AI Agent recording): 30-day free trial, then ₹89/mo.
           </Text>
 
           <Pressable

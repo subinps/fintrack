@@ -65,6 +65,8 @@ import { FeedbackPrompt } from '../components/FeedbackPrompt';
 import { NotificationBell } from '../components/NotificationBell';
 import { InstallAppBanner, IosInstallGuideDialog, usePwaInstall } from '../components/system/InstallAppPrompt';
 import { useSplitInvites } from '../hooks/useSplits';
+import { useBillingStatus } from '../hooks/useBilling';
+import { TrialWelcomeModal } from '../components/TrialWelcomeModal';
 import { CommandPalette } from '../components/CommandPalette';
 import { JUMP_TABS, resolveShortcut } from '../lib/shortcuts';
 import { ShortcutSheet } from '../components/system/ShortcutSheet';
@@ -256,6 +258,7 @@ export function Dashboard() {
   const aiChatSnapshot = useSyncExternalStore(subscribeAiChat, getAiChatSnapshot, getAiChatSnapshot);
   const [workspacePrefs, setWorkspacePrefs] = useState<WebWorkspacePrefs>(() => readWorkspacePrefs());
   const { data: splitInvites = [] } = useSplitInvites(isWebTabEnabled('shared', workspacePrefs));
+  const { data: billingStatus } = useBillingStatus(Boolean(user));
   const pwaInstall = usePwaInstall();
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => readPrivacyMode());
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
@@ -1021,6 +1024,34 @@ export function Dashboard() {
               <div className="lg:hidden">
                 <InstallAppBanner />
               </div>
+              {billingStatus?.billingEnabled && activeTab !== 'billing' && (billingStatus.status === 'EXPIRED' || billingStatus.status === 'PAST_DUE' || (billingStatus.status === 'TRIAL' && billingStatus.trialDaysLeft <= 7)) ? (
+                <div
+                  className={cn(
+                    'mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-4 py-2.5 text-xs',
+                    billingStatus.status === 'EXPIRED' || billingStatus.status === 'PAST_DUE'
+                      ? 'border-destructive/35 bg-destructive/10 text-foreground'
+                      : 'border-primary/30 bg-primary/10 text-foreground',
+                  )}
+                >
+                  <span className="leading-snug">
+                    {billingStatus.status === 'EXPIRED'
+                      ? `Your ${billingStatus.trialDays}-day fynd Plus trial has ended. You are in read-only mode (viewing & export stay open).`
+                      : billingStatus.status === 'PAST_DUE'
+                        ? 'Your fynd Plus payment is pending. Update billing to keep syncing and editing.'
+                        : `${billingStatus.trialDaysLeft} ${billingStatus.trialDaysLeft === 1 ? 'day' : 'days'} left in your free fynd Plus trial.`}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={billingStatus.status === 'TRIAL' ? 'outline' : 'default'}
+                    className="h-7 px-3 text-xs"
+                    onClick={() => navigateToTab('billing')}
+                  >
+                    {billingStatus.status === 'TRIAL' ? 'View plan' : `Subscribe (₹${billingStatus.priceInr}/mo)`}
+                  </Button>
+                </div>
+              ) : null}
+              <TrialWelcomeModal onOpenBilling={() => navigateToTab('billing')} />
               <motion.div
                 key={activeTab}
                 role="region"

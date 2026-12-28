@@ -18,6 +18,7 @@ import { selectionHaptic } from '../../src/lib/haptics';
 import { TAB_META, visibleTabIds, type TabRouteId } from '../../src/lib/navigationLayout';
 import { buildSpatialTabSequence, markTabTransition } from '../../src/lib/tabNavigation';
 import { useAuth } from '../../src/context/AuthContext';
+import { TrialWelcomeSheet } from '../../src/components/TrialWelcomeSheet';
 import { useTransactionDrafts } from '../../src/hooks/useQueries';
 import { useDraftAccountProposals } from '../../src/features/automation/useAccountProposals';
 
@@ -224,6 +225,7 @@ export default function TabLayout() {
   const { colors, reduceMotion } = useTheme();
 
   return (
+    <>
     <Tabs
       backBehavior="history"
       detachInactiveScreens={false}
@@ -277,6 +279,8 @@ export default function TabLayout() {
       <Tabs.Screen name="debts" options={{ href: null, title: 'Debts' }} />
       <Tabs.Screen name="settings" options={{ title: 'Hub' }} />
     </Tabs>
+    <TrialWelcomeSheet />
+    </>
   );
 }
 
