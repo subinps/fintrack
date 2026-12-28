@@ -5,14 +5,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
-  Card,
-  InlineBanner,
   Screen,
   Text,
   useSnackbar,
   useTheme,
 } from '../../src/design-system';
-import { alpha, radius, space } from '../../src/design-system/tokens';
+import { alpha, space } from '../../src/design-system/tokens';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAlert } from '../../src/context/AlertContext';
 import { useGetUser } from '../../src/hooks/useQueries';
@@ -32,57 +30,39 @@ function formatShortDate(iso: string | null | undefined): string | null {
 }
 
 function providerLabel(provider: string | null | undefined): string {
-  if (!provider) return 'None';
+  if (!provider) return 'Google Play';
   if (provider === 'GOOGLE_PLAY') return 'Google Play';
   if (provider === 'RAZORPAY') return 'Razorpay';
   return provider;
 }
 
-const FEATURES: readonly {
+const VALUE_PILLARS: readonly {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
-  subtitle: string;
-  local: boolean;
-  featured?: boolean;
+  body: string;
 }[] = [
   {
     icon: 'git-network-outline',
     title: 'MCP connectivity',
-    subtitle: 'Connect Claude, ChatGPT & 24x7 agents',
-    local: false,
-    featured: true,
+    body: 'Wire Claude, ChatGPT, or 24x7 agents straight to your ledger.',
   },
   {
     icon: 'sparkles-outline',
-    title: 'Record with AI Agent',
-    subtitle: 'Log via chat, scan receipts & auto-draft',
-    local: false,
-    featured: true,
+    title: 'Record with your AI Agent',
+    body: 'Log expenses by chat, scan receipts, and auto-draft entries.',
   },
   {
     icon: 'cloud-done-outline',
-    title: 'Real-time cloud sync',
-    subtitle: 'Android & web stay live in sync',
-    local: false,
+    title: 'Live cloud sync & automations',
+    body: 'Android and web in sync, shared goals, splits, and scheduled rules.',
   },
-  {
-    icon: 'people-outline',
-    title: 'Shared goals & splits',
-    subtitle: 'Partner targets & group settlements',
-    local: false,
-  },
-  {
-    icon: 'flash-outline',
-    title: '24x7 automations',
-    subtitle: 'Scheduled rules, reminders & digests',
-    local: false,
-  },
-  {
-    icon: 'shield-checkmark-outline',
-    title: 'Private double-entry ledger',
-    subtitle: 'Budgets, reports & SQLCipher vault',
-    local: true,
-  },
+];
+
+const COMPARE_ROWS: readonly { label: string; local: boolean }[] = [
+  { label: 'MCP connectivity', local: false },
+  { label: 'AI Agent recording & receipts', local: false },
+  { label: 'Cloud sync & shared goals', local: false },
+  { label: 'Private ledger & JSON export', local: true },
 ];
 
 export default function BillingSettingsScreen() {
@@ -101,14 +81,13 @@ export default function BillingSettingsScreen() {
   } = useBillingStatus(!isLocalMode);
   const cancelWebSub = useCancelWebSubscription();
 
-  const [detailTab, setDetailTab] = useState<'included' | 'compare'>('included');
   const [busy, setBusy] = useState<'subscribe' | 'restore' | 'manage' | 'cancel' | null>(null);
   const playAvailable = isPlayBillingAvailable();
 
   const priceInr = billing?.priceInr ?? 89;
   const trialDays = billing?.trialDays ?? 30;
   const trialDaysLeft = billing?.trialDaysLeft ?? 0;
-  const trialProgress = trialDays > 0 ? Math.max(0.06, Math.min(1, (trialDays - trialDaysLeft) / trialDays)) : 0;
+  const trialPct = trialDays > 0 ? Math.max(6, Math.min(100, Math.round(((trialDays - trialDaysLeft) / trialDays) * 100))) : 0;
   const trialEndLabel = formatShortDate(billing?.trialEndsAt);
   const periodEndLabel = formatShortDate(billing?.currentPeriodEnd);
 
@@ -119,80 +98,26 @@ export default function BillingSettingsScreen() {
   const isExpired = billing?.status === 'EXPIRED';
   const isExempt = billing?.status === 'EXEMPT';
 
-  const passStatusColor =
+  const statusAccent =
     isExpired || isPastDue
       ? colors.expense
       : isTrial
         ? colors.primaryStrong
         : colors.income;
 
-  const passTitle = isLocalMode
-    ? 'Local Mode'
+  const statusLabel = isLocalMode
+    ? 'Local Mode · Free'
     : !billing || !billing.billingEnabled
-      ? 'Self-hosted'
+      ? 'Self-hosted · Free'
       : isActive
-        ? 'fynd Plus'
+        ? `Active · ${providerLabel(billing.provider)}`
         : isTrial
-          ? 'fynd Plus Trial'
+          ? `${trialDaysLeft}d left in free trial`
           : isExempt
-            ? 'fynd Plus'
+            ? 'Exempt access'
             : isPastDue
-              ? 'Payment Pending'
-              : 'Read-only Mode';
-
-  const passPill = isLocalMode || !billing?.billingEnabled
-    ? 'Free forever'
-    : isActive
-      ? 'Active'
-      : isTrial
-        ? `${trialDaysLeft}d left`
-        : isExempt
-          ? 'Exempt'
-          : isPastDue
-            ? 'Action needed'
-            : 'Expired';
-
-  const profileRows = isLocalMode
-    ? [
-        {
-          id: 'name',
-          label: 'Display name',
-          value: user?.name?.trim() || 'Add name',
-          done: Boolean(user?.name?.trim()),
-          route: '/settings/account' as const,
-        },
-        {
-          id: 'backup',
-          label: 'Vault backups',
-          value: 'Export JSON',
-          done: true,
-          route: '/settings/data-backup' as const,
-        },
-      ]
-    : [
-        {
-          id: 'name',
-          label: 'Profile',
-          value: user?.name?.trim() || 'Set name',
-          done: Boolean(user?.name?.trim()),
-          route: '/settings/account' as const,
-        },
-        {
-          id: 'tz',
-          label: 'Timezone',
-          value: user?.timezone?.trim() || 'Set timezone',
-          done: Boolean(user?.timezone?.trim()),
-          route: '/settings/account' as const,
-        },
-        {
-          id: 'sec',
-          label: 'Sign-in & devices',
-          value: user?.googleConnected ? 'Google linked' : 'Password',
-          done: true,
-          route: '/settings/account' as const,
-        },
-      ];
-  const readyCount = profileRows.filter((r) => r.done).length;
+              ? 'Payment pending'
+              : 'Trial ended · Read-only';
 
   const handlePlaySubscribe = async () => {
     setBusy('subscribe');
@@ -230,10 +155,10 @@ export default function BillingSettingsScreen() {
 
   const handleCancelWebSubscription = () => {
     showAlert(
-      'Cancel subscription?',
+      'Cancel fynd Plus?',
       'Auto-renewal stops at the end of this billing period. Viewing, export, and Local Mode remain open.',
       [
-        { text: 'Keep plan', style: 'cancel' },
+        { text: 'Keep Plus', style: 'cancel' },
         {
           text: 'Cancel at cycle end',
           style: 'destructive',
@@ -256,140 +181,110 @@ export default function BillingSettingsScreen() {
     );
   };
 
+  const hairline = alpha(colors.border, isDark ? 0.65 : 0.85);
+
   return (
     <Screen
-      title="Plan & Billing"
-      subtitle="Membership, MCP & AI access, cancellation"
+      title="fynd Plus"
+      subtitle={billingLoading && !isLocalMode ? 'Checking plan...' : statusLabel}
       refreshing={userRefreshing || billingRefreshing}
       onRefresh={() => {
         if (!isLocalMode) void Promise.all([refetchUser(), refetchBilling()]);
       }}
     >
-      {/* Signature Membership Pass Hero */}
-      <View
-        style={[
-          styles.pass,
-          {
-            backgroundColor: isDark ? '#101218' : colors.card,
-            borderColor: alpha(passStatusColor, isDark ? 0.34 : 0.28),
-          },
-        ]}
-      >
+      {/* Borderless Editorial Hero */}
+      <View style={styles.hero}>
         <LinearGradient
-          colors={
-            isDark
-              ? [alpha(colors.primary, 0.24), alpha(colors.primary, 0.04), 'transparent']
-              : [alpha(colors.primary, 0.14), alpha(colors.primary, 0.02), 'transparent']
-          }
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+          colors={[
+            alpha(colors.primary, isDark ? 0.22 : 0.14),
+            alpha(colors.primary, 0.02),
+            'transparent',
+          ]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
           pointerEvents="none"
-          style={StyleSheet.absoluteFill}
+          style={styles.heroGlow}
         />
 
-        <View style={styles.passHeader}>
-          <View style={styles.brandRow}>
-            <View style={[styles.brandDot, { backgroundColor: passStatusColor }]} />
-            <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>
-              {billingLoading && !isLocalMode ? 'CHECKING PLAN' : 'FYND MEMBERSHIP'}
-            </Text>
-          </View>
-          <View style={[styles.statusPill, { backgroundColor: alpha(passStatusColor, 0.15) }]}>
-            <Text style={[styles.statusPillText, { color: passStatusColor }]}>{passPill}</Text>
-          </View>
+        <View
+          style={[
+            styles.monogram,
+            {
+              backgroundColor: alpha(statusAccent, 0.14),
+              borderColor: alpha(statusAccent, 0.3),
+            },
+          ]}
+        >
+          <Ionicons
+            name={isLocalMode ? 'phone-portrait-outline' : isExpired ? 'lock-closed-outline' : 'sparkles'}
+            size={24}
+            color={statusAccent}
+          />
         </View>
 
-        <View style={{ gap: 2 }}>
-          <Text style={[styles.passTitle, { color: colors.foreground }]}>{passTitle}</Text>
-          <View style={styles.priceLine}>
-            <Text style={[styles.bigFigure, { color: colors.foreground }]}>
-              {isLocalMode || !isHostedPaidMode || isExempt
-                ? '₹0'
-                : isTrial
-                  ? `${trialDaysLeft} days`
-                  : `₹${priceInr}`}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {isLocalMode || !isHostedPaidMode || isExempt
-                ? 'free forever'
-                : isTrial
-                  ? `remaining of ${trialDays}-day trial`
-                  : 'per month · cancel anytime'}
-            </Text>
-          </View>
-        </View>
+        <Text style={[styles.headline, { color: colors.foreground }]}>
+          {isLocalMode
+            ? 'Private on this phone.'
+            : isActive
+              ? 'You have fynd Plus.'
+              : isExpired
+                ? 'Your trial has ended.'
+                : 'Your money, on autopilot.'}
+        </Text>
 
-        {isTrial ? (
-          <View style={{ gap: 6 }}>
-            <View style={[styles.progressTrack, { backgroundColor: alpha(colors.foreground, 0.1) }]}>
-              <View
-                style={[
-                  styles.progressBar,
-                  {
-                    width: `${Math.round(trialProgress * 100)}%`,
-                    backgroundColor: colors.primaryStrong,
-                  },
-                ]}
-              />
-            </View>
-            <Text variant="caption" tone="muted">
-              Trial ends {trialEndLabel ?? `in ${trialDaysLeft} days`}. Continues at ₹{priceInr}/mo if you subscribe.
-            </Text>
-          </View>
-        ) : (
-          <Text variant="caption" tone="muted">
-            {isLocalMode
-              ? 'Stored privately on this phone with SQLCipher. Upgrade anytime for cloud sync, MCP & AI Agent recording.'
-              : !isHostedPaidMode
-                ? 'Self-hosted server with zero paywall, trial, or billing data.'
-                : isActive
-                  ? `Renews automatically via ${providerLabel(billing?.provider)}${periodEndLabel ? ` on ${periodEndLabel}` : ''}.`
+        <Text variant="body" tone="muted" style={styles.subhead}>
+          {isLocalMode
+            ? 'Local Mode is free forever. Upgrade anytime for cloud sync, MCP connectivity, and AI Agent recording.'
+            : !isHostedPaidMode
+              ? 'Self-hosted servers are completely free with no billing or trial limits.'
+              : isActive
+                ? `Full cloud, MCP & AI access active${periodEndLabel ? ` through ${periodEndLabel}` : ''}.`
+                : isTrial
+                  ? `You already have ${trialDaysLeft} ${trialDaysLeft === 1 ? 'day' : 'days'} free (ends ${trialEndLabel ?? 'soon'}). Subscribe only when you are ready.`
                   : isExempt
-                    ? 'Exempt account with full fynd Plus access.'
+                    ? 'This account has full exempt access.'
                     : isPastDue
-                      ? 'Latest renewal is pending. Update your payment method to restore write access.'
-                      : 'Read & JSON/CSV export remain open. Subscribe to unlock writes, sync, MCP & AI.'}
-          </Text>
-        )}
+                      ? 'Your latest renewal payment is pending. Update your payment method to continue editing.'
+                      : 'Read and export stay open forever. Subscribe to unlock writes, sync, MCP, and AI.'}
+        </Text>
 
+        {/* Big Restrained Price Anchor */}
         {isHostedPaidMode && !isExempt ? (
-          <View style={[styles.metaStrip, { borderTopColor: alpha(colors.border, 0.7) }]}>
-            <View style={styles.metaCol}>
-              <Text variant="caption" tone="muted">Rate</Text>
-              <Text variant="label">₹{priceInr}/mo</Text>
+          <View style={styles.priceAnchor}>
+            <Text style={[styles.priceNum, { color: colors.foreground }]}>₹{priceInr}</Text>
+            <Text variant="body" tone="muted">/ month</Text>
+          </View>
+        ) : null}
+
+        {/* Minimal Trial Progress Line */}
+        {isTrial ? (
+          <View style={styles.trialMeter}>
+            <View style={[styles.meterTrack, { backgroundColor: alpha(colors.foreground, 0.1) }]}>
+              <View style={[styles.meterFill, { width: `${trialPct}%`, backgroundColor: colors.primaryStrong }]} />
             </View>
-            <View style={[styles.metaDivider, { backgroundColor: alpha(colors.border, 0.7) }]} />
-            <View style={styles.metaCol}>
-              <Text variant="caption" tone="muted">Via</Text>
-              <Text variant="label" numberOfLines={1}>{providerLabel(billing?.provider)}</Text>
-            </View>
-            <View style={[styles.metaDivider, { backgroundColor: alpha(colors.border, 0.7) }]} />
-            <View style={styles.metaCol}>
-              <Text variant="caption" tone="muted">{isTrial ? 'Trial ends' : 'Renews'}</Text>
-              <Text variant="label" numberOfLines={1}>
-                {isTrial ? (trialEndLabel ?? `${trialDaysLeft}d`) : (periodEndLabel ?? 'Paused')}
-              </Text>
+            <View style={styles.meterLabels}>
+              <Text variant="caption" tone="muted">{trialDays - trialDaysLeft}d used</Text>
+              <Text variant="caption" color={colors.primaryStrong}>{trialDaysLeft}d left</Text>
             </View>
           </View>
         ) : null}
       </View>
 
-      {/* Focused Action Zone */}
+      {/* Primary Action Block (single focal CTA, zero visual noise) */}
       {isHostedPaidMode && !isExempt ? (
-        <View style={{ gap: space.sm }}>
+        <View style={styles.ctaBlock}>
           {!isActive ? (
             <Button
-              label={`Subscribe with Google Play · ₹${priceInr}/mo`}
+              label={playAvailable ? `Subscribe · ₹${priceInr}/month` : 'Available on Play Store build'}
               size="lg"
               fullWidth
-              icon="sparkles"
               loading={busy === 'subscribe'}
               disabled={busy !== null || !playAvailable}
               onPress={() => void handlePlaySubscribe()}
             />
           ) : billing?.provider === 'GOOGLE_PLAY' ? (
             <Button
-              label="Manage or cancel in Google Play"
+              label="Manage or cancel subscription"
               size="lg"
               variant="tonal"
               fullWidth
@@ -404,339 +299,238 @@ export default function BillingSettingsScreen() {
               size="lg"
               variant="tonal"
               fullWidth
-              icon="close-circle-outline"
               loading={busy === 'cancel'}
               disabled={busy !== null}
               onPress={handleCancelWebSubscription}
             />
           ) : null}
 
-          {!isActive && !playAvailable ? (
-            <InlineBanner
-              tone="info"
-              icon="information-circle-outline"
-              title="Play Store build required"
-              body="Google Play Billing runs in the installed Play Store Android release."
-            />
-          ) : null}
-
-          <View style={styles.secondaryActionRow}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy !== null || !playAvailable}
-              onPress={() => void handlePlayRestore()}
-              style={({ pressed }) => [styles.textAction, { opacity: busy !== null || !playAvailable ? 0.45 : pressed ? 0.65 : 1 }]}
-            >
-              <Ionicons name="refresh-outline" size={15} color={colors.mutedForeground} />
-              <Text variant="caption" tone="muted">
-                {busy === 'restore' ? 'Restoring...' : 'Restore Google Play purchases'}
-              </Text>
-            </Pressable>
+          <View style={styles.ctaMeta}>
+            <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+              {isActive
+                ? `Auto-renews via ${providerLabel(billing?.provider)}. Cancel anytime.`
+                : 'Billed monthly via Google Play · No second trial · Cancel in 2 taps'}
+            </Text>
+            {playAvailable ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy !== null}
+                onPress={() => void handlePlayRestore()}
+                style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed || busy !== null ? 0.5 : 1 })}
+              >
+                <Text variant="caption" color={colors.primaryStrong}>
+                  {busy === 'restore' ? 'Restoring purchase...' : 'Restore purchase'}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}
 
-      {/* Segmented Feature Explorer */}
-      <View style={{ gap: space.sm }}>
-        <View style={[styles.segmented, { backgroundColor: alpha(colors.foreground, 0.06), borderColor: colors.border }]}>
-          {(['included', 'compare'] as const).map((tab) => {
-            const selected = detailTab === tab;
-            return (
-              <Pressable
-                key={tab}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                onPress={() => setDetailTab(tab)}
-                style={[
-                  styles.segmentBtn,
-                  selected ? { backgroundColor: colors.card, borderColor: colors.border } : null,
-                ]}
-              >
-                <Text
-                  variant="label"
-                  color={selected ? colors.foreground : colors.mutedForeground}
-                >
-                  {tab === 'included' ? "What's in Plus" : 'Local vs Plus'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Card padding={0} style={{ overflow: 'hidden' }}>
-          {detailTab === 'included' ? (
-            FEATURES.filter((f) => !f.local).map((item, idx, arr) => (
-              <View
-                key={item.title}
-                style={[
-                  styles.featureRow,
-                  idx < arr.length - 1 ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : null,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.iconTile,
-                    { backgroundColor: item.featured ? alpha(colors.primary, 0.16) : alpha(colors.foreground, 0.06) },
-                  ]}
-                >
-                  <Ionicons
-                    name={item.icon}
-                    size={17}
-                    color={item.featured ? colors.primaryStrong : colors.mutedForeground}
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text variant="label" numberOfLines={1}>{item.title}</Text>
-                    {item.featured ? (
-                      <View style={[styles.keyBadge, { backgroundColor: alpha(colors.primary, 0.14) }]}>
-                        <Text style={[styles.keyBadgeText, { color: colors.primaryStrong }]}>KEY</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text variant="caption" tone="muted" numberOfLines={1}>{item.subtitle}</Text>
-                </View>
-              </View>
-            ))
-          ) : (
-            <>
-              <View style={[styles.compareHead, { borderBottomColor: colors.border }]}>
-                <Text variant="caption" tone="muted" style={{ flex: 1 }}>CAPABILITY</Text>
-                <Text variant="caption" tone="muted" style={{ width: 48, textAlign: 'center' }}>LOCAL</Text>
-                <Text variant="caption" color={colors.primaryStrong} style={{ width: 48, textAlign: 'center', fontWeight: '700' }}>PLUS</Text>
-              </View>
-              {FEATURES.map((item, idx) => (
-                <View
-                  key={item.title}
-                  style={[
-                    styles.featureRow,
-                    idx < FEATURES.length - 1 ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : null,
-                  ]}
-                >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text variant="label" numberOfLines={1}>{item.title}</Text>
-                  </View>
-                  <View style={{ width: 48, alignItems: 'center' }}>
-                    <Ionicons
-                      name={item.local ? 'checkmark' : 'remove'}
-                      size={17}
-                      color={item.local ? colors.income : colors.mutedForeground}
-                    />
-                  </View>
-                  <View style={{ width: 48, alignItems: 'center' }}>
-                    <Ionicons name="checkmark" size={17} color={colors.primaryStrong} />
-                  </View>
-                </View>
-              ))}
-            </>
-          )}
-        </Card>
-      </View>
-
-      {/* Grouped Account & Profile Rows */}
-      <View style={{ gap: space.xs }}>
-        <View style={styles.sectionLabelRow}>
-          <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>ACCOUNT SETUP</Text>
-          <Text variant="caption" tone="muted">{readyCount}/{profileRows.length} ready</Text>
-        </View>
-        <Card padding={0} style={{ overflow: 'hidden' }}>
-          {profileRows.map((row, idx) => (
-            <Pressable
-              key={row.id}
-              accessibilityRole="button"
-              onPress={() => router.push(row.route)}
-              style={({ pressed }) => [
-                styles.groupedRow,
-                idx < profileRows.length - 1 ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : null,
-                { opacity: pressed ? 0.68 : 1 },
-              ]}
-            >
-              <Text variant="body" style={{ flex: 1 }}>{row.label}</Text>
-              <Text variant="caption" tone="muted" numberOfLines={1} style={{ maxWidth: 150 }}>
-                {row.value}
-              </Text>
-              <Ionicons name="chevron-forward" size={15} color={colors.mutedForeground} />
-            </Pressable>
-          ))}
-        </Card>
-      </View>
-
-      {/* Quiet Guarantees Footer */}
-      <View style={styles.guarantees}>
-        {[
-          'Cancel anytime at cycle end with no lock-in.',
-          'Reading & JSON/CSV export remain open even after expiry.',
-          'Local Mode on Android and self-hosted servers stay free forever.',
-        ].map((line) => (
-          <View key={line} style={styles.guaranteeLine}>
-            <Ionicons name="checkmark-circle-outline" size={14} color={colors.mutedForeground} />
-            <Text variant="caption" tone="muted" style={{ flex: 1 }}>{line}</Text>
+      {/* Borderless Value Pillars (spacious Apple / Flighty rhythm) */}
+      <View style={[styles.dividerSection, { borderTopColor: hairline }]}>
+        {VALUE_PILLARS.map((item) => (
+          <View key={item.title} style={styles.pillarRow}>
+            <View style={[styles.pillarIcon, { backgroundColor: alpha(colors.primary, 0.12) }]}>
+              <Ionicons name={item.icon} size={20} color={colors.primaryStrong} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.pillarTitle, { color: colors.foreground }]}>{item.title}</Text>
+              <Text variant="caption" tone="muted">{item.body}</Text>
+            </View>
           </View>
         ))}
+      </View>
+
+      {/* Ultra-Clean 4-Row Local vs Plus Comparison */}
+      <View style={[styles.compareWrap, { borderTopColor: hairline }]}>
+        <View style={styles.compareHeader}>
+          <Text style={[styles.eyebrow, { color: colors.mutedForeground, flex: 1 }]}>PLAN COMPARISON</Text>
+          <Text style={[styles.eyebrow, { color: colors.mutedForeground, width: 52, textAlign: 'center' }]}>LOCAL</Text>
+          <Text style={[styles.eyebrow, { color: colors.primaryStrong, width: 52, textAlign: 'center' }]}>PLUS</Text>
+        </View>
+        {COMPARE_ROWS.map((row) => (
+          <View key={row.label} style={[styles.compareRow, { borderBottomColor: hairline }]}>
+            <Text variant="body" style={{ flex: 1 }}>{row.label}</Text>
+            <View style={{ width: 52, alignItems: 'center' }}>
+              <Ionicons
+                name={row.local ? 'checkmark' : 'remove'}
+                size={18}
+                color={row.local ? colors.income : alpha(colors.mutedForeground, 0.5)}
+              />
+            </View>
+            <View style={{ width: 52, alignItems: 'center' }}>
+              <Ionicons name="checkmark" size={18} color={colors.primaryStrong} />
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {/* Minimal Footer Links */}
+      <View style={styles.footerLinks}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/settings/account')}
+          style={({ pressed }) => [styles.footerRow, { borderBottomColor: hairline, opacity: pressed ? 0.65 : 1 }]}
+        >
+          <Text variant="body" style={{ flex: 1 }}>Profile &amp; sign-in</Text>
+          <Text variant="caption" tone="muted" numberOfLines={1} style={{ maxWidth: 160 }}>
+            {user?.name?.trim() || (isLocalMode ? 'Offline vault' : 'Setup')}
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/settings/data-backup')}
+          style={({ pressed }) => [styles.footerRow, { borderBottomColor: hairline, opacity: pressed ? 0.65 : 1 }]}
+        >
+          <Text variant="body" style={{ flex: 1 }}>Backups &amp; export</Text>
+          <Text variant="caption" tone="muted">Always free</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+        </Pressable>
+        <Text variant="caption" tone="muted" style={styles.footnote}>
+          Cancel anytime with zero lock-in. Reading and exporting your ledger never stop working. Self-hosted servers and Local Mode remain free forever.
+        </Text>
       </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  pass: {
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: space.lg,
-    gap: space.md,
-    overflow: 'hidden',
-  },
-  passHeader: {
-    flexDirection: 'row',
+  hero: {
     alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingTop: space.md,
+    paddingBottom: space.lg,
+    paddingHorizontal: space.sm,
     gap: space.sm,
+    position: 'relative',
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  brandDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  eyebrow: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    letterSpacing: 1.1,
-  },
-  statusPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  heroGlow: {
+    position: 'absolute',
+    top: -space.lg,
+    left: -space.lg,
+    right: -space.lg,
+    height: 220,
     borderRadius: 999,
   },
-  statusPillText: {
-    fontSize: 11,
+  monogram: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  headline: {
+    fontSize: 28,
+    lineHeight: 33,
     fontWeight: '700',
-    letterSpacing: 0.2,
+    letterSpacing: -0.7,
+    textAlign: 'center',
   },
-  passTitle: {
-    fontSize: 19,
-    fontWeight: '600',
-    letterSpacing: -0.3,
+  subhead: {
+    textAlign: 'center',
+    maxWidth: 320,
+    lineHeight: 20,
   },
-  priceLine: {
+  priceAnchor: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 8,
-    marginTop: 2,
+    gap: 6,
+    marginTop: 6,
   },
-  bigFigure: {
-    fontSize: 34,
-    lineHeight: 38,
+  priceNum: {
+    fontSize: 40,
+    lineHeight: 44,
     fontWeight: '700',
-    letterSpacing: -0.8,
+    letterSpacing: -1.2,
   },
-  progressTrack: {
-    height: 6,
+  trialMeter: {
+    width: '100%',
+    maxWidth: 280,
+    gap: 6,
+    marginTop: 6,
+  },
+  meterTrack: {
+    height: 4,
     borderRadius: 999,
     overflow: 'hidden',
   },
-  progressBar: {
+  meterFill: {
     height: '100%',
     borderRadius: 999,
   },
-  metaStrip: {
+  meterLabels: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingTop: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'space-between',
   },
-  metaCol: {
-    flex: 1,
+  ctaBlock: {
+    gap: space.sm,
+    paddingBottom: space.md,
+  },
+  ctaMeta: {
+    alignItems: 'center',
     gap: 2,
   },
-  metaDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 26,
-    marginHorizontal: space.sm,
+  dividerSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.lg,
+    paddingBottom: space.sm,
+    gap: space.md,
   },
-  secondaryActionRow: {
-    alignItems: 'center',
-    paddingVertical: 2,
-  },
-  textAction: {
+  pillarRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    alignItems: 'flex-start',
+    gap: space.md,
   },
-  segmented: {
-    flexDirection: 'row',
-    padding: 3,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 3,
-  },
-  segmentBtn: {
-    flex: 1,
+  pillarIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'transparent',
+    marginTop: 2,
   },
-  featureRow: {
+  pillarTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  compareWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.lg,
+  },
+  compareHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-  },
-  compareHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  iconTile: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  keyBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  keyBadgeText: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  sectionLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  groupedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 13,
-  },
-  guarantees: {
-    gap: 7,
-    paddingHorizontal: 4,
     paddingBottom: space.sm,
   },
-  guaranteeLine: {
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+  },
+  compareRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    paddingVertical: 13,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  footerLinks: {
+    paddingTop: space.md,
+    paddingBottom: space.lg,
+  },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  footnote: {
+    textAlign: 'center',
+    paddingTop: space.md,
+    lineHeight: 18,
   },
 });

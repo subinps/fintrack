@@ -75,11 +75,14 @@ export function isPlayBillingAvailable(): boolean {
 }
 
 /**
- * Prefers a free-trial or introductory offer token when available; falls back
- * to the base plan offer token. Handles both expo-iap 2.x Play offer details
- * and OpenIAP SubscriptionOffer shapes.
+ * Picks the base-plan offer token by default so users who already received the
+ * app's built-in 30-day no-card free trial do not get a second 30-day Play
+ * Store trial. Set `preferTrialOffer: true` only when no backend trial was given.
  */
-export function pickPreferredOfferToken(product?: PlaySubscriptionProduct | null): string | undefined {
+export function pickPreferredOfferToken(
+  product?: PlaySubscriptionProduct | null,
+  options?: { preferTrialOffer?: boolean },
+): string | undefined {
   const offers =
     product?.subscriptionOffers ??
     product?.subscriptionOfferDetailsAndroid ??
@@ -90,16 +93,21 @@ export function pickPreferredOfferToken(product?: PlaySubscriptionProduct | null
   const validOffers = offers.filter((o) => Boolean(getToken(o)));
   if (validOffers.length === 0) return undefined;
 
-  const freeTrialOffer = validOffers.find((o) => {
+  const isBasePlan = (o: PlaySubscriptionOffer) => {
     const basePlan = o.basePlanIdAndroid ?? o.basePlanId ?? '';
     const offerId = o.offerId ?? o.id ?? '';
-    return (
-      String(o.paymentMode ?? '').toLowerCase().includes('free') ||
-      (Boolean(offerId) && offerId !== basePlan)
-    );
-  });
-  if (freeTrialOffer) return getToken(freeTrialOffer);
+    const mode = String(o.paymentMode ?? '').toLowerCase();
+    return !mode.includes('free') && (!offerId || offerId === basePlan);
+  };
 
+  if (options?.preferTrialOffer) {
+    const trialOffer = validOffers.find((o) => !isBasePlan(o));
+    if (trialOffer) return getToken(trialOffer);
+    return getToken(validOffers[0]);
+  }
+
+  const baseOffer = validOffers.find(isBasePlan);
+  if (baseOffer) return getToken(baseOffer);
   return getToken(validOffers[0]);
 }
 
