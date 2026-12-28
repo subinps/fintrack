@@ -299,7 +299,7 @@ function Hero() {
               to="/login?mode=register"
               className="group inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-all hover:bg-primary-solid/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ed-accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--ed-paper))] sm:flex-initial sm:px-6 sm:text-[14.5px]"
             >
-              Start 1-month free trial
+              Start free
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <a
@@ -1061,7 +1061,7 @@ function Pricing() {
               to="/login?mode=register"
               className="mt-6 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-5 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90"
             >
-              Start 1-month free trial <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Start free <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <p className="mt-2.5 text-center text-[12px] text-muted-foreground">
               No card required for trial. Export or switch to Local Mode anytime.
@@ -1094,7 +1094,7 @@ function Closing() {
               to="/login?mode=register"
               className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-primary-solid px-6 text-[14px] font-medium text-white shadow-[inset_0_1px_0_hsl(0_0%_100%/0.14)] transition-colors hover:bg-primary-solid/90 sm:flex-initial"
             >
-              Start 1-month free trial <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Start free <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <a
               href={PLAY_STORE_URL}
