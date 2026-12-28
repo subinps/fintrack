@@ -400,6 +400,23 @@ get('/price/search', async ({ query }) => {
 get('/price/[^/]+', async ({ params }) => (await ledger.pricesFor([decodeURIComponent(params[1])]))[0]);
 post('/price/[^/]+', ({ params, body: input }) => ledger.setManualPrice(decodeURIComponent(params[1]), Number(body(input).price)));
 
+// --- billing (Local Mode is always free, never paywalled) ------------------
+get('/billing/status', () => ({
+    data: {
+        billingEnabled: false,
+        hasCloudAccess: true,
+        status: 'LOCAL',
+        priceInr: 89,
+        trialDays: 30,
+        trialEndsAt: null,
+        trialDaysLeft: 0,
+        currentPeriodEnd: null,
+        provider: null,
+        razorpayConfigured: false,
+        canSubscribeWeb: false,
+    },
+}));
+
 // --- data portability ------------------------------------------------------
 get('/user/export', () => extra.exportData());
 post('/user/import', async ({ body: input, rawBody }) => {

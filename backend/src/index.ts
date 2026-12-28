@@ -14,6 +14,7 @@ import { pinoHttp } from 'pino-http';
 dotenv.config();
 
 import authRoutes from './routes/auth';
+import billingRoutes from './routes/billing';
 import adminRoutes from './routes/admin';
 import appRoutes from './routes/app';
 import accountRoutes from './routes/accounts';
@@ -121,7 +122,16 @@ app.use('/api/', limiter);
 // Authenticate first: every /api/ai route requires a token, and serialising 16 MB for an
 // unauthenticated caller is free memory and CPU for an attacker (RSEC-01).
 app.use('/api/ai', authenticateToken, express.json({ limit: '16mb' }));
-app.use(express.json({ limit: '1mb' }));
+app.use(
+    express.json({
+        limit: '1mb',
+        verify: (req, _res, buf) => {
+            if ((req as express.Request).originalUrl?.startsWith('/api/billing/razorpay/webhook')) {
+                (req as { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+            }
+        },
+    }),
+);
 app.use(cookieParser());
 app.use(pinoHttp({
     logger,
@@ -219,6 +229,7 @@ if (process.env.NODE_ENV === 'production') {
 
 // Routes
 app.use('/api/app', appRoutes);
+app.use('/api/billing', billingRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/accounts', accountRoutes);

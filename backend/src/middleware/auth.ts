@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { isSuspendedCached } from '../lib/admin-access';
 import { isTokenVersionStale, TokenVersionUnavailableError } from '../lib/token-version';
+import { getUserBillingStatus, isBillingEnabled, isPaywallExemptPath } from '../services/billing';
 
 export interface AuthRequest extends Request {
     user?: {
@@ -68,6 +69,20 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
         }
 
         req.user = { id: verified.id, email: verified.email };
+
+        // Hosted Cloud Mode paywall: strictly a no-op on self-hosted instances
+        // (BILLING_ENABLED unset/false). Read, export, auth, and billing stay open.
+        if (isBillingEnabled() && !isPaywallExemptPath(req.method, req.originalUrl || req.path)) {
+            const billing = await getUserBillingStatus(verified.id);
+            if (!billing.hasCloudAccess) {
+                return res.status(402).json({
+                    error: `Your ${billing.trialDays}-day Cloud Mode trial has ended. Subscribe for ₹${billing.priceInr}/month to continue syncing, or export your data and switch to Local Mode (always free).`,
+                    code: 'SUBSCRIPTION_REQUIRED',
+                    billing,
+                });
+            }
+        }
+
         next();
     } catch (err) {
         res.status(401).json({ error: 'Invalid token' });

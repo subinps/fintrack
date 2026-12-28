@@ -1,0 +1,266 @@
+import crypto from 'crypto';
+import { prisma } from '../lib/prisma';
+
+export type SubscriptionState = 'SELF_HOSTED' | 'EXEMPT' | 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'EXPIRED';
+
+export interface BillingUserFields {
+    id: string;
+    email: string;
+    name?: string | null;
+    role?: string | null;
+    createdAt: Date;
+    subscriptionStatus?: string | null;
+    trialEndsAt?: Date | null;
+    subscriptionProvider?: string | null;
+    subscriptionCurrentPeriodEnd?: Date | null;
+    razorpaySubscriptionId?: string | null;
+}
+
+export interface BillingStatus {
+    billingEnabled: boolean;
+    hasCloudAccess: boolean;
+    status: SubscriptionState;
+    priceInr: number;
+    trialDays: number;
+    trialEndsAt: string | null;
+    trialDaysLeft: number;
+    currentPeriodEnd: string | null;
+    provider: string | null;
+    razorpayConfigured: boolean;
+    canSubscribeWeb: boolean;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Self-hosted instances leave BILLING_ENABLED unset (false), so they never
+ * hit trials or paywalls. Set BILLING_ENABLED=true only on the hosted
+ * fynd.money service.
+ */
+export function isBillingEnabled(): boolean {
+    return String(process.env.BILLING_ENABLED ?? '').trim().toLowerCase() === 'true';
+}
+
+export function getTrialDays(): number {
+    const raw = Number(process.env.TRIAL_DAYS);
+    return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 30;
+}
+
+export function getCloudPriceInr(): number {
+    const raw = Number(process.env.CLOUD_PRICE_INR);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 89;
+}
+
+export function isRazorpayConfigured(): boolean {
+    return Boolean(
+        process.env.RAZORPAY_KEY_ID?.trim() &&
+            process.env.RAZORPAY_KEY_SECRET?.trim() &&
+            process.env.RAZORPAY_PLAN_ID?.trim(),
+    );
+}
+
+/**
+ * Pure entitlement evaluation shared by middleware, API status, and tests.
+ * Existing users without `trialEndsAt` receive a graceful window ending at
+ * `createdAt + TRIAL_DAYS`. Admins and EXEMPT users always have full access.
+ */
+export function computeBillingStatus(user: BillingUserFields, now: Date = new Date()): BillingStatus {
+    const priceInr = getCloudPriceInr();
+    const trialDays = getTrialDays();
+    const razorpayConfigured = isRazorpayConfigured();
+
+    if (!isBillingEnabled()) {
+        return {
+            billingEnabled: false,
+            hasCloudAccess: true,
+            status: 'SELF_HOSTED',
+            priceInr,
+            trialDays,
+            trialEndsAt: null,
+            trialDaysLeft: 0,
+            currentPeriodEnd: null,
+            provider: null,
+            razorpayConfigured: false,
+            canSubscribeWeb: false,
+        };
+    }
+
+    if (user.role === 'ADMIN' || user.subscriptionStatus === 'EXEMPT') {
+        return {
+            billingEnabled: true,
+            hasCloudAccess: true,
+            status: 'EXEMPT',
+            priceInr,
+            trialDays,
+            trialEndsAt: null,
+            trialDaysLeft: 0,
+            currentPeriodEnd: null,
+            provider: user.subscriptionProvider ?? 'MANUAL',
+            razorpayConfigured,
+            canSubscribeWeb: false,
+        };
+    }
+
+    const periodEnd = user.subscriptionCurrentPeriodEnd ? new Date(user.subscriptionCurrentPeriodEnd) : null;
+    if (user.subscriptionStatus === 'ACTIVE' && (!periodEnd || periodEnd.getTime() > now.getTime())) {
+        return {
+            billingEnabled: true,
+            hasCloudAccess: true,
+            status: 'ACTIVE',
+            priceInr,
+            trialDays,
+            trialEndsAt: null,
+            trialDaysLeft: 0,
+            currentPeriodEnd: periodEnd ? periodEnd.toISOString() : null,
+            provider: user.subscriptionProvider ?? null,
+            razorpayConfigured,
+            canSubscribeWeb: false,
+        };
+    }
+
+    if (user.subscriptionStatus === 'PAST_DUE') {
+        return {
+            billingEnabled: true,
+            hasCloudAccess: true,
+            status: 'PAST_DUE',
+            priceInr,
+            trialDays,
+            trialEndsAt: null,
+            trialDaysLeft: 0,
+            currentPeriodEnd: periodEnd ? periodEnd.toISOString() : null,
+            provider: user.subscriptionProvider ?? null,
+            razorpayConfigured,
+            canSubscribeWeb: razorpayConfigured,
+        };
+    }
+
+    const effectiveTrialEnd = user.trialEndsAt
+        ? new Date(user.trialEndsAt)
+        : new Date(new Date(user.createdAt).getTime() + trialDays * DAY_MS);
+    const msLeft = effectiveTrialEnd.getTime() - now.getTime();
+    if (msLeft > 0) {
+        return {
+            billingEnabled: true,
+            hasCloudAccess: true,
+            status: 'TRIAL',
+            priceInr,
+            trialDays,
+            trialEndsAt: effectiveTrialEnd.toISOString(),
+            trialDaysLeft: Math.ceil(msLeft / DAY_MS),
+            currentPeriodEnd: null,
+            provider: null,
+            razorpayConfigured,
+            canSubscribeWeb: razorpayConfigured,
+        };
+    }
+
+    return {
+        billingEnabled: true,
+        hasCloudAccess: false,
+        status: 'EXPIRED',
+        priceInr,
+        trialDays,
+        trialEndsAt: effectiveTrialEnd.toISOString(),
+        trialDaysLeft: 0,
+        currentPeriodEnd: periodEnd ? periodEnd.toISOString() : null,
+        provider: user.subscriptionProvider ?? null,
+        razorpayConfigured,
+        canSubscribeWeb: razorpayConfigured,
+    };
+}
+
+export async function getUserBillingStatus(userId: string): Promise<BillingStatus> {
+    if (!isBillingEnabled()) {
+        return computeBillingStatus({ id: userId, email: '', createdAt: new Date() });
+    }
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+            id: true,
+            email: true,
+            name: true,
+            role: true,
+            createdAt: true,
+            subscriptionStatus: true,
+            trialEndsAt: true,
+            subscriptionProvider: true,
+            subscriptionCurrentPeriodEnd: true,
+            razorpaySubscriptionId: true,
+        },
+    });
+    if (!user) {
+        return computeBillingStatus({ id: userId, email: '', createdAt: new Date(0) });
+    }
+    return computeBillingStatus(user);
+}
+
+/**
+ * Paths where mutating requests remain allowed even after a Cloud Mode trial
+ * expires so users can always sign out, subscribe, manage account deletion,
+ * or export their data.
+ */
+export function isPaywallExemptPath(method: string, path: string): boolean {
+    const upper = method.toUpperCase();
+    if (upper === 'GET' || upper === 'HEAD' || upper === 'OPTIONS') return true;
+    const normalized = path.toLowerCase();
+    if (normalized.startsWith('/api/auth')) return true;
+    if (normalized.startsWith('/api/billing')) return true;
+    if (normalized.startsWith('/api/health') || normalized === '/health') return true;
+    if (normalized.startsWith('/api/app')) return true;
+    if (normalized.startsWith('/api/admin')) return true;
+    if (normalized.includes('/export')) return true;
+    return false;
+}
+
+/** Constant-time HMAC-SHA256 verification for Razorpay webhooks. */
+export function verifyRazorpaySignature(rawBody: string | Buffer, signature: string | undefined, secret: string): boolean {
+    if (!signature || !secret) return false;
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(signature, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+/** Create a Razorpay Subscription via REST API (zero extra npm dependency). */
+export async function createRazorpaySubscription(user: { id: string; email: string; name?: string | null }) {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+    const planId = process.env.RAZORPAY_PLAN_ID?.trim();
+    if (!keyId || !keySecret || !planId) {
+        throw new Error('RAZORPAY_NOT_CONFIGURED');
+    }
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const res = await fetch('https://api.razorpay.com/v1/subscriptions', {
+        method: 'POST',
+        headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            plan_id: planId,
+            total_count: 120,
+            customer_notify: 1,
+            notes: {
+                userId: user.id,
+                email: user.email,
+            },
+        }),
+    });
+    const data = (await res.json()) as { id?: string; short_url?: string; error?: { description?: string } };
+    if (!res.ok || !data.id) {
+        throw new Error(data.error?.description || 'Could not create Razorpay subscription');
+    }
+    await prisma.user.update({
+        where: { id: user.id },
+        data: {
+            razorpaySubscriptionId: data.id,
+            subscriptionProvider: 'RAZORPAY',
+        },
+    });
+    return {
+        subscriptionId: data.id,
+        shortUrl: data.short_url ?? null,
+        keyId,
+    };
+}
