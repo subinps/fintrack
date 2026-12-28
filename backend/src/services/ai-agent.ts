@@ -435,6 +435,7 @@ function buildAgentSystemPrompt(
               ]),
         '7. Never fabricate account IDs, balances, or claim a write succeeded unless the tool actually executed.',
         '8. Keep replies concise, warm, and clear.',
+        '9. FinScript automations: Before creating or editing a FinScript automation, call `get_automation_templates` first to see valid `#finScript` syntax, and test your script with `eval_finscript` (dry-run) BEFORE calling `create_automation` or `update_automation`. Never guess FinScript syntax repeatedly. Every script must start with `#finScript` on the first line.',
     ].join('\n');
 }
 
@@ -622,7 +623,7 @@ export async function runInHouseAgentTurn(params: {
             let lastProvider = params.config.provider;
             let lastModel = params.config.model ?? '';
 
-            for (let step = 0; step < 6; step += 1) {
+            for (let step = 0; step < 8; step += 1) {
                 if (step > 0) {
                     params.onProgress?.({ type: 'status', text: 'Putting the answer together…' });
                 }
