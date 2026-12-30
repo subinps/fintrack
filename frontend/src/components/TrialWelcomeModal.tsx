@@ -85,6 +85,10 @@ export function TrialWelcomeModal({
     return null;
   }
 
+  const trialEndLabel = billing.trialEndsAt
+    ? new Date(billing.trialEndsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogContent className="max-w-lg overflow-hidden border-primary/30 p-0 shadow-2xl">
@@ -98,7 +102,7 @@ export function TrialWelcomeModal({
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="gap-1 bg-primary-solid text-white hover:bg-primary-solid">
                 <Sparkles className="h-3 w-3" />
-                fynd Plus Trial Activated
+                fynd Plus Trial Active
               </Badge>
               <Badge variant="outline" className="font-mono text-[11px]">
                 No card required
@@ -110,7 +114,7 @@ export function TrialWelcomeModal({
                   Welcome to your {billing.trialDays}-day free trial
                 </DialogTitle>
                 <DialogDescription className="text-sm text-muted-foreground">
-                  Every cloud, AI, and MCP feature is unlocked for you right now.
+                  {trialEndLabel ? `Free through ${trialEndLabel}. ` : ''}Every cloud, AI, and MCP feature is unlocked right now.
                 </DialogDescription>
               </div>
               <div className="shrink-0 rounded-xl border border-primary/30 bg-background/80 px-3 py-2 text-center backdrop-blur-sm">
@@ -150,10 +154,10 @@ export function TrialWelcomeModal({
             })}
           </div>
 
-          <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-[11.5px] text-muted-foreground">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+          <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2.5 text-xs text-foreground">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <span>
-              After {billing.trialDays} days, fynd Plus is <strong className="text-foreground">₹{billing.priceInr}/month</strong> (cancel anytime). Read &amp; export always stay open, and <strong className="text-foreground">Local Mode on Android</strong> is free forever.
+              You will never be auto-charged. After {trialEndLabel ?? `${billing.trialDays} days`}, continue for <strong>₹{billing.priceInr}/month</strong> only if you subscribe. Read &amp; export stay open, and <strong>Local Mode on Android</strong> is free forever.
             </span>
           </div>
         </div>

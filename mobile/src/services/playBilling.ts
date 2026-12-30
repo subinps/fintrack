@@ -9,6 +9,14 @@ export const ANDROID_PACKAGE_NAME = 'money.fynd.app';
 export const PLAY_STORE_SUBSCRIPTIONS_URL =
   `https://play.google.com/store/account/subscriptions?sku=${CLOUD_SUBSCRIPTION_PRODUCT_ID}&package=${ANDROID_PACKAGE_NAME}`;
 
+export interface PlayPricingPhase {
+  formattedPrice?: string | null;
+  priceAmountMicros?: string | number | null;
+  priceCurrencyCode?: string | null;
+  billingPeriod?: string | null;
+  recurrenceMode?: number | null;
+}
+
 export interface PlaySubscriptionOffer {
   id?: string | null;
   offerId?: string | null;
@@ -17,14 +25,44 @@ export interface PlaySubscriptionOffer {
   offerToken?: string | null;
   offerTokenAndroid?: string | null;
   paymentMode?: string | null;
+  displayPrice?: string | null;
+  pricingPhases?: {
+    pricingPhaseList?: PlayPricingPhase[] | null;
+  } | null;
 }
 
 export interface PlaySubscriptionProduct {
   id: string;
   productId?: string;
+  displayPrice?: string | null;
+  currency?: string | null;
   subscriptionOffers?: PlaySubscriptionOffer[] | null;
   subscriptionOfferDetails?: PlaySubscriptionOffer[] | null;
   subscriptionOfferDetailsAndroid?: PlaySubscriptionOffer[] | null;
+}
+
+export interface PlayOfferDisplay {
+  formattedPrice: string | null;
+  currencyCode: string | null;
+  periodLabel: string;
+  offerToken: string | null;
+}
+
+export function formatIsoBillingPeriod(billingPeriod: string | null | undefined): string {
+  switch (billingPeriod?.toUpperCase()) {
+    case 'P1W':
+      return 'week';
+    case 'P1M':
+      return 'month';
+    case 'P3M':
+      return '3 months';
+    case 'P6M':
+      return '6 months';
+    case 'P1Y':
+      return 'year';
+    default:
+      return 'month';
+  }
 }
 
 interface PlayPurchase {
@@ -74,6 +112,13 @@ export function isPlayBillingAvailable(): boolean {
   return loadIap() !== null;
 }
 
+function isBasePlanOffer(o: PlaySubscriptionOffer): boolean {
+  const basePlan = o.basePlanIdAndroid ?? o.basePlanId ?? '';
+  const offerId = o.offerId ?? o.id ?? '';
+  const mode = String(o.paymentMode ?? '').toLowerCase();
+  return !mode.includes('free') && (!offerId || offerId === basePlan);
+}
+
 /**
  * Picks the base-plan offer token by default so users who already received the
  * app's built-in 30-day no-card free trial do not get a second 30-day Play
@@ -93,22 +138,96 @@ export function pickPreferredOfferToken(
   const validOffers = offers.filter((o) => Boolean(getToken(o)));
   if (validOffers.length === 0) return undefined;
 
-  const isBasePlan = (o: PlaySubscriptionOffer) => {
-    const basePlan = o.basePlanIdAndroid ?? o.basePlanId ?? '';
-    const offerId = o.offerId ?? o.id ?? '';
-    const mode = String(o.paymentMode ?? '').toLowerCase();
-    return !mode.includes('free') && (!offerId || offerId === basePlan);
-  };
-
   if (options?.preferTrialOffer) {
-    const trialOffer = validOffers.find((o) => !isBasePlan(o));
+    const trialOffer = validOffers.find((o) => !isBasePlanOffer(o));
     if (trialOffer) return getToken(trialOffer);
     return getToken(validOffers[0]);
   }
 
-  const baseOffer = validOffers.find(isBasePlan);
+  const baseOffer = validOffers.find(isBasePlanOffer);
   if (baseOffer) return getToken(baseOffer);
   return getToken(validOffers[0]);
+}
+
+/**
+ * Extracts the localized billed price and renewal period from a Google Play
+ * subscription product so the paywall never relies on a hard-coded price when
+ * StoreKit/Play Console returns localized pricing.
+ */
+export function extractPlayOfferDisplay(product?: PlaySubscriptionProduct | null): PlayOfferDisplay {
+  const offers =
+    product?.subscriptionOffers ??
+    product?.subscriptionOfferDetailsAndroid ??
+    product?.subscriptionOfferDetails ??
+    [];
+  const preferredOffer =
+    offers.find((o) => isBasePlanOffer(o)) ??
+    offers[0] ??
+    null;
+
+  const phases = preferredOffer?.pricingPhases?.pricingPhaseList ?? [];
+  // Prefer the recurring non-free phase so we never display "₹0" as the billed price.
+  const paidPhase =
+    phases.find((p) => Number(p.priceAmountMicros ?? -1) > 0) ??
+    phases[phases.length - 1] ??
+    null;
+
+  const formattedPrice =
+    paidPhase?.formattedPrice?.trim() ||
+    preferredOffer?.displayPrice?.trim() ||
+    product?.displayPrice?.trim() ||
+    null;
+  const currencyCode = paidPhase?.priceCurrencyCode?.trim() || product?.currency?.trim() || null;
+  const periodLabel = formatIsoBillingPeriod(paidPhase?.billingPeriod);
+  const offerToken = preferredOffer?.offerTokenAndroid ?? preferredOffer?.offerToken ?? null;
+
+  return {
+    formattedPrice,
+    currencyCode,
+    periodLabel,
+    offerToken,
+  };
+}
+
+export async function fetchPlaySubscriptionDisplay(): Promise<{
+  ok: boolean;
+  available: boolean;
+  display: PlayOfferDisplay | null;
+  error?: string;
+}> {
+  const iap = loadIap();
+  if (!iap) {
+    return { ok: false, available: false, display: null };
+  }
+  try {
+    await iap.initConnection();
+    const products = await iap.fetchProducts({ skus: [CLOUD_SUBSCRIPTION_PRODUCT_ID], type: 'subs' });
+    const target =
+      (products ?? []).find((p) => (p.id ?? p.productId) === CLOUD_SUBSCRIPTION_PRODUCT_ID) ??
+      products?.[0];
+    if (!target) {
+      return {
+        ok: false,
+        available: true,
+        display: null,
+        error: 'Could not load the subscription plan from Google Play.',
+      };
+    }
+    return {
+      ok: true,
+      available: true,
+      display: extractPlayOfferDisplay(target),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      available: true,
+      display: null,
+      error: extractPlayVerifyError(err, 'Could not load Google Play pricing.'),
+    };
+  } finally {
+    await iap.endConnection().catch(() => undefined);
+  }
 }
 
 function isUserCancelledError(err: unknown): boolean {

@@ -70,14 +70,14 @@ const FEATURES = [
   },
   {
     icon: Zap,
-    title: '24x7 automations & alerts',
-    hint: 'Scheduled FinScript rules, bill reminders, and email digests.',
+    title: '24x7 cloud schedules & email alerts',
+    hint: 'Cloud-scheduled FinScript rules, bill reminders, and email digests.',
     local: false,
   },
   {
     icon: ShieldCheck,
-    title: 'Double-entry ledger & exports',
-    hint: 'Budgets, goals, reports, and full JSON/CSV/XLSX export.',
+    title: 'Double-entry ledger, exports & local rules',
+    hint: 'Budgets, goals, reports, local FinScript, and JSON/CSV/XLSX export.',
     local: true,
   },
 ] as const;
@@ -292,7 +292,20 @@ export function BillingTab() {
               </div>
 
               <div>
-                <div className="flex items-baseline gap-2.5">
+                <h3 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+                  {!billing || !isHostedBilling
+                    ? 'Everything unlocked, free'
+                    : isExempt
+                      ? 'Full exempt access'
+                      : isActive
+                        ? 'Your fynd Plus is active'
+                        : isExpired
+                          ? 'Unlock writes & cloud sync'
+                          : isPastDue
+                            ? 'Keep your sync running'
+                            : 'Automate money on every device'}
+                </h3>
+                <div className="mt-2 flex items-baseline gap-2.5">
                   <span className="font-mono text-4xl font-bold tracking-[-0.03em] text-foreground">
                     {!isHostedBilling || isExempt
                       ? '₹0'
@@ -305,7 +318,9 @@ export function BillingTab() {
                       ? 'always free'
                       : isTrial
                         ? `left of ${trialDays}-day free trial`
-                        : '/ month · cancel anytime'}
+                        : billing?.canSubscribeWeb || isActive
+                          ? '/ month · renews monthly'
+                          : 'for 30 days · one-time'}
                   </span>
                 </div>
                 <p className="mt-2 max-w-lg text-sm text-muted-foreground">
@@ -314,21 +329,35 @@ export function BillingTab() {
                     : isExempt
                       ? 'This account has full exempt access to all fynd Plus features.'
                       : isActive
-                        ? `Auto-renews via ${providerLabel(billing.provider)}${periodEndLabel ? ` on ${periodEndLabel}` : ''}.`
+                        ? `Full cloud sync, MCP, and AI Agent access${periodEndLabel ? ` through ${periodEndLabel}` : ''}.`
                         : isTrial
                           ? `Trial ends ${trialEndLabel ?? `in ${trialDaysLeft} days`}. Every cloud, MCP, and AI Agent feature is unlocked.`
                           : isPastDue
                             ? 'Your latest renewal payment is pending. Update your payment method to keep editing.'
-                            : 'Your trial has ended. Reading and JSON/CSV exports remain open; subscribe to continue syncing.'}
+                            : 'Your trial has ended. Reading and JSON/CSV/XLSX exports remain open; subscribe to resume syncing.'}
                 </p>
               </div>
 
               {isTrial ? (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
-                  <div
-                    className="h-full rounded-full bg-primary transition-all"
-                    style={{ width: `${trialProgress}%` }}
-                  />
+                <div className="space-y-3">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${trialProgress}%` }}
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl border border-border/70 bg-background/60 px-3 py-2">
+                      <p className="text-xs font-semibold text-foreground">Today · Free trial active</p>
+                      <p className="text-[11.5px] text-muted-foreground">No card on file. All Plus features unlocked.</p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-background/60 px-3 py-2">
+                      <p className="text-xs font-semibold text-foreground">
+                        {trialEndLabel ?? `In ${trialDaysLeft} days`} · Trial ends
+                      </p>
+                      <p className="text-[11.5px] text-muted-foreground">Reading &amp; exports stay free if you do not subscribe.</p>
+                    </div>
+                  </div>
                 </div>
               ) : null}
 
@@ -340,23 +369,39 @@ export function BillingTab() {
               ) : null}
 
               {isHostedBilling && !isExempt ? (
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-4">
-                  <div className="flex items-center gap-6 text-xs">
-                    <div>
-                      <p className="text-muted-foreground">Rate</p>
-                      <p className="font-medium text-foreground">₹{priceInr}/mo</p>
+                <div className="space-y-3 border-t border-border/70 pt-4">
+                  <p className="text-[13px] font-medium leading-snug text-foreground">
+                    {isActive
+                      ? `Auto-renews at ₹${priceInr}/month via ${providerLabel(billing?.provider)}${periodEndLabel ? ` on ${periodEndLabel}` : ''}. Cancel anytime.`
+                      : isTrial
+                        ? billing?.canSubscribeWeb
+                          ? `Subscribing now charges ₹${priceInr} today and renews monthly via Razorpay. Wait until ${trialEndLabel ?? 'trial end'} to use your full free trial.`
+                          : billing?.canPayOneTimeWeb
+                            ? `One-time payment of ₹${priceInr} adds 30 days of access and does not auto-renew.`
+                            : `After ${trialEndLabel ?? 'your trial'}, fynd Plus is ₹${priceInr}/month only if you subscribe.`
+                        : billing?.canSubscribeWeb
+                          ? `Charge today: ₹${priceInr}. Auto-renews monthly via Razorpay until canceled.`
+                          : billing?.canPayOneTimeWeb
+                            ? `Charge today: ₹${priceInr} for 30 days of access (does not auto-renew).`
+                            : `fynd Plus is ₹${priceInr}/month. Manage your subscription on Android or configure checkout.`}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-6 text-xs">
+                      <div>
+                        <p className="text-muted-foreground">Rate</p>
+                        <p className="font-medium text-foreground">₹{priceInr}/mo</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">Provider</p>
+                        <p className="font-medium text-foreground">{providerLabel(billing?.provider)}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">{isTrial ? 'Ends' : 'Renews'}</p>
+                        <p className="font-medium text-foreground">
+                          {isTrial ? (trialEndLabel ?? '-') : (periodEndLabel ?? 'Paused')}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-muted-foreground">Provider</p>
-                      <p className="font-medium text-foreground">{providerLabel(billing?.provider)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">{isTrial ? 'Ends' : 'Renews'}</p>
-                      <p className="font-medium text-foreground">
-                        {isTrial ? (trialEndLabel ?? '-') : (periodEndLabel ?? 'Paused')}
-                      </p>
-                    </div>
-                  </div>
 
                   {!isActive ? (
                     billing?.canSubscribeWeb ? (
@@ -398,6 +443,7 @@ export function BillingTab() {
                   ) : billing?.provider === 'GOOGLE_PLAY' ? (
                     <span className="text-xs text-muted-foreground">Manage in Google Play Store</span>
                   ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -490,6 +536,15 @@ export function BillingTab() {
                 <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                 <span>Local Mode on Android and self-hosted servers stay free forever.</span>
               </p>
+            </div>
+            <div className="flex items-center gap-3 border-t border-border/60 pt-3 text-[11.5px]">
+              <a href="/terms" className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                Terms of Use
+              </a>
+              <span aria-hidden="true" className="text-border">·</span>
+              <a href="/privacy" className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                Privacy Policy
+              </a>
             </div>
           </div>
         </div>

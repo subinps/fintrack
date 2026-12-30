@@ -88,11 +88,15 @@ export function TrialWelcomeSheet() {
     return null;
   }
 
+  const trialEndLabel = billing.trialEndsAt
+    ? new Date(billing.trialEndsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    : null;
+
   return (
     <Sheet
       visible={visible}
       onClose={dismiss}
-      title={`${billing.trialDays}-day free trial activated`}
+      title={`${billing.trialDays}-day free trial active`}
       description="Every fynd Plus, AI Agent, and MCP feature is unlocked right now."
       footer={
         <View style={{ gap: space.xs }}>
@@ -132,13 +136,14 @@ export function TrialWelcomeSheet() {
           />
           <View style={{ flex: 1, gap: 4 }}>
             <Chip
-              label="FYND PLUS TRIAL"
+              label="NO CARD REQUIRED"
               compact
               tone={alpha(colors.primary, 0.18)}
               toneText={colors.primaryStrong}
             />
-            <Text variant="caption" tone="muted">
-              No card required. After {billing.trialDays} days, continue for ₹{billing.priceInr}/mo or stay read-only with free exports.
+            <Text variant="caption" style={{ color: colors.foreground, fontWeight: '500', lineHeight: 18 }}>
+              {trialEndLabel ? `Free through ${trialEndLabel}. ` : `Free for ${billing.trialDays} days. `}
+              You will never be auto-charged — subscribe later for ₹{billing.priceInr}/month only if you want to keep cloud sync, MCP &amp; AI.
             </Text>
           </View>
           <View
