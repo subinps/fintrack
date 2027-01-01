@@ -143,7 +143,7 @@ export function TrialWelcomeSheet() {
             />
             <Text variant="caption" style={{ color: colors.foreground, fontWeight: '500', lineHeight: 18 }}>
               {trialEndLabel ? `Free through ${trialEndLabel}. ` : `Free for ${billing.trialDays} days. `}
-              You will never be auto-charged — subscribe later for ₹{billing.priceInr}/month only if you want to keep cloud sync, MCP &amp; AI.
+              You will never be auto-charged. Subscribe later for ₹{billing.priceInr}/month only if you want to keep cloud sync, MCP &amp; AI.
             </Text>
           </View>
           <View

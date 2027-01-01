@@ -19,6 +19,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
@@ -173,6 +174,23 @@ class FyndPulseWidgetProvider : AppWidgetProvider() {
       views.setTextViewText(R.id.widget_splits_value, snap.splitsNet)
       views.setTextViewText(R.id.widget_splits_sub, snap.splitsStatus)
 
+      val safeColorRes =
+        if (snap.safeToSpend.startsWith("-") || snap.safeSubtitle.lowercase().startsWith("over budget"))
+          R.color.fynd_widget_expense
+        else
+          R.color.fynd_widget_income
+      val splitsColorRes = when (snap.splitsStatus) {
+        "Owed to you" -> R.color.fynd_widget_income
+        "You owe" -> R.color.fynd_widget_expense
+        else -> R.color.fynd_widget_assets
+      }
+      val safeColor = ContextCompat.getColor(context, safeColorRes)
+      val splitsColor = ContextCompat.getColor(context, splitsColorRes)
+      views.setTextColor(R.id.widget_safe_value, safeColor)
+      views.setInt(R.id.widget_safe_dot, "setColorFilter", safeColor)
+      views.setTextColor(R.id.widget_splits_value, splitsColor)
+      views.setInt(R.id.widget_splits_dot, "setColorFilter", splitsColor)
+
       views.setOnClickPendingIntent(R.id.widget_pulse_top, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://plan", 301))
       views.setOnClickPendingIntent(R.id.widget_pulse_bottom, FyndWidgetStore.deepLinkIntent(context, "fyndmoney://splits", 302))
       manager.updateAppWidget(widgetId, views)
@@ -273,27 +291,151 @@ class FyndWidgetPackage : ReactPackage {
 `;
 }
 
+// Mirrors mobile/src/design-system/tokens.ts (WEB_LIGHT)
+const COLORS_LIGHT = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="fynd_widget_bg">#ffffff</color>
+  <color name="fynd_widget_surface">#f6f7f9</color>
+  <color name="fynd_widget_tile">#e1e4ea</color>
+  <color name="fynd_widget_border">#e2e4e9</color>
+  <color name="fynd_widget_fg">#0b111e</color>
+  <color name="fynd_widget_muted">#535e6e</color>
+  <color name="fynd_widget_primary">#a7451b</color>
+  <color name="fynd_widget_on_primary">#ffffff</color>
+  <color name="fynd_widget_income">#127852</color>
+  <color name="fynd_widget_expense">#c31d36</color>
+  <color name="fynd_widget_assets">#1369ae</color>
+</resources>
+`;
+
+// Mirrors mobile/src/design-system/tokens.ts (AMOLED / OLED Void)
+const COLORS_NIGHT = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="fynd_widget_bg">#0c0e13</color>
+  <color name="fynd_widget_surface">#08090c</color>
+  <color name="fynd_widget_tile">#171a21</color>
+  <color name="fynd_widget_border">#1a1d23</color>
+  <color name="fynd_widget_fg">#ffffff</color>
+  <color name="fynd_widget_muted">#94a3b8</color>
+  <color name="fynd_widget_primary">#af491d</color>
+  <color name="fynd_widget_on_primary">#ffffff</color>
+  <color name="fynd_widget_income">#36d399</color>
+  <color name="fynd_widget_expense">#fb7084</color>
+  <color name="fynd_widget_assets">#3abff8</color>
+</resources>
+`;
+
 const DRAWABLE_BG = `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#111622" />
-  <corners android:radius="20dp" />
-  <stroke android:width="1dp" android:color="#242E42" />
+  <solid android:color="@color/fynd_widget_bg" />
+  <corners android:radius="18dp" />
+  <stroke android:width="1dp" android:color="@color/fynd_widget_border" />
 </shape>
 `;
 
 const DRAWABLE_SURFACE = `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#1A2233" />
+  <solid android:color="@color/fynd_widget_surface" />
   <corners android:radius="12dp" />
-  <stroke android:width="1dp" android:color="#2B3750" />
+  <stroke android:width="1dp" android:color="@color/fynd_widget_border" />
+</shape>
+`;
+
+const DRAWABLE_TILE = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="@color/fynd_widget_tile" />
+  <corners android:radius="12dp" />
 </shape>
 `;
 
 const DRAWABLE_PRIMARY = `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="#B04A1C" />
+  <solid android:color="@color/fynd_widget_primary" />
   <corners android:radius="12dp" />
 </shape>
+`;
+
+const DRAWABLE_PILL_SURFACE = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="@color/fynd_widget_tile" />
+  <corners android:radius="999dp" />
+</shape>
+`;
+
+const DRAWABLE_PILL_PRIMARY = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="@color/fynd_widget_primary" />
+  <corners android:radius="999dp" />
+</shape>
+`;
+
+const DRAWABLE_DOT = `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+  <solid android:color="@color/fynd_widget_primary" />
+</shape>
+`;
+
+const ICON_ADD = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="20dp"
+  android:height="20dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:pathData="M12,5v14M5,12h14"
+    android:strokeWidth="2.2"
+    android:strokeColor="@color/fynd_widget_on_primary"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round" />
+</vector>
+`;
+
+const ICON_SPLIT = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="20dp"
+  android:height="20dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:pathData="M5,3v18l2,-1.5 2,1.5 2,-1.5 2,1.5 2,-1.5 2,1.5 2,-1.5V3l-2,1.5 -2,-1.5 -2,1.5 -2,-1.5 -2,1.5 -2,-1.5zM8,9h8M8,13h5"
+    android:strokeWidth="1.8"
+    android:strokeColor="@color/fynd_widget_fg"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round"
+    android:fillColor="@android:color/transparent" />
+</vector>
+`;
+
+const ICON_GROUPS = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="20dp"
+  android:height="20dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:pathData="M16,11a3,3 0,1 0,0 -6,3 3,0 0,0 0,6zM8,12a3.5,3.5 0,1 0,0 -7,3.5 3.5,0 0,0 0,7zM2,19c0,-2.8 2.7,-4.5 6,-4.5s6,1.7 6,4.5M14.5,14.8c2.6,0.3 5.5,1.8 5.5,4.2"
+    android:strokeWidth="1.8"
+    android:strokeColor="@color/fynd_widget_fg"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round"
+    android:fillColor="@android:color/transparent" />
+</vector>
+`;
+
+const ICON_ACTIVITY = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="20dp"
+  android:height="20dp"
+  android:viewportWidth="24"
+  android:viewportHeight="24">
+  <path
+    android:pathData="M8,6h13M8,12h13M8,18h13M3.5,6h0.01M3.5,12h0.01M3.5,18h0.01"
+    android:strokeWidth="2"
+    android:strokeColor="@color/fynd_widget_fg"
+    android:strokeLineCap="round"
+    android:strokeLineJoin="round"
+    android:fillColor="@android:color/transparent" />
+</vector>
 `;
 
 const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
@@ -311,126 +453,167 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
+    <ImageView
+      android:layout_width="7dp"
+      android:layout_height="7dp"
+      android:layout_marginRight="6dp"
+      android:src="@drawable/fynd_widget_dot"
+      android:importantForAccessibility="no" />
+
     <TextView
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:text="fynd.money · NET WORTH"
-      android:textColor="#93A3BC"
+      android:text="FYND.MONEY · NET WORTH"
+      android:textColor="@color/fynd_widget_muted"
       android:textSize="10sp"
       android:textStyle="bold"
-      android:letterSpacing="0.08" />
+      android:letterSpacing="0.06"
+      android:maxLines="1"
+      android:ellipsize="end" />
 
     <TextView
       android:id="@+id/widget_btn_groups"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:background="@drawable/fynd_widget_surface"
+      android:background="@drawable/fynd_widget_pill_surface"
       android:paddingLeft="10dp"
       android:paddingRight="10dp"
       android:paddingTop="5dp"
       android:paddingBottom="5dp"
       android:layout_marginRight="6dp"
       android:text="Groups"
-      android:textColor="#E2E8F0"
+      android:textColor="@color/fynd_widget_fg"
       android:textSize="11sp"
-      android:textStyle="bold" />
+      android:textStyle="bold"
+      android:includeFontPadding="false" />
 
     <TextView
       android:id="@+id/widget_btn_add_tx"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:background="@drawable/fynd_widget_primary"
+      android:background="@drawable/fynd_widget_pill_primary"
       android:paddingLeft="10dp"
       android:paddingRight="10dp"
       android:paddingTop="5dp"
       android:paddingBottom="5dp"
       android:text="+ Add"
-      android:textColor="#FFFFFF"
+      android:textColor="@color/fynd_widget_on_primary"
       android:textSize="11sp"
-      android:textStyle="bold" />
+      android:textStyle="bold"
+      android:includeFontPadding="false" />
   </LinearLayout>
 
   <TextView
     android:id="@+id/widget_net_worth"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
+    android:layout_marginTop="8dp"
+    android:fontFamily="monospace"
+    android:includeFontPadding="false"
     android:text="₹0"
-    android:textColor="#F8FAFC"
+    android:textColor="@color/fynd_widget_fg"
     android:textSize="24sp"
     android:textStyle="bold"
-    android:maxLines="1" />
+    android:maxLines="1"
+    android:ellipsize="end" />
 
   <LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="10dp"
     android:background="@drawable/fynd_widget_surface"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="8dp">
+    android:paddingLeft="10dp"
+    android:paddingRight="10dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
     <LinearLayout
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:orientation="vertical">
+      android:orientation="vertical"
+      android:paddingRight="6dp">
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Cash"
-        android:textColor="#93A3BC"
+        android:textColor="@color/fynd_widget_muted"
         android:textSize="10sp" />
       <TextView
         android:id="@+id/widget_cash_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:layout_marginTop="2dp"
         android:text="₹0"
-        android:textColor="#34D399"
+        android:textColor="@color/fynd_widget_assets"
         android:textSize="12sp"
         android:textStyle="bold"
         android:maxLines="1" />
     </LinearLayout>
 
     <LinearLayout
+      android:layout_width="1dp"
+      android:layout_height="24dp"
+      android:background="@color/fynd_widget_border" />
+
+    <LinearLayout
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:orientation="vertical">
+      android:orientation="vertical"
+      android:paddingLeft="8dp"
+      android:paddingRight="6dp">
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Month In"
-        android:textColor="#93A3BC"
+        android:textColor="@color/fynd_widget_muted"
         android:textSize="10sp" />
       <TextView
         android:id="@+id/widget_in_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:layout_marginTop="2dp"
         android:text="₹0"
-        android:textColor="#60A5FA"
+        android:textColor="@color/fynd_widget_income"
         android:textSize="12sp"
         android:textStyle="bold"
         android:maxLines="1" />
     </LinearLayout>
 
     <LinearLayout
+      android:layout_width="1dp"
+      android:layout_height="24dp"
+      android:background="@color/fynd_widget_border" />
+
+    <LinearLayout
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"
-      android:orientation="vertical">
+      android:orientation="vertical"
+      android:paddingLeft="8dp">
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Month Out"
-        android:textColor="#93A3BC"
+        android:textColor="@color/fynd_widget_muted"
         android:textSize="10sp" />
       <TextView
         android:id="@+id/widget_out_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:layout_marginTop="2dp"
         android:text="₹0"
-        android:textColor="#F87171"
+        android:textColor="@color/fynd_widget_expense"
         android:textSize="12sp"
         android:textStyle="bold"
         android:maxLines="1" />
@@ -441,10 +624,10 @@ const LAYOUT_BALANCE = `<?xml version="1.0" encoding="utf-8"?>
     android:id="@+id/widget_updated"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_marginTop="6dp"
+    android:layout_marginTop="7dp"
     android:text="Tap to open"
-    android:textColor="#64748B"
-    android:textSize="9sp"
+    android:textColor="@color/fynd_widget_muted"
+    android:textSize="10sp"
     android:maxLines="1" />
 </LinearLayout>
 `;
@@ -458,56 +641,112 @@ const LAYOUT_QUICK_ACTIONS = `<?xml version="1.0" encoding="utf-8"?>
   android:orientation="horizontal"
   android:padding="10dp">
 
-  <TextView
+  <LinearLayout
     android:id="@+id/widget_qa_add"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
     android:background="@drawable/fynd_widget_primary"
     android:gravity="center"
+    android:orientation="vertical"
     android:layout_marginRight="6dp"
-    android:text="+ Add Tx"
-    android:textColor="#FFFFFF"
-    android:textSize="12sp"
-    android:textStyle="bold" />
+    android:padding="4dp">
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:src="@drawable/fynd_widget_ic_add"
+      android:importantForAccessibility="no" />
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:text="Add Tx"
+      android:textColor="@color/fynd_widget_on_primary"
+      android:textSize="11sp"
+      android:textStyle="bold"
+      android:includeFontPadding="false"
+      android:maxLines="1" />
+  </LinearLayout>
 
-  <TextView
+  <LinearLayout
     android:id="@+id/widget_qa_split"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fynd_widget_surface"
+    android:background="@drawable/fynd_widget_tile"
     android:gravity="center"
+    android:orientation="vertical"
     android:layout_marginRight="6dp"
-    android:text="+ Split"
-    android:textColor="#E2E8F0"
-    android:textSize="12sp"
-    android:textStyle="bold" />
+    android:padding="4dp">
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:src="@drawable/fynd_widget_ic_split"
+      android:importantForAccessibility="no" />
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:text="Split"
+      android:textColor="@color/fynd_widget_fg"
+      android:textSize="11sp"
+      android:textStyle="bold"
+      android:includeFontPadding="false"
+      android:maxLines="1" />
+  </LinearLayout>
 
-  <TextView
+  <LinearLayout
     android:id="@+id/widget_qa_groups"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fynd_widget_surface"
+    android:background="@drawable/fynd_widget_tile"
     android:gravity="center"
+    android:orientation="vertical"
     android:layout_marginRight="6dp"
-    android:text="Groups"
-    android:textColor="#E2E8F0"
-    android:textSize="12sp"
-    android:textStyle="bold" />
+    android:padding="4dp">
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:src="@drawable/fynd_widget_ic_groups"
+      android:importantForAccessibility="no" />
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:text="Groups"
+      android:textColor="@color/fynd_widget_fg"
+      android:textSize="11sp"
+      android:textStyle="bold"
+      android:includeFontPadding="false"
+      android:maxLines="1" />
+  </LinearLayout>
 
-  <TextView
+  <LinearLayout
     android:id="@+id/widget_qa_activity"
     android:layout_width="0dp"
     android:layout_height="match_parent"
     android:layout_weight="1"
-    android:background="@drawable/fynd_widget_surface"
+    android:background="@drawable/fynd_widget_tile"
     android:gravity="center"
-    android:text="Activity"
-    android:textColor="#E2E8F0"
-    android:textSize="12sp"
-    android:textStyle="bold" />
+    android:orientation="vertical"
+    android:padding="4dp">
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:src="@drawable/fynd_widget_ic_activity"
+      android:importantForAccessibility="no" />
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:text="Activity"
+      android:textColor="@color/fynd_widget_fg"
+      android:textSize="11sp"
+      android:textStyle="bold"
+      android:includeFontPadding="false"
+      android:maxLines="1" />
+  </LinearLayout>
 </LinearLayout>
 `;
 
@@ -517,7 +756,7 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
   android:layout_height="match_parent"
   android:background="@drawable/fynd_widget_bg"
   android:orientation="vertical"
-  android:padding="12dp">
+  android:padding="10dp">
 
   <LinearLayout
     android:id="@+id/widget_pulse_top"
@@ -527,32 +766,52 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
     android:background="@drawable/fynd_widget_surface"
     android:orientation="vertical"
     android:gravity="center_vertical"
-    android:padding="8dp"
+    android:padding="10dp"
     android:layout_marginBottom="6dp">
-    <TextView
+    <LinearLayout
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:text="SAFE TO SPEND"
-      android:textColor="#93A3BC"
-      android:textSize="9sp"
-      android:textStyle="bold" />
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+      <ImageView
+        android:id="@+id/widget_safe_dot"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_marginRight="5dp"
+        android:src="@drawable/fynd_widget_dot"
+        android:importantForAccessibility="no" />
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="SAFE TO SPEND"
+        android:textColor="@color/fynd_widget_muted"
+        android:textSize="9sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.06"
+        android:maxLines="1" />
+    </LinearLayout>
     <TextView
       android:id="@+id/widget_safe_value"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:fontFamily="monospace"
+      android:includeFontPadding="false"
       android:text="₹0"
-      android:textColor="#34D399"
-      android:textSize="16sp"
+      android:textColor="@color/fynd_widget_income"
+      android:textSize="18sp"
       android:textStyle="bold"
       android:maxLines="1" />
     <TextView
       android:id="@+id/widget_safe_sub"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
       android:text="Budget pulse"
-      android:textColor="#64748B"
+      android:textColor="@color/fynd_widget_muted"
       android:textSize="10sp"
-      android:maxLines="1" />
+      android:maxLines="1"
+      android:ellipsize="end" />
   </LinearLayout>
 
   <LinearLayout
@@ -563,31 +822,51 @@ const LAYOUT_PULSE = `<?xml version="1.0" encoding="utf-8"?>
     android:background="@drawable/fynd_widget_surface"
     android:orientation="vertical"
     android:gravity="center_vertical"
-    android:padding="8dp">
-    <TextView
+    android:padding="10dp">
+    <LinearLayout
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:text="SHARED GROUPS"
-      android:textColor="#93A3BC"
-      android:textSize="9sp"
-      android:textStyle="bold" />
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
+      <ImageView
+        android:id="@+id/widget_splits_dot"
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_marginRight="5dp"
+        android:src="@drawable/fynd_widget_dot"
+        android:importantForAccessibility="no" />
+      <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="SHARED GROUPS"
+        android:textColor="@color/fynd_widget_muted"
+        android:textSize="9sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.06"
+        android:maxLines="1" />
+    </LinearLayout>
     <TextView
       android:id="@+id/widget_splits_value"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:fontFamily="monospace"
+      android:includeFontPadding="false"
       android:text="₹0"
-      android:textColor="#60A5FA"
-      android:textSize="16sp"
+      android:textColor="@color/fynd_widget_assets"
+      android:textSize="18sp"
       android:textStyle="bold"
       android:maxLines="1" />
     <TextView
       android:id="@+id/widget_splits_sub"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
       android:text="All settled"
-      android:textColor="#64748B"
+      android:textColor="@color/fynd_widget_muted"
       android:textSize="10sp"
-      android:maxLines="1" />
+      android:maxLines="1"
+      android:ellipsize="end" />
   </LinearLayout>
 </LinearLayout>
 `;
@@ -692,10 +971,24 @@ module.exports = function withAndroidWidgets(config) {
       fs.writeFileSync(path.join(javaDir, 'FyndWidgetPackage.kt'), buildWidgetsKotlinSource(safePkg, pkg), 'utf8');
 
       for (const [sub, files] of Object.entries({
+        values: {
+          'fynd_widget_colors.xml': COLORS_LIGHT,
+        },
+        'values-night': {
+          'fynd_widget_colors.xml': COLORS_NIGHT,
+        },
         drawable: {
           'fynd_widget_bg.xml': DRAWABLE_BG,
           'fynd_widget_surface.xml': DRAWABLE_SURFACE,
+          'fynd_widget_tile.xml': DRAWABLE_TILE,
           'fynd_widget_primary.xml': DRAWABLE_PRIMARY,
+          'fynd_widget_pill_surface.xml': DRAWABLE_PILL_SURFACE,
+          'fynd_widget_pill_primary.xml': DRAWABLE_PILL_PRIMARY,
+          'fynd_widget_dot.xml': DRAWABLE_DOT,
+          'fynd_widget_ic_add.xml': ICON_ADD,
+          'fynd_widget_ic_split.xml': ICON_SPLIT,
+          'fynd_widget_ic_groups.xml': ICON_GROUPS,
+          'fynd_widget_ic_activity.xml': ICON_ACTIVITY,
         },
         layout: {
           'fynd_widget_balance.xml': LAYOUT_BALANCE,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   Button,
   Card,
@@ -12,7 +13,7 @@ import {
   useSnackbar,
   useTheme,
 } from '../src/design-system';
-import { radius, space } from '../src/design-system/tokens';
+import { alpha, radius, space } from '../src/design-system/tokens';
 import { useGetAccounts, useTransactionFeed } from '../src/hooks/useQueries';
 import { useSafeToSpend } from '../src/hooks/useBudgets';
 import { useSplitGroups } from '../src/hooks/useSplits';
@@ -26,10 +27,22 @@ import {
   type WidgetKind,
 } from '../src/services/widgets';
 
+const QUICK_ACTIONS: readonly {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  primary?: boolean;
+}[] = [
+  { label: 'Add Tx', icon: 'add', primary: true },
+  { label: 'Split', icon: 'receipt-outline' },
+  { label: 'Groups', icon: 'people-outline' },
+  { label: 'Activity', icon: 'list-outline' },
+];
+
 export default function HomeWidgetsScreen() {
   const router = useRouter();
   const snackbar = useSnackbar();
-  const { colors, privacy, currency, locale } = useTheme();
+  const { colors, dark, screenWidth, privacy, currency, locale } = useTheme();
+  const compact = screenWidth < 360;
 
   const accounts = useGetAccounts();
   const transactions = useTransactionFeed({ limit: 200 });
@@ -84,6 +97,19 @@ export default function HomeWidgetsScreen() {
   };
 
   const nativeReady = hasNativeWidgetSupport();
+  const cardBorder = alpha(colors.foreground, dark ? 0.09 : 0.07);
+  const hairline = alpha(colors.foreground, dark ? 0.08 : 0.06);
+  const tileBg = colors.surfaceStrong;
+  const safeTone =
+    snapshot.safeToSpend.startsWith('-') || snapshot.safeSubtitle.toLowerCase().startsWith('over budget')
+      ? colors.expense
+      : colors.income;
+  const splitsTone =
+    snapshot.splitsStatus === 'Owed to you'
+      ? colors.income
+      : snapshot.splitsStatus === 'You owe'
+        ? colors.expense
+        : colors.assets;
 
   return (
     <Screen
@@ -123,40 +149,108 @@ export default function HomeWidgetsScreen() {
         />
       )}
 
-      {/* 1. Balance & Cashflow Widget */}
-      <View style={{ gap: space.sm }}>
+      {/* 1. Net worth & cashflow (4×2) */}
+      <View style={styles.section}>
         <SectionHeader
           title="Net worth & cashflow (4×2)"
           hint={status.balanceCount > 0 ? `${status.balanceCount} active on home screen` : 'Live balances + Add & Groups shortcuts'}
         />
-        <View style={[styles.widgetFrame, { backgroundColor: '#111622', borderColor: '#242E42' }]}>
+        <View
+          style={[
+            styles.widgetFrame,
+            {
+              backgroundColor: colors.card,
+              borderColor: cardBorder,
+            },
+          ]}
+        >
           <View style={styles.widgetHeaderRow}>
-            <Text style={styles.widgetEyebrow}>fynd.money · NET WORTH</Text>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <View style={[styles.widgetPill, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
-                <Text style={styles.widgetPillText}>Groups</Text>
-              </View>
-              <View style={[styles.widgetPill, { backgroundColor: '#B04A1C' }]}>
-                <Text style={[styles.widgetPillText, { color: '#FFFFFF' }]}>+ Add</Text>
-              </View>
+            <View style={styles.brandRow}>
+              <View style={[styles.brandDot, { backgroundColor: colors.primarySolid }]} />
+              <Text variant="eyebrow" tone="muted" numberOfLines={1} style={styles.widgetEyebrow}>
+                FYND.MONEY · NET WORTH
+              </Text>
+            </View>
+            <View style={styles.pillRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open shared groups"
+                onPress={() => router.push('/splits')}
+                style={({ pressed }) => [
+                  styles.widgetPill,
+                  {
+                    backgroundColor: tileBg,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="people-outline" size={12} color={colors.foreground} />
+                <Text variant="caption" weight="600" color={colors.foreground}>
+                  Groups
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add transaction"
+                onPress={() => router.push('/add-transaction')}
+                style={({ pressed }) => [
+                  styles.widgetPill,
+                  {
+                    backgroundColor: colors.primarySolid,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="add" size={13} color={colors.onPrimary} />
+                <Text variant="caption" weight="600" color={colors.onPrimary}>
+                  Add
+                </Text>
+              </Pressable>
             </View>
           </View>
-          <Text style={styles.widgetBigValue}>{snapshot.netWorth}</Text>
-          <View style={[styles.widgetMetricsBox, { backgroundColor: '#1A2233', borderColor: '#2B3750' }]}>
-            <View style={styles.widgetMetric}>
-              <Text style={styles.widgetMetricLabel}>Cash</Text>
-              <Text style={[styles.widgetMetricValue, { color: '#34D399' }]}>{snapshot.liquid}</Text>
+
+          <Text
+            variant="h1"
+            tabular
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={styles.netWorthValue}
+          >
+            {snapshot.netWorth}
+          </Text>
+
+          <View style={[styles.metricsStrip, { backgroundColor: colors.surface, borderColor: hairline }]}>
+            <View style={styles.metricCell}>
+              <Text variant="caption" tone="muted" style={styles.metricLabel}>
+                Cash
+              </Text>
+              <Text variant="label" tabular numberOfLines={1} adjustsFontSizeToFit color={colors.assets} weight="600">
+                {snapshot.liquid}
+              </Text>
             </View>
-            <View style={styles.widgetMetric}>
-              <Text style={styles.widgetMetricLabel}>Month In</Text>
-              <Text style={[styles.widgetMetricValue, { color: '#60A5FA' }]}>{snapshot.monthIn}</Text>
+            <View style={[styles.metricDivider, { backgroundColor: hairline }]} />
+            <View style={styles.metricCell}>
+              <Text variant="caption" tone="muted" style={styles.metricLabel}>
+                Month In
+              </Text>
+              <Text variant="label" tabular numberOfLines={1} adjustsFontSizeToFit color={colors.income} weight="600">
+                {snapshot.monthIn}
+              </Text>
             </View>
-            <View style={styles.widgetMetric}>
-              <Text style={styles.widgetMetricLabel}>Month Out</Text>
-              <Text style={[styles.widgetMetricValue, { color: '#F87171' }]}>{snapshot.monthOut}</Text>
+            <View style={[styles.metricDivider, { backgroundColor: hairline }]} />
+            <View style={styles.metricCell}>
+              <Text variant="caption" tone="muted" style={styles.metricLabel}>
+                Month Out
+              </Text>
+              <Text variant="label" tabular numberOfLines={1} adjustsFontSizeToFit color={colors.expense} weight="600">
+                {snapshot.monthOut}
+              </Text>
             </View>
           </View>
-          <Text style={styles.widgetFooter}>{snapshot.updatedLabel}</Text>
+
+          <Text variant="caption" tone="muted" style={styles.updatedLabel}>
+            {snapshot.updatedLabel}
+          </Text>
         </View>
         <Button
           label={status.pinSupported ? 'Add balance widget to home screen' : 'How to add balance widget'}
@@ -166,26 +260,58 @@ export default function HomeWidgetsScreen() {
         />
       </View>
 
-      {/* 2. Quick Actions Widget */}
-      <View style={{ gap: space.sm }}>
+      {/* 2. Quick actions bar (4×1) */}
+      <View style={styles.section}>
         <SectionHeader
           title="Quick actions bar (4×1)"
           hint={status.quickActionsCount > 0 ? `${status.quickActionsCount} active` : '1-tap Add Tx, Split bill, Groups & Activity'}
         />
-        <View style={[styles.widgetFrame, { backgroundColor: '#111622', borderColor: '#242E42', paddingVertical: 12 }]}>
+        <View
+          style={[
+            styles.widgetFrame,
+            styles.qaFrame,
+            {
+              backgroundColor: colors.card,
+              borderColor: cardBorder,
+            },
+          ]}
+        >
           <View style={styles.qaRow}>
-            <View style={[styles.qaBtn, { backgroundColor: '#B04A1C' }]}>
-              <Text style={[styles.qaText, { color: '#FFFFFF' }]}>+ Add Tx</Text>
-            </View>
-            <View style={[styles.qaBtn, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
-              <Text style={styles.qaText}>+ Split</Text>
-            </View>
-            <View style={[styles.qaBtn, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
-              <Text style={styles.qaText}>Groups</Text>
-            </View>
-            <View style={[styles.qaBtn, { backgroundColor: '#1A2233', borderColor: '#2B3750', borderWidth: 1 }]}>
-              <Text style={styles.qaText}>Activity</Text>
-            </View>
+            {QUICK_ACTIONS.map((action) => (
+              <Pressable
+                key={action.label}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => {
+                  if (action.label === 'Add Tx') router.push('/add-transaction');
+                  else if (action.label === 'Split') router.push('/splits?quickAdd=1');
+                  else if (action.label === 'Groups') router.push('/splits');
+                  else router.push('/transactions');
+                }}
+                style={({ pressed }) => [
+                  styles.qaTile,
+                  {
+                    backgroundColor: action.primary ? colors.primarySolid : tileBg,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={action.icon}
+                  size={16}
+                  color={action.primary ? colors.onPrimary : colors.foreground}
+                />
+                <Text
+                  variant="caption"
+                  weight="600"
+                  numberOfLines={1}
+                  color={action.primary ? colors.onPrimary : colors.foreground}
+                  style={styles.qaLabel}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            ))}
           </View>
         </View>
         <Button
@@ -196,23 +322,99 @@ export default function HomeWidgetsScreen() {
         />
       </View>
 
-      {/* 3. Safe to Spend & Shared Splits Widget */}
-      <View style={{ gap: space.sm }}>
+      {/* 3. Safe to spend & shared groups (2×2) */}
+      <View style={styles.section}>
         <SectionHeader
           title="Safe to spend & shared groups (2×2)"
           hint={status.pulseCount > 0 ? `${status.pulseCount} active` : 'Daily budget pulse and split balance'}
         />
-        <View style={[styles.widgetFrame, { backgroundColor: '#111622', borderColor: '#242E42', maxWidth: 240, gap: 8 }]}>
-          <View style={[styles.pulseTile, { backgroundColor: '#1A2233', borderColor: '#2B3750' }]}>
-            <Text style={styles.widgetEyebrow}>SAFE TO SPEND</Text>
-            <Text style={[styles.pulseValue, { color: '#34D399' }]}>{snapshot.safeToSpend}</Text>
-            <Text style={styles.widgetFooter}>{snapshot.safeSubtitle}</Text>
+        <View
+          style={[
+            styles.pulseStage,
+            compact ? styles.pulseStageCompact : null,
+            {
+              backgroundColor: colors.surface,
+              borderColor: hairline,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.pulseWidget,
+              compact ? { width: '100%' } : null,
+              {
+                backgroundColor: colors.card,
+                borderColor: cardBorder,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Plan and safe to spend"
+              onPress={() => router.push('/(tabs)/plan')}
+              style={({ pressed }) => [
+                styles.pulseTile,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: hairline,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <View style={styles.pulseLabelRow}>
+                <View style={[styles.statusDot, { backgroundColor: safeTone }]} />
+                <Text variant="eyebrow" tone="muted" numberOfLines={1} style={styles.pulseEyebrow}>
+                  SAFE TO SPEND
+                </Text>
+              </View>
+              <Text variant="h2" tabular numberOfLines={1} adjustsFontSizeToFit color={safeTone}>
+                {snapshot.safeToSpend}
+              </Text>
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {snapshot.safeSubtitle}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open shared groups"
+              onPress={() => router.push('/splits')}
+              style={({ pressed }) => [
+                styles.pulseTile,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: hairline,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <View style={styles.pulseLabelRow}>
+                <View style={[styles.statusDot, { backgroundColor: splitsTone }]} />
+                <Text variant="eyebrow" tone="muted" numberOfLines={1} style={styles.pulseEyebrow}>
+                  SHARED GROUPS
+                </Text>
+              </View>
+              <Text variant="h2" tabular numberOfLines={1} adjustsFontSizeToFit color={splitsTone}>
+                {snapshot.splitsNet}
+              </Text>
+              <Text variant="caption" tone="muted" numberOfLines={1}>
+                {snapshot.splitsStatus}
+              </Text>
+            </Pressable>
           </View>
-          <View style={[styles.pulseTile, { backgroundColor: '#1A2233', borderColor: '#2B3750' }]}>
-            <Text style={styles.widgetEyebrow}>SHARED GROUPS</Text>
-            <Text style={[styles.pulseValue, { color: '#60A5FA' }]}>{snapshot.splitsNet}</Text>
-            <Text style={styles.widgetFooter}>{snapshot.splitsStatus}</Text>
-          </View>
+
+          {!compact ? (
+            <View style={styles.pulseMeta}>
+              <Text variant="title">Compact 2×2 glance</Text>
+              <Text variant="caption" tone="muted" style={{ lineHeight: 18 }}>
+                Top tile opens your budget pulse in Plan. Bottom tile opens Shared Groups to settle up fast.
+              </Text>
+              <View style={styles.metaChips}>
+                <Chip label="Auto-synced" compact icon="sync-outline" />
+                <Chip label="Theme matched" compact icon="contrast-outline" />
+              </View>
+            </View>
+          ) : null}
         </View>
         <Button
           label={status.pinSupported ? 'Add pulse & splits widget' : 'How to add pulse widget'}
@@ -224,14 +426,15 @@ export default function HomeWidgetsScreen() {
 
       <Card padding={space.md} style={{ gap: space.xs }}>
         <Text variant="label">Adding widgets manually on Android</Text>
-        <Text variant="caption" tone="muted">
+        <Text variant="caption" tone="muted" style={{ lineHeight: 19 }}>
           1. Touch and hold any empty spot on your home screen.{'\n'}
           2. Tap Widgets and scroll to fynd.money.{'\n'}
-          3. Drag Net Worth (4×2), Quick Actions (4×1), or Safe to Spend & Groups (2×2) onto your home screen.
+          3. Drag Net Worth (4×2), Quick Actions (4×1), or Safe to Spend &amp; Groups (2×2) onto your home screen.
         </Text>
-        <View style={{ flexDirection: 'row', gap: space.xs, marginTop: space.xs }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
           <Chip label="Privacy mode aware" compact icon="eye-off-outline" />
           <Chip label="Deep-links enabled" compact icon="open-outline" />
+          <Chip label="Light & dark native" compact icon="contrast-outline" />
         </View>
       </Card>
 
@@ -246,87 +449,149 @@ export default function HomeWidgetsScreen() {
 }
 
 const styles = StyleSheet.create({
+  section: {
+    gap: space.sm,
+  },
   widgetFrame: {
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: 14,
+    borderRadius: radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.lg,
+    gap: space.md,
   },
   widgetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: space.sm,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  brandDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.pill,
   },
   widgetEyebrow: {
-    color: '#93A3BC',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontSize: 10.5,
+    letterSpacing: 0.7,
+    flexShrink: 1,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   widgetPill: {
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  widgetPillText: {
-    color: '#E2E8F0',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  widgetBigValue: {
-    color: '#F8FAFC',
-    fontSize: 24,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  widgetMetricsBox: {
     flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 8,
-    marginTop: 10,
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  widgetMetric: {
+  netWorthValue: {
+    marginTop: -2,
+  },
+  metricsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
+    paddingHorizontal: space.sm,
+  },
+  metricCell: {
     flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 6,
     gap: 2,
   },
-  widgetMetricLabel: {
-    color: '#93A3BC',
-    fontSize: 10,
+  metricDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    marginVertical: 2,
   },
-  widgetMetricValue: {
-    fontSize: 13,
-    fontWeight: '700',
+  metricLabel: {
+    fontSize: 11,
   },
-  widgetFooter: {
-    color: '#64748B',
-    fontSize: 10,
-    marginTop: 6,
+  updatedLabel: {
+    fontSize: 11,
+    opacity: 0.85,
+  },
+  qaFrame: {
+    padding: space.md,
   },
   qaRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: space.sm,
   },
-  qaBtn: {
+  qaTile: {
     flex: 1,
-    borderRadius: 10,
+    minWidth: 0,
+    borderRadius: radius.md,
     paddingVertical: 10,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
   },
-  qaText: {
-    color: '#E2E8F0',
+  qaLabel: {
     fontSize: 11,
-    fontWeight: '700',
+  },
+  pulseStage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.lg,
+    borderRadius: radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space.md,
+  },
+  pulseStageCompact: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  pulseWidget: {
+    width: 196,
+    borderRadius: radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 10,
+    gap: 8,
   },
   pulseTile: {
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 10,
     gap: 2,
   },
-  pulseValue: {
-    fontSize: 16,
-    fontWeight: '700',
+  pulseLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+  },
+  pulseEyebrow: {
+    fontSize: 9.5,
+    letterSpacing: 0.7,
+    flexShrink: 1,
+  },
+  pulseMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: space.xs,
+  },
+  metaChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: space.xs,
   },
 });

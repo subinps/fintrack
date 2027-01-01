@@ -399,7 +399,7 @@ export default function BillingSettingsScreen() {
               </View>
             ) : null}
 
-            {/* Trial Timeline (truthful — no double Play trial implied) */}
+            {/* Trial Timeline (truthful - no double Play trial implied) */}
             {isTrial ? (
               <View style={[styles.timeline, { borderTopColor: hairline }]}>
                 <View style={styles.timelineRow}>
@@ -578,7 +578,7 @@ export default function BillingSettingsScreen() {
           onToggle={() => toggleFaq('cancel')}
         >
           <Text variant="caption" tone="muted" style={styles.faqBody}>
-            Auto-renewal stops at the end of your current cycle. You never lose access to your data — reading and exporting your ledger stay open even if Plus expires.
+            Auto-renewal stops at the end of your current cycle. You never lose access to your data: reading and exporting your ledger stay open even if Plus expires.
           </Text>
         </AccordionSection>
         <AccordionSection
