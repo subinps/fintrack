@@ -66,7 +66,8 @@ import {
   usePlanCategories,
 } from '../../src/hooks/useBudgetPlans';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
-import { formatPaise, minor } from '../../src/lib/money';
+import { useCards } from '../../src/hooks/useFinance';
+import { decimalToMinor, formatPaise, minor } from '../../src/lib/money';
 import { errorMessage, notifyError } from '../../src/lib/notify';
 import {
   BudgetFormSheet,
@@ -181,6 +182,7 @@ function PlanScreenContent() {
   const accountsQuery = useGetAccounts();
   const txFeed = useTransactionFeed({ limit: 300 });
   const safe = useSafeToSpend(30);
+  const cards = useCards();
   const plansQuery = useBudgetPlans();
   const planCategories = usePlanCategories();
   const budgets = useBudgets();
@@ -1261,13 +1263,26 @@ function PlanScreenContent() {
             const nextMs = new Date(r.nextRunAt).getTime();
             return Number.isFinite(nextMs) && nextMs <= horizonMs;
           });
+          const cardById = new Map((cards.data ?? []).map((c) => [c.accountId, c]));
+          const formatStatementDay = (iso: string) => {
+            const date = new Date(`${iso}T00:00:00Z`);
+            if (Number.isNaN(date.getTime())) return iso;
+            return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+          };
           const dueDebts = accounts.filter((a) => {
             if (a.type !== 'LIABILITY') return false;
             const emi = minor(a.emiPaise);
             const owed = -minor(a.balance);
-            const hasDueDate = Boolean(a.dueDate) && new Date(a.dueDate!).getTime() <= horizonMs && new Date(a.dueDate!).getTime() >= nowMs - 86_400_000;
+            const card = cardById.get(a.id);
+            const hasStatement = emi <= 0n && Boolean(card?.statementDate);
+            const statementDue = hasStatement && card?.statementDue != null ? decimalToMinor(card.statementDue, currency) : owed;
+            const hasDueDate = Boolean(a.dueDate) && new Date(a.dueDate!).getTime() <= horizonMs;
             const hasDueDay = typeof a.dueDay === 'number' && a.dueDay >= 1 && a.dueDay <= 31;
-            return (emi > 0n || (owed > 0n && (hasDueDate || hasDueDay)));
+            if (hasStatement) {
+              return statementDue > 0n && (hasDueDate || hasDueDay);
+            }
+            const dueInWindow = Boolean(a.dueDate) && new Date(a.dueDate!).getTime() <= horizonMs && new Date(a.dueDate!).getTime() >= nowMs - 86_400_000;
+            return emi > 0n || (owed > 0n && (dueInWindow || hasDueDay));
           });
           const billsTotal = minor(safe.data?.upcomingBillsPaise);
           const debtsTotal = minor(safe.data?.debtDuesPaise);
@@ -1291,17 +1306,27 @@ function PlanScreenContent() {
                     {dueDebts.map((acc, idx) => {
                       const emi = minor(acc.emiPaise);
                       const owed = -minor(acc.balance);
-                      const dueAmt = emi > 0n ? emi : owed > 0n ? owed : 0n;
+                      const card = cardById.get(acc.id);
+                      const hasStatement = emi <= 0n && Boolean(card?.statementDate);
+                      const statementDue = hasStatement && card?.statementDue != null ? decimalToMinor(card.statementDue, currency) : owed;
+                      const unbilled = hasStatement && card?.unbilled != null ? decimalToMinor(card.unbilled, currency) : 0n;
+                      const dueAmt = emi > 0n ? (owed > 0n && emi > owed ? owed : emi) : hasStatement ? statementDue : owed > 0n ? owed : 0n;
                       const dueText = acc.dueDate
                         ? `Due ${shortDate(acc.dueDate, locale)}`
                         : typeof acc.dueDay === 'number'
                           ? `Due day ${acc.dueDay}`
                           : 'Upcoming due';
+                      const unbilledNote = hasStatement && unbilled > 0n && !privacy ? ` · ${fmt(unbilled)} unbilled` : '';
+                      const subtitle = emi > 0n
+                        ? `EMI · ${dueText}`
+                        : hasStatement && card?.statementDate
+                          ? `Bill till ${formatStatementDay(card.statementDate)} · ${dueText}${unbilledNote}`
+                          : `Balance · ${dueText}`;
                       return (
                         <ListItem
                           key={acc.id}
                           title={acc.name}
-                          subtitle={`${emi > 0n ? 'EMI' : 'Balance'} · ${dueText}`}
+                          subtitle={subtitle}
                           icon="card-outline"
                           iconTone={colors.expense}
                           trailing={<Money value={dueAmt} size="body" tone="expense" />}

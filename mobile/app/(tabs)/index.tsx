@@ -50,6 +50,7 @@ import { useSplitInvites } from '../../src/hooks/useSplits';
 import { useBudgets, useGoals, useSafeToSpend } from '../../src/hooks/useBudgets';
 import { useBudgetPlans } from '../../src/hooks/useBudgetPlans';
 import { useRecurringRules } from '../../src/hooks/useRecurring';
+import { useCards } from '../../src/hooks/useFinance';
 import { useDigest, useInsights, useNetWorthPoints } from '../../src/hooks/useAnalytics';
 import {
   allocationByType,
@@ -122,6 +123,7 @@ function HomeScreenContent() {
   const budgetPlans = useBudgetPlans();
   const safeToSpend = useSafeToSpend();
   const recurringRules = useRecurringRules();
+  const cards = useCards();
   const goals = useGoals();
   const insights = useInsights();
   const digest = useDigest();
@@ -1371,18 +1373,33 @@ function HomeScreenContent() {
             });
           }
 
+          const cardById = new Map((cards.data ?? []).map((c) => [c.accountId, c]));
           for (const acc of accList) {
-            if (acc.type !== 'LIABILITY' || !acc.dueDate) continue;
-            const owed = minor(acc.balance) < 0n ? -minor(acc.balance) : minor(acc.balance);
-            if (owed <= 0n) continue;
-            const dueMs = new Date(acc.dueDate).getTime();
+            if (acc.type !== 'LIABILITY') continue;
+            const card = cardById.get(acc.id);
+            const rawDueDate = acc.dueDate ?? card?.nextDue ?? null;
+            if (!rawDueDate) continue;
+            const emi = acc.emiPaise ? minor(acc.emiPaise) : 0n;
+            const owed = -minor(acc.balance);
+            const hasStatement = emi <= 0n && Boolean(card?.statementDate);
+            const dueAmount = emi > 0n
+              ? (owed > 0n && emi > owed ? owed : emi)
+              : hasStatement && card?.statementDue != null
+                ? decimalToMinor(card.statementDue, currency)
+                : owed;
+            if (dueAmount <= 0n) continue;
+            const dueMs = new Date(rawDueDate).getTime();
             if (!Number.isFinite(dueMs) || dueMs > horizonMs) continue;
             const daysAway = Math.ceil((dueMs - nowMs) / 86_400_000);
+            const baseDueLabel = daysAway < 0 ? 'Overdue' : daysAway === 0 ? 'Today' : `In ${daysAway}d`;
+            const dueLabel = hasStatement && card?.statementDate
+              ? `${baseDueLabel} · Bill till ${new Date(`${card.statementDate}T00:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })}`
+              : baseDueLabel;
             dueItems.push({
               id: `d-${acc.id}`,
               title: acc.name,
-              dueLabel: daysAway < 0 ? 'Overdue' : daysAway === 0 ? 'Today' : `In ${daysAway}d`,
-              amount: acc.emiPaise && minor(acc.emiPaise) > 0n ? minor(acc.emiPaise) : owed,
+              dueLabel,
+              amount: dueAmount,
               urgent: daysAway <= 2,
               route: '/(tabs)/debts',
             });

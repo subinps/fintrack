@@ -417,8 +417,12 @@ end
 
 let warned = 0
 for card in cards
-  if card.daysToDue != null and card.daysToDue <= soon
-    notify(card.name + " is due " + text(card.nextDue), "Minimum " + formatINR(card.minimumDuePaise) + ", outstanding " + formatINR(card.outstandingPaise))
+  let billDue = card.statementDuePaise
+  if billDue == null
+    billDue = card.outstandingPaise
+  end
+  if card.daysToDue != null and card.daysToDue <= soon and billDue > 0
+    notify(card.name + " bill due " + text(card.nextDue), "Bill due " + formatINR(billDue) + ", minimum " + formatINR(card.minimumDuePaise))
     warned = warned + 1
   end
 end

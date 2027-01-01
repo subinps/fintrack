@@ -5,7 +5,7 @@ import { ApiError, accountBalance, buildLedgerIndex, computeInvestmentPosition, 
 const DAY = 24 * 60 * 60 * 1000;
 
 /** A credit card is any liability whose category the cards feature owns - never a name match. */
-const isCard = (account: AccountDoc): boolean => featureFor(account.type, account.subType ?? null) === 'Credit cards';
+export const isCard = (account: AccountDoc): boolean => featureFor(account.type, account.subType ?? null) === 'Credit cards';
 
 /** Reports, insights and tax serialise money as rupee decimals, unlike the ledger's paise. */
 export function decimal(value: number | string | null | undefined): string {
@@ -961,9 +961,108 @@ export async function loanSchedule(accountId: number, extraRupees = 0) {
     };
 }
 
+/**
+ * Most recent occurrence of `statementDay` on or before the device's local
+ * calendar day, clamped to month length (e.g. 31 lands on Feb 28/29), at
+ * 23:59:59.999 UTC so all entries dated on the generation day are included.
+ */
+export function localLastStatementDateFor(statementDay: number, todayIso = localTodayIsoDay()): Date {
+    const [yearStr, monthStr, dayStr] = todayIso.slice(0, 10).split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const day = Number(dayStr);
+    const todayUtcEnd = Date.UTC(year, month - 1, day, 23, 59, 59, 999);
+    const clamp = (y: number, m: number) => Math.min(statementDay, new Date(Date.UTC(y, m, 0)).getUTCDate());
+    let statementDate = new Date(Date.UTC(year, month - 1, clamp(year, month), 23, 59, 59, 999));
+    if (statementDate.getTime() > todayUtcEnd) {
+        const prev = new Date(Date.UTC(year, month - 2, 1));
+        statementDate = new Date(
+            Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth(), clamp(prev.getUTCFullYear(), prev.getUTCMonth() + 1), 23, 59, 59, 999),
+        );
+    }
+    return statementDate;
+}
+
+export interface LocalCardCycle {
+    statementDate: string | null;
+    statementOwedPaise: number | null;
+    paidSinceStatementPaise: number;
+    statementDuePaise: number;
+    unbilledPaise: number;
+    minimumDuePaise: number;
+}
+
+function minimumDuePaiseFor(statementOwedPaise: number, paidSincePaise: number): number {
+    if (statementOwedPaise <= 0) return 0;
+    const fivePercent = Math.floor((statementOwedPaise * 5) / 100);
+    const floor = 500_00;
+    const base = fivePercent > floor ? fivePercent : Math.min(floor, statementOwedPaise);
+    return Math.max(0, base - paidSincePaise);
+}
+
+/**
+ * Computes credit card bill due till the previous statement generation date
+ * (less payments made after that date). Unbilled spends after the generation
+ * date are excluded from `statementDuePaise`.
+ */
+export function computeLocalCardCycle(
+    data: Db,
+    account: AccountDoc,
+    todayIso = localTodayIsoDay(),
+    idx?: ReturnType<typeof buildLedgerIndex>,
+): LocalCardCycle {
+    const balance = idx ? (idx.balancesByAccountId.get(account.id) ?? 0) : accountBalance(data, account.id);
+    const outstanding = Math.max(0, -balance);
+    const statementDay = account.statementDay;
+    if (!statementDay || statementDay < 1 || statementDay > 31) {
+        const minDue = account.minimumDue != null ? account.minimumDue : minimumDuePaiseFor(outstanding, 0);
+        return {
+            statementDate: null,
+            statementOwedPaise: null,
+            paidSinceStatementPaise: 0,
+            statementDuePaise: outstanding,
+            unbilledPaise: 0,
+            minimumDuePaise: minDue,
+        };
+    }
+
+    const statementDate = localLastStatementDateFor(statementDay, todayIso);
+    const cutoffMs = statementDate.getTime();
+    const txById = new Map(data.transactions.map((tx) => [tx.id, tx]));
+    let statementBalance = 0;
+    let paidSince = 0;
+
+    for (const split of data.splits) {
+        if (split.accountId !== account.id) continue;
+        const tx = txById.get(split.transactionId);
+        if (!tx || tx.status !== 'COMPLETED') continue;
+        const txMs = new Date(tx.date).getTime();
+        if (!Number.isFinite(txMs)) continue;
+        if (txMs <= cutoffMs) {
+            statementBalance += split.amount;
+        } else if (split.amount > 0) {
+            paidSince += split.amount;
+        }
+    }
+
+    const statementOwed = statementBalance < 0 ? -statementBalance : 0;
+    const statementDue = Math.max(0, statementOwed - paidSince);
+    const unbilled = Math.max(0, outstanding - statementDue);
+
+    return {
+        statementDate: statementDate.toISOString().slice(0, 10),
+        statementOwedPaise: statementOwed,
+        paidSinceStatementPaise: paidSince,
+        statementDuePaise: statementDue,
+        unbilledPaise: unbilled,
+        minimumDuePaise: minimumDuePaiseFor(statementOwed, paidSince),
+    };
+}
+
 export async function listCards() {
     const data = await load();
     const idx = buildLedgerIndex(data);
+    const todayIso = localTodayIsoDay();
     return data.accounts
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived && isCard(account))
         .map((account) => {
@@ -972,6 +1071,7 @@ export async function listCards() {
             const utilisation = limit > 0 ? Math.round((outstanding / limit) * 1000) / 10 : null;
             const dueDay = account.dueDay ?? (account.dueDate ? new Date(account.dueDate).getUTCDate() : null);
             const next = dueDay ? nextOccurrenceForDay(dueDay) : null;
+            const cycle = computeLocalCardCycle(data, account, todayIso, idx);
             return {
                 accountId: account.id,
                 name: account.name,
@@ -981,9 +1081,13 @@ export async function listCards() {
                 available: limit > 0 ? decimal(limit - outstanding) : null,
                 dueDay,
                 statementDay: account.statementDay ?? null,
+                statementDate: cycle.statementDate,
+                statementBalance: cycle.statementOwedPaise !== null ? decimal(cycle.statementOwedPaise) : null,
+                statementDue: decimal(cycle.statementDuePaise),
+                unbilled: decimal(cycle.unbilledPaise),
                 nextDue: next?.due ?? null,
                 daysToDue: next?.days ?? null,
-                minimumDue: account.minimumDue ? decimal(account.minimumDue) : null,
+                minimumDue: decimal(cycle.minimumDuePaise),
                 health: utilisation === null ? 'unknown' : utilisation < 30 ? 'low' : utilisation < 60 ? 'medium' : 'high',
             };
         });

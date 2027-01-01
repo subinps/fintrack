@@ -15,6 +15,7 @@ import { ApiError, accountBalance, assertLargeAmountConfirmed, postTransfer } fr
 import { createRecurringRule } from './recurring';
 import { categoryLabel, findCategoryDef, slugify } from '../../lib/categories';
 import { isLiquidAssetAccount } from '../../lib/finance';
+import { computeLocalCardCycle, isCard } from './finance';
 
 function normaliseKeys(keys: unknown): string[] {
     if (!Array.isArray(keys)) return [];
@@ -716,8 +717,19 @@ export async function safeToSpend(horizonDays = 30) {
         .filter((account) => account.type === 'LIABILITY' && !account.isArchived)
         .reduce((sum, account) => {
             const due = account.dueDate ? new Date(account.dueDate).getTime() : null;
+            const pastDue = due !== null && due < now - DAY;
+            const dueWithinHorizon = due !== null && due <= horizon;
+            const hasDueDay = typeof account.dueDay === 'number' && account.dueDay >= 1 && account.dueDay <= 31;
+            if (isCard(account) && account.statementDay) {
+                if (!pastDue && !dueWithinHorizon && !hasDueDay) return sum;
+                const cycle = computeLocalCardCycle(data, account);
+                return sum + cycle.statementDuePaise;
+            }
             if (due !== null && due > horizon) return sum;
-            return sum + (account.minimumDue ?? 0);
+            const owed = Math.max(0, -accountBalance(data, account.id));
+            if (account.emiPaise && account.emiPaise > 0) return sum + Math.min(account.emiPaise, owed);
+            if (account.minimumDue != null && account.minimumDue > 0) return sum + Math.min(account.minimumDue, owed);
+            return sum + (isCard(account) && (pastDue || dueWithinHorizon) ? owed : 0);
         }, 0);
 
     return {

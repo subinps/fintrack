@@ -290,8 +290,12 @@ end
 
 let warned = 0
 for card in cards
-  if card.daysToDue != null and card.daysToDue <= soon
-    notify(card.name + " is due " + text(card.nextDue), "Minimum " + formatINR(card.minimumDuePaise) + ", outstanding " + formatINR(card.outstandingPaise))
+  let billDue = card.statementDuePaise
+  if billDue == null
+    billDue = card.outstandingPaise
+  end
+  if card.daysToDue != null and card.daysToDue <= soon and billDue > 0
+    notify(card.name + " bill due " + text(card.nextDue), "Bill due " + formatINR(billDue) + ", minimum " + formatINR(card.minimumDuePaise))
     warned = warned + 1
   end
 end
@@ -724,6 +728,23 @@ async function buildFinScriptEnvSnapshot(
             availablePaise: row.availablePaise != null ? Number(row.availablePaise) : rupeeToPaise(row.available),
             utilisationPercent: Number(row.utilisationPercent ?? 0),
             minimumDuePaise: row.minimumDuePaise != null ? Number(row.minimumDuePaise) : rupeeToPaise(row.minimumDue),
+            statementDate: typeof row.statementDate === 'string' ? row.statementDate : null,
+            statementBalancePaise:
+                row.statementBalancePaise != null
+                    ? Number(row.statementBalancePaise)
+                    : row.statementBalance != null
+                      ? rupeeToPaise(row.statementBalance)
+                      : null,
+            statementDuePaise:
+                row.statementDuePaise != null
+                    ? Number(row.statementDuePaise)
+                    : row.statementDue != null
+                      ? rupeeToPaise(row.statementDue)
+                      : row.outstandingPaise != null
+                        ? Number(row.outstandingPaise)
+                        : rupeeToPaise(row.outstanding),
+            unbilledPaise:
+                row.unbilledPaise != null ? Number(row.unbilledPaise) : row.unbilled != null ? rupeeToPaise(row.unbilled) : 0,
             nextDue: typeof row.nextDue === 'string' ? row.nextDue : typeof row.dueDate === 'string' ? row.dueDate : null,
             daysToDue: typeof row.daysToDue === 'number' ? row.daysToDue : null,
         };

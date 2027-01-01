@@ -47,6 +47,14 @@ export interface CardSummary {
     available: string | null;
     dueDay: number | null;
     statementDay: number | null;
+    /** Most recent statement generation date (YYYY-MM-DD), when statementDay is set. */
+    statementDate: string | null;
+    /** Balance generated on the last statement date (till generation date), when statementDay is set. */
+    statementBalance: string | null;
+    /** Remaining bill due for the last generated statement (statement balance less payments made since). */
+    statementDue: string;
+    /** Spends posted after the last statement date (belong to the next cycle). */
+    unbilled: string;
     nextDue: string | null;
     daysToDue: number | null;
     minimumDue: string | null;
@@ -294,6 +302,84 @@ export async function loanSummaries(userId: string): Promise<LoanSummary[]> {
     });
 }
 
+/**
+ * Most recent occurrence of `statementDay` on or before the user's local calendar
+ * day, clamped to month length (e.g. 31 lands on Feb 28/29) at 23:59:59.999 UTC
+ * so all transactions dated on the statement generation day are included.
+ */
+export function lastStatementDateFor(statementDay: number, now: Date = new Date(), timeZone = 'UTC'): Date {
+    const parts = zonedDateParts(now, timeZone);
+    const todayUtcEnd = Date.UTC(parts.year, parts.month - 1, parts.day, 23, 59, 59, 999);
+    const clamp = (year: number, month: number) => Math.min(statementDay, new Date(Date.UTC(year, month, 0)).getUTCDate());
+    let statementDate = new Date(Date.UTC(parts.year, parts.month - 1, clamp(parts.year, parts.month), 23, 59, 59, 999));
+    if (statementDate.getTime() > todayUtcEnd) {
+        const prev = new Date(Date.UTC(parts.year, parts.month - 2, 1));
+        statementDate = new Date(
+            Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth(), clamp(prev.getUTCFullYear(), prev.getUTCMonth() + 1), 23, 59, 59, 999),
+        );
+    }
+    return statementDate;
+}
+
+export interface StatementCycle {
+    statementDate: string | null;
+    statementOwedPaise: bigint | null;
+    paidSinceStatementPaise: bigint;
+    /** Bill due till the last generation date, minus payments made since. */
+    statementDuePaise: bigint;
+    /** New spends posted after the generation date (belong to next bill). */
+    unbilledPaise: bigint;
+    minimumDuePaise: bigint;
+}
+
+/**
+ * Computes credit card statement cycle totals from completed splits.
+ * When `statementDay` is null, falls back to the full current outstanding balance.
+ */
+export function computeStatementCycle(
+    splits: { amount: bigint; date: Date }[],
+    statementDay: number | null | undefined,
+    now: Date = new Date(),
+    timeZone = 'UTC',
+): StatementCycle {
+    const balance = splits.reduce((sum, split) => sum + split.amount, 0n);
+    const { outstanding } = liabilityPosition(balance);
+    if (!statementDay || statementDay < 1 || statementDay > 31) {
+        return {
+            statementDate: null,
+            statementOwedPaise: null,
+            paidSinceStatementPaise: 0n,
+            statementDuePaise: outstanding,
+            unbilledPaise: 0n,
+            minimumDuePaise: minimumDueFor(outstanding, 0n),
+        };
+    }
+
+    const statementDate = lastStatementDateFor(statementDay, now, timeZone);
+    const cutoffMs = statementDate.getTime();
+    let statementBalance = 0n;
+    let paidSince = 0n;
+    for (const split of splits) {
+        if (split.date.getTime() <= cutoffMs) {
+            statementBalance += split.amount;
+        } else if (split.amount > 0n) {
+            paidSince += split.amount;
+        }
+    }
+    const statementOwed = statementBalance < 0n ? -statementBalance : 0n;
+    const statementDue = statementOwed > paidSince ? statementOwed - paidSince : 0n;
+    const unbilled = outstanding > statementDue ? outstanding - statementDue : 0n;
+
+    return {
+        statementDate: statementDate.toISOString().slice(0, 10),
+        statementOwedPaise: statementOwed,
+        paidSinceStatementPaise: paidSince,
+        statementDuePaise: statementDue,
+        unbilledPaise: unbilled,
+        minimumDuePaise: minimumDueFor(statementOwed, paidSince),
+    };
+}
+
 export async function cardSummaries(userId: string): Promise<CardSummary[]> {
     const accounts = await prisma.account.findMany({
         where: {
@@ -323,29 +409,12 @@ export async function cardSummaries(userId: string): Promise<CardSummary[]> {
         const utilisation = limit && limit > 0n ? Math.round((Number(outstanding) / Number(limit)) * 1000) / 10 : null;
         const dueDay = account.dueDay ?? (account.dueDate ? account.dueDate.getUTCDate() : null);
         const next = dueDay ? nextDueDate(dueDay, now, zone) : null;
-
-        // Minimum due is computed from the balance at the last statement date,
-        // less payments since; without a statement day it falls back to the
-        // current outstanding.
-        let minimum: bigint;
-        if (account.statementDay) {
-            const parts = zonedDateParts(now, zone);
-            const clamp = (year: number, month: number) => Math.min(account.statementDay!, new Date(Date.UTC(year, month, 0)).getUTCDate());
-            let statementDate = new Date(Date.UTC(parts.year, parts.month - 1, clamp(parts.year, parts.month), 23, 59, 59, 999));
-            if (statementDate.getTime() > now.getTime()) {
-                const prev = new Date(Date.UTC(parts.year, parts.month - 2, 1));
-                statementDate = new Date(Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth(), clamp(prev.getUTCFullYear(), prev.getUTCMonth() + 1), 23, 59, 59, 999));
-            }
-            const statementBalance: bigint = accountSplits
-                .filter((split) => split.transaction.date.getTime() <= statementDate.getTime())
-                .reduce((sum: bigint, split) => sum + split.amount, 0n);
-            const paidSince: bigint = accountSplits
-                .filter((split) => split.transaction.date.getTime() > statementDate.getTime() && split.amount > 0n)
-                .reduce((sum: bigint, split) => sum + split.amount, 0n);
-            minimum = minimumDueFor(statementBalance < 0n ? -statementBalance : 0n, paidSince);
-        } else {
-            minimum = minimumDueFor(outstanding, 0n);
-        }
+        const cycle = computeStatementCycle(
+            accountSplits.map((split) => ({ amount: split.amount, date: split.transaction.date })),
+            account.statementDay,
+            now,
+            zone,
+        );
 
         return {
             accountId: account.id,
@@ -357,9 +426,13 @@ export async function cardSummaries(userId: string): Promise<CardSummary[]> {
             available: limit ? formatPaise(limit - outstanding + creditBalance) : null,
             dueDay,
             statementDay: account.statementDay,
+            statementDate: cycle.statementDate,
+            statementBalance: cycle.statementOwedPaise !== null ? formatPaise(cycle.statementOwedPaise) : null,
+            statementDue: formatPaise(cycle.statementDuePaise),
+            unbilled: formatPaise(cycle.unbilledPaise),
             nextDue: next?.due ?? null,
             daysToDue: next?.days ?? null,
-            minimumDue: formatPaise(minimum),
+            minimumDue: formatPaise(cycle.minimumDuePaise),
             health: utilisation === null ? 'unknown' : utilisation >= 70 ? 'high' : utilisation >= 30 ? 'medium' : 'low',
         };
     });

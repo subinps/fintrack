@@ -85,6 +85,10 @@ export interface FinScriptCard {
     availablePaise: number;
     utilisationPercent: number;
     minimumDuePaise: number;
+    statementDate?: string | null;
+    statementBalancePaise?: number | null;
+    statementDuePaise?: number;
+    unbilledPaise?: number;
     nextDue: string | null;
     daysToDue: number | null;
 }

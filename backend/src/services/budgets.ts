@@ -6,6 +6,7 @@ import { calendarDay } from '../lib/dates';
 import { formatPaise } from '../lib/money';
 import { featureKeys, matchesAnyKey, subTypeLabel } from '../lib/categories';
 import { accountMatchesCategoryKeys, normaliseCategoryKeys, planOverview } from './budget-plans';
+import { computeStatementCycle } from './loans';
 
 /** Accounts every "safe to spend" figure treats as spendable cash. */
 const LIQUID_KEYS = featureKeys('Liquid cash');
@@ -663,7 +664,14 @@ export interface SafeToSpend {
 }
 
 export async function safeToSpend(userId: string, horizonDays = 30, now: Date = new Date()): Promise<SafeToSpend> {
-    const accounts = await prisma.account.findMany({ where: { userId, deletedAt: null }, select: { id: true, type: true, subType: true, dueDate: true, emiPaise: true, dueDay: true } });
+    const [accounts, user] = await Promise.all([
+        prisma.account.findMany({
+            where: { userId, deletedAt: null },
+            select: { id: true, type: true, subType: true, dueDate: true, emiPaise: true, dueDay: true, statementDay: true },
+        }),
+        prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } }),
+    ]);
+    const zone = user?.timezone ?? 'Asia/Kolkata';
     const accountTypeById = new Map(accounts.map((a) => [a.id, a.type]));
     const liquidIds = accounts
         .filter((account) => account.type === 'ASSET' && matchesAnyKey('ASSET', account.subType, LIQUID_KEYS))
@@ -672,8 +680,11 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
     const horizonEnd = new Date(now.getTime() + horizonDays * 86_400_000);
     const liabilityAccounts = accounts.filter((account) => account.type === 'LIABILITY');
     const dueSoonIds = liabilityAccounts.map((account) => account.id);
+    const statementCardIds = liabilityAccounts
+        .filter((account) => matchesAnyKey('LIABILITY', account.subType, ['credit-card', 'overdraft']) && Boolean(account.statementDay))
+        .map((account) => account.id);
 
-    const [liquidAgg, budgets, plans, occurrences, upcomingRules, debtRows] = await Promise.all([
+    const [liquidAgg, budgets, plans, occurrences, upcomingRules, debtRows, cardSplits] = await Promise.all([
         liquidIds.length > 0
             ? prisma.transactionSplit.aggregate({
                   where: { accountId: { in: liquidIds }, transaction: { userId, status: 'COMPLETED', deletedAt: null } },
@@ -708,6 +719,16 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
                       transaction: { userId, status: 'COMPLETED', deletedAt: null },
                   },
                   _sum: { amount: true },
+              })
+            : Promise.resolve([]),
+        statementCardIds.length > 0
+            ? prisma.transactionSplit.findMany({
+                  where: {
+                      accountId: { in: statementCardIds },
+                      account: { userId },
+                      transaction: { userId, status: 'COMPLETED', deletedAt: null },
+                  },
+                  select: { accountId: true, amount: true, transaction: { select: { date: true } } },
               })
             : Promise.resolve([]),
     ]);
@@ -775,8 +796,17 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
         bills += bill > covered ? bill - covered : 0n;
     }
 
-    // amortising liabilities reserve the next EMI, never the full principal.
+    // Amortising liabilities reserve the next EMI, never the full principal.
+    // Credit cards with a statementDay reserve ONLY the unpaid generated bill
+    // (balance till the previous statement date minus payments since), never
+    // unbilled spends posted after generation date.
     const owedById = new Map(debtRows.map((row: { accountId: number; _sum: { amount: bigint | null } }) => [row.accountId, -(row._sum.amount ?? 0n)]));
+    const cardSplitsById = new Map<number, { amount: bigint; date: Date }[]>();
+    for (const split of cardSplits) {
+        const list = cardSplitsById.get(split.accountId) ?? [];
+        list.push({ amount: split.amount, date: split.transaction.date });
+        cardSplitsById.set(split.accountId, list);
+    }
     let debts = 0n;
     for (const account of liabilityAccounts) {
         const owed = owedById.get(account.id) ?? 0n;
@@ -788,7 +818,14 @@ export async function safeToSpend(userId: string, horizonDays = 30, now: Date = 
         if (account.emiPaise && account.emiPaise > 0n) {
             if (pastDue || dueWithinHorizon || account.dueDay != null) debts += account.emiPaise < owed ? account.emiPaise : owed;
         } else if (revolving) {
-            if (pastDue || dueWithinHorizon) debts += owed;
+            if (account.statementDay) {
+                if (pastDue || dueWithinHorizon || account.dueDay != null) {
+                    const cycle = computeStatementCycle(cardSplitsById.get(account.id) ?? [], account.statementDay, now, zone);
+                    debts += cycle.statementDuePaise;
+                }
+            } else if (pastDue || dueWithinHorizon) {
+                debts += owed;
+            }
         } else if (pastDue) {
             debts += owed;
         }

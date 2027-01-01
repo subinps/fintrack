@@ -15,7 +15,7 @@ import { useCards, useLoans, useUpdateLoanTerms } from '../hooks/useFinance';
 
 const money = (value: string | number | null | undefined) => formatRupeeAmount(value);
 
-const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 export function LoansPanel() {
   const { data: loans, isLoading, isError, refetch } = useLoans();
@@ -102,10 +102,29 @@ export function LoansPanel() {
                   {card.utilisationPercent === null ? 'no limit' : `${card.utilisationPercent}% used`}
                 </Badge>
               </div>
-              <p className="mt-3 font-mono text-xl font-semibold tabular-nums text-foreground">{money(card.outstanding)}</p>
-              <p className="text-[11px] text-muted-foreground">
-                {card.creditLimit ? `of ${money(card.creditLimit)} · ${money(card.available)} available` : 'Set a credit limit in the loan details'}
-              </p>
+              {card.statementDate ? (
+                <>
+                  <p className="mt-3 font-mono text-xl font-semibold tabular-nums text-foreground">
+                    {Number(card.statementDue ?? card.outstanding) > 0 ? money(card.statementDue ?? card.outstanding) : 'Bill paid'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Bill till {day(card.statementDate)}
+                    {Number(card.unbilled ?? 0) > 0 ? ` · ${money(card.unbilled)} unbilled` : ''}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {card.creditLimit
+                      ? `${money(card.outstanding)} of ${money(card.creditLimit)} · ${money(card.available)} available`
+                      : `${money(card.outstanding)} total balance`}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 font-mono text-xl font-semibold tabular-nums text-foreground">{money(card.outstanding)}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {card.creditLimit ? `of ${money(card.creditLimit)} · ${money(card.available)} available` : 'Set a credit limit in the loan details'}
+                  </p>
+                </>
+              )}
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
                 <div
                   className={cn('h-full rounded-full', card.health === 'high' ? 'bg-warning' : card.health === 'medium' ? 'bg-primary' : 'bg-success')}

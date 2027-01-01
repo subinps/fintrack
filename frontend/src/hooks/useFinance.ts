@@ -207,6 +207,10 @@ export type CardSummary = {
   available: string | null;
   dueDay: number | null;
   statementDay: number | null;
+  statementDate?: string | null;
+  statementBalance?: string | null;
+  statementDue?: string;
+  unbilled?: string;
   nextDue: string | null;
   daysToDue: number | null;
   minimumDue: string | null;
